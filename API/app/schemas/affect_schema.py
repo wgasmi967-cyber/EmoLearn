@@ -2,11 +2,22 @@
 app/schemas/affect_schema.py
 ────────────────────────────────────────────────────────────
 Pydantic v2 schemas for the Affect Detection module.
+
+SCHEMAS:
+  ActionLog         — one learner interaction event (LSTM input)
+  PredictRequest    — identifies learner for LSTM-only prediction
+  AffectResponse    — LSTM-only prediction result
+  FramesLog         — 5 base64 frames for one FER occasion
+  FusionRequest     — triggers full fusion (LSTM + FER)
+  FusionResponse    — fused state vector returned to RL engine
+  LogResponse       — confirmation after logging an action
 ────────────────────────────────────────────────────────────
 """
 
 from pydantic import BaseModel, Field
 
+
+# ── LSTM schemas (unchanged) ──────────────────────────────────────────────────
 
 class ActionLog(BaseModel):
     """
@@ -24,27 +35,22 @@ class ActionLog(BaseModel):
 
 
 class PredictRequest(BaseModel):
-    """Identifies which learner to predict affect state for."""
+    """Identifies which learner to run LSTM-only prediction for."""
     user_id: str = Field(..., description="Unique learner identifier")
 
 
 class AffectResponse(BaseModel):
     """
-    Affect prediction result returned to Flutter and the RL engine.
-
-    Contains ONLY the soft probability vector — the normalized distribution
-    over the 4 affect classes after Baker & Botelho output normalization.
-
-    No argmax, no confidence, no predicted_state, no intervention.
-    The RL engine and Flutter consume the full vector as-is and decide
-    how to act on it.
+    LSTM-only prediction result.
+    Returns soft probability vector over 4 affect classes.
+    Used when FER is not involved.
     """
     user_id:         str              = Field(..., description="Learner identifier echoed back")
     sequence_length: int              = Field(..., description="Number of actions used for prediction")
     probabilities:   dict[str, float] = Field(..., description=(
         "Soft probability vector over affect classes. "
         "Keys: CONCENTRATING, BORED, FRUSTRATED, CONFUSED. "
-        "All 4 values sum to 1.0."
+        "Values sum to 1.0."
     ))
 
 
@@ -52,3 +58,90 @@ class LogResponse(BaseModel):
     """Confirmation returned after successfully logging an action."""
     status:        str = Field(..., description="Always 'logged'")
     buffer_length: int = Field(..., description="Total actions currently buffered for this user")
+
+
+# ── FER schemas ───────────────────────────────────────────────────────────────
+
+class FramesLog(BaseModel):
+    """
+    5 base64-encoded image frames for one FER occasion.
+
+    Called twice per question episode:
+      - Occasion 1: when the question is shown to the learner
+      - Occasion 2: when the result is shown after the learner answers
+
+    Flutter captures 5 frames and base64-encodes each one before sending.
+    Images should be JPEG or PNG, ideally cropped to the face region.
+    """
+    user_id:   str       = Field(..., description="Unique learner identifier")
+    occasion:  int       = Field(..., description="1 = question shown, 2 = result shown", ge=1, le=2)
+    frames_b64: list[str] = Field(..., description=(
+        "List of base64-encoded image frames (JPEG or PNG). "
+        "Expected length: 5 frames per occasion."
+    ), min_length=1, max_length=10)
+
+
+class FerLogResponse(BaseModel):
+    """Confirmation returned after FER frames are processed and stored."""
+    status:        str              = Field(..., description="Always 'fer_logged'")
+    user_id:       str              = Field(..., description="Learner identifier echoed back")
+    occasion:      int              = Field(..., description="Occasion number that was stored")
+    frames_processed: int           = Field(..., description="Number of frames successfully processed by FER API")
+    top_emotion:   str              = Field(..., description="Dominant emotion detected in this occasion")
+    fer_vector:    dict[str, float] = Field(..., description=(
+        "Normalized FER probability vector for this occasion. "
+        "Keys: angry, disgust, fear, happy, neutral, sad, surprise. "
+        "Values sum to 1.0."
+    ))
+
+
+# ── Fusion schemas ────────────────────────────────────────────────────────────
+
+class FusionRequest(BaseModel):
+    """
+    Triggers full LSTM + FER fusion for a learner.
+
+    Called by Flutter right after:
+      1. POST /affect/log/frames (occasion 2) — FER vector stored
+      2. POST /affect/log/action              — LSTM buffer updated
+
+    The backend retrieves the stored FER vectors (both occasions)
+    and the LSTM sequence, runs both models, and returns the fused vector.
+    """
+    user_id: str = Field(..., description="Unique learner identifier")
+
+
+class FusionResponse(BaseModel):
+    """
+    Fused state vector returned to Flutter and the RL engine.
+
+    When FER is available (both occasions logged successfully):
+      fused_vector = [LSTM(4) | FER_combined(7)] = 11 floats
+      vector_dim   = 11
+
+    When FER is unavailable (API failure, no camera):
+      fused_vector = [LSTM(4)] = 4 floats
+      vector_dim   = 4
+      fer_available = False
+
+    The RL engine checks fer_available and vector_dim to determine
+    which input format to use.
+    """
+    user_id:       str                    = Field(..., description="Learner identifier echoed back")
+    fused_vector:  list[float]            = Field(..., description=(
+        "Fused state vector for the RL engine. "
+        "11 floats when FER available [LSTM(4)|FER(7)], "
+        "4 floats when FER unavailable [LSTM(4)]."
+    ))
+    lstm_vector:   dict[str, float]       = Field(..., description=(
+        "Raw LSTM soft probability vector. "
+        "Keys: CONCENTRATING, BORED, FRUSTRATED, CONFUSED."
+    ))
+    fer_vector:    dict[str, float] | None = Field(None, description=(
+        "Combined FER probability vector (occasion 1 + 2 weighted). "
+        "Keys: angry, disgust, fear, happy, neutral, sad, surprise. "
+        "None if FER was unavailable."
+    ))
+    fer_available: bool = Field(..., description="False if FER was skipped due to API failure or missing frames")
+    vector_dim:    int  = Field(..., description="11 with FER, 4 without FER")
+    sequence_length: int = Field(..., description="Number of LSTM actions used for prediction")
