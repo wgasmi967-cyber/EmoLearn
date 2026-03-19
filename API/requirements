@@ -1,0 +1,53 @@
+# ─────────────────────────────────────────────────────────────────────
+# RAG Quiz Service — Python Dependencies (HuggingFace API version)
+# Install with: pip install -r requirements.txt
+#
+# WHAT CHANGED vs local version:
+#   REMOVED: torch, transformers, accelerate (no local model loading)
+#   REMOVED: langchain-huggingface (was only needed for local pipeline)
+#   REMOVED: chromadb (we use FAISS only, no need for both)
+#   KEPT:    sentence-transformers (embedding model still runs locally
+#            because it is tiny ~80MB and needed for vector search)
+#   KEPT:    httpx (async HTTP client to call HuggingFace Inference API)
+# ─────────────────────────────────────────────────────────────────────
+
+# Web framework
+fastapi==0.110.0
+uvicorn[standard]==0.29.0
+
+# Data validation and settings management
+pydantic==2.6.4
+pydantic-settings==2.2.1
+python-multipart==0.0.9        # Required for FastAPI file uploads
+
+# PDF parsing
+pypdf==4.1.0                   # Extract text from PDF files
+
+# Embeddings — runs locally (tiny model ~80MB, no GPU needed)
+# Still needed to convert text chunks into vectors for FAISS search
+sentence-transformers==2.7.0
+
+# Vector database — FAISS only (no Chroma needed)
+faiss-cpu==1.13.2               # Switch to faiss-gpu if you have a GPU
+
+## LangChain — pinned compatible set (do NOT mix versions)
+langchain==0.2.16
+langchain-core==0.2.38
+langchain-community==0.2.16
+langchain-huggingface==0.0.3   # For HuggingFaceEmbeddings in embeddings.py
+
+# HTTP client — used to call HuggingFace Inference API
+# Async-native, required for FastAPI async endpoints
+httpx==0.27.0
+
+# Utilities
+python-dotenv==1.0.1           # Load .env file
+aiofiles==23.2.1               # Async file I/O for PDF saving
+
+# Logging
+loguru==0.7.2                  # Structured colored logging
+
+# Affect Detection Module
+tensorflow==2.16.1         # LSTM model loading and inference
+scikit-learn==1.4.2        # StandardScaler + OneHotEncoder
+numpy==1.26.4              # Feature vector construction

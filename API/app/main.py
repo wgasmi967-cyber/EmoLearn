@@ -1,0 +1,155 @@
+"""
+app/main.py
+────────────────────────────────────────────────────────────
+FastAPI application entry point.
+
+This file:
+1. Creates the FastAPI app instance
+2. Registers all routers (API routes)
+3. Sets up startup/shutdown events
+4. Configures CORS for mobile app access
+5. Adds global exception handling
+
+HOW TO RUN:
+  uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+API DOCS:
+  Swagger UI: http://localhost:8000/docs
+  ReDoc:      http://localhost:8000/redoc
+────────────────────────────────────────────────────────────
+"""
+
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+#import routes to register them with the app
+from app.api.routes import router
+#reafactor settings and logger to utils for cleaner imports
+from app.affect.affect_router import router as affect_router
+from app.utils.config import settings
+from app.utils.logger import logger
+from app.rag.embeddings import get_embedding_model
+
+
+# ── Lifespan Events ───────────────────────────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Lifespan context manager — runs code at startup and shutdown.
+
+    STARTUP:
+    - Create required directories
+    - Pre-load the embedding model (so the first request isn't slow)
+    - Log configuration summary
+
+    SHUTDOWN:
+    - Clean up resources
+    """
+    # ── STARTUP ───────────────────────────────────────────────────────────────
+    logger.info("=" * 60)
+    logger.info("RAG Quiz Generation Service — Starting up")
+    logger.info("=" * 60)
+    logger.info(f"LLM Model:        {settings.LLM_MODEL_NAME}")
+    logger.info(f"Embedding Model:  {settings.EMBEDDING_MODEL_NAME}")
+    logger.info(f"Vector Store:     {settings.VECTOR_STORE_TYPE}")
+    logger.info(f"Top-K Retrieval:  {settings.RETRIEVER_TOP_K}")
+    logger.info(f"Max Retries:      {settings.MAX_RETRY_ATTEMPTS}")
+
+    # Create required directories
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    os.makedirs(settings.VECTOR_STORE_PATH, exist_ok=True)
+    os.makedirs("logs", exist_ok=True)
+    logger.info(f"Directories ready: uploads={settings.UPLOAD_DIR} | vector_stores={settings.VECTOR_STORE_PATH}")
+
+    # Pre-load the embedding model at startup
+    # This ensures the first document upload request is fast
+    logger.info("Pre-loading embedding model...")
+    
+    get_embedding_model()
+    logger.info("Embedding model ready")
+
+    # NOTE: We do NOT pre-load the LLM here because it requires ~14GB RAM
+    # It will be loaded lazily on the first quiz generation request
+    logger.info("LLM will be loaded on first quiz generation request (lazy loading)")
+
+    logger.info("Service ready — listening for requests")
+    logger.info("=" * 60)
+
+    yield  # Server is running — handle requests
+
+    # ── SHUTDOWN ──────────────────────────────────────────────────────────────
+    logger.info("RAG Quiz Generation Service — Shutting down")
+
+
+# ── FastAPI App Instance ───────────────────────────────────────────────────────
+
+app = FastAPI(
+    title="RAG Quiz Generation Service",
+    description=(
+        "A production-ready RAG-based quiz generation system. "
+        "Upload course PDFs and generate intelligent quizzes using "
+        "Retrieval-Augmented Generation with HuggingFace LLMs."
+    ),
+    version="1.0.0",
+    docs_url="/docs",      # Swagger UI
+    redoc_url="/redoc",    # ReDoc UI
+    lifespan=lifespan,
+)
+
+
+# ── CORS Middleware ────────────────────────────────────────────────────────────
+# Required for the Flutter mobile app to communicate with this backend
+# In production, replace "*" with your actual mobile app domain/IP
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],          # In production: ["https://yourdomain.com"]
+    allow_credentials=True,
+    allow_methods=["*"],           # Allow GET, POST, PUT, DELETE, etc.
+    allow_headers=["*"],           # Allow all headers including Authorization
+)
+
+
+# ── Global Exception Handler ──────────────────────────────────────────────────
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """
+    Catches any unhandled exception and returns a clean JSON error response.
+    Prevents raw Python tracebacks from leaking to the client.
+    """
+    logger.error(f"Unhandled exception on {request.method} {request.url}: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "Internal server error",
+            "detail": str(exc),
+            "path": str(request.url),
+        }
+    )
+
+
+# ── Register Routers ───────────────────────────────────────────────────────────
+
+# All routes are defined in app/api/routes.py
+# They are registered here with no prefix (routes use full paths)
+app.include_router(router)
+app.include_router(affect_router)
+
+
+# ── Root Endpoint ──────────────────────────────────────────────────────────────
+
+@app.get("/", tags=["System"])
+async def root():
+    """Root endpoint — confirms the service is running."""
+    return {
+        "service": "RAG Quiz Generation Service",
+        "version": "1.0.0",
+        "status": "running",
+        "docs": "/docs",
+        "health": "/health",
+    }

@@ -1,0 +1,31 @@
+# =========================
+# Backend (FastAPI - api/)
+# =========================
+
+# Virtual environment
+api/.venv/
+
+# Environment variables — never commit secrets
+api/.env
+
+# Generated / runtime data
+api/uploads/
+api/vector_stores/
+api/logs/
+
+# Python cache
+api/__pycache__/
+api/**/*.pyc
+api/**/*.pyo
+api/**/*.pyd
+
+# =========================
+# Editor / OS
+# =========================
+
+# VS Code
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,306 @@
+# RAG Quiz Generation Service
+
+A production-ready backend service that generates intelligent quizzes from course PDF documents using **Retrieval-Augmented Generation (RAG)**.
+
+The LLM runs on **HuggingFace Inference API** — no local GPU or model download required.
+
+---
+
+## How It Works
+
+```
+Mobile App (Flutter)
+       |
+       | HTTP
+       v
+FastAPI Backend
+       |
+       ├── POST /documents/upload
+       │         |
+       │    1. Parse PDF text
+       │    2. Split into chunks
+       │    3. Embed chunks locally (all-MiniLM-L6-v2, ~80MB)
+       │    4. Store vectors in FAISS on disk
+       │
+       └── POST /quiz/generate
+                 |
+            1. Embed retrieval query locally
+            2. Search FAISS for top-k relevant chunks
+            3. Build engineered prompt
+            4. POST to HuggingFace Inference API ──► Mistral-7B runs on HF servers
+            5. Parse and validate JSON response
+            6. Return Quiz object
+```
+
+**Key point:** The embedding model runs locally (tiny, ~80MB, CPU-only).
+The LLM runs remotely on HuggingFace servers — no GPU needed on your machine.
+
+---
+
+## Project Structure
+
+```
+rag_quiz_service/
+├── app/
+│   ├── main.py                    # FastAPI app, startup, CORS, routing
+│   ├── api/
+│   │   └── routes.py              # HTTP endpoints (upload, generate, get)
+│   ├── rag/
+│   │   ├── rag_agent.py           # Core orchestrator: retrieve → prompt → API → validate
+│   │   ├── retriever.py           # Semantic search against FAISS
+│   │   ├── chunker.py             # Split PDF text into overlapping chunks
+│   │   ├── embeddings.py          # Embedding model singleton (local, CPU)
+│   │   └── vector_store.py        # FAISS index: create, persist, load
+│   ├── services/
+│   │   ├── document_processor.py  # PDF upload → chunk → embed → index pipeline
+│   │   └── quiz_generator.py      # Quiz generation + in-memory cache
+│   ├── schemas/
+│   │   ├── quiz_schema.py         # Quiz, Question, DocumentUploadResponse
+│   │   └── request_schema.py      # QuizGenerationRequest
+│   └── utils/
+│       ├── config.py              # All settings loaded from .env
+│       └── logger.py              # Loguru logger
+├── requirements.txt
+├── .env.example
+└── README.md
+```
+
+---
+
+## Setup
+
+### 1. Clone and create virtual environment
+
+```bash
+git clone <your-repo>
+cd rag_quiz_service
+python -m venv venv
+source venv/bin/activate        # Linux / Mac
+venv\Scripts\activate           # Windows
+```
+
+### 2. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+Total install size: ~300MB (no torch, no local model weights).
+
+### 3. Get a HuggingFace token
+
+- Go to https://huggingface.co/settings/tokens
+- Create a token with **Read** permission
+- Accept the Mistral model license at:
+  https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.2
+
+### 4. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+Minimum required configuration in `.env`:
+
+```env
+HUGGINGFACE_TOKEN=hf_your_token_here
+LLM_MODEL_NAME=mistralai/Mistral-7B-Instruct-v0.2
+EMBEDDING_MODEL_NAME=sentence-transformers/all-MiniLM-L6-v2
+HF_INFERENCE_ENDPOINT=
+```
+
+### 5. Run the server
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 6. Open API docs
+
+Swagger UI: http://localhost:8000/docs
+
+---
+
+## API Reference
+
+### POST /documents/upload
+
+Upload and index a PDF course document.
+
+```bash
+curl -X POST http://localhost:8000/documents/upload \
+  -F "file=@/path/to/course.pdf"
+```
+
+Response:
+```json
+{
+  "document_id": "a1b2c3d4-...",
+  "filename": "course.pdf",
+  "num_chunks": 47,
+  "message": "Document successfully indexed into vector store"
+}
+```
+
+Save the `document_id` — you need it to generate quizzes.
+
+---
+
+### POST /quiz/generate
+
+Generate a quiz from an indexed document.
+
+```bash
+curl -X POST http://localhost:8000/quiz/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "document_id": "a1b2c3d4-...",
+    "difficulty": "medium",
+    "num_questions": 5
+  }'
+```
+
+Response:
+```json
+{
+  "quiz_id": "q1w2e3r4-...",
+  "course_id": "a1b2c3d4-...",
+  "difficulty": "medium",
+  "num_questions": 5,
+  "questions": [
+    {
+      "question_id": "uuid-...",
+      "type": "radio",
+      "question": "What is the primary function of the hippocampus?",
+      "options": [
+        "Regulating heart rate",
+        "Memory formation and spatial navigation",
+        "Processing visual information",
+        "Controlling motor movements"
+      ],
+      "correct_answer": "Memory formation and spatial navigation",
+      "explanation": "The document states the hippocampus plays a critical role in forming new memories."
+    },
+    {
+      "question_id": "uuid-...",
+      "type": "fill_blank",
+      "question": "The process of ___ strengthens synaptic connections through repeated activation.",
+      "options": null,
+      "correct_answer": "long-term potentiation",
+      "explanation": "Long-term potentiation (LTP) is described in the document as the mechanism for strengthening synaptic connections."
+    },
+    {
+      "question_id": "uuid-...",
+      "type": "multiple_choice",
+      "question": "Which of the following are neurotransmitters mentioned in the document?",
+      "options": ["Dopamine", "Collagen", "Serotonin", "Keratin"],
+      "correct_answer": "Dopamine, Serotonin",
+      "explanation": "The document mentions dopamine and serotonin as key neurotransmitters."
+    },
+    {
+      "question_id": "uuid-...",
+      "type": "prompt",
+      "question": "Explain the difference between short-term and long-term memory.",
+      "options": null,
+      "correct_answer": "Short-term memory holds information temporarily while long-term memory stores it through consolidation.",
+      "explanation": "The document distinguishes working memory from consolidated long-term memory."
+    }
+  ]
+}
+```
+
+---
+
+### GET /quiz/{quiz_id}
+
+Retrieve a previously generated quiz.
+
+```bash
+curl http://localhost:8000/quiz/q1w2e3r4-...
+```
+
+---
+
+### GET /health
+
+```bash
+curl http://localhost:8000/health
+# {"status": "ok", "service": "RAG Quiz Generation Service"}
+```
+
+---
+
+## HuggingFace Inference API — Two Modes
+
+### Mode 1 — Free Serverless API (default)
+
+Leave `HF_INFERENCE_ENDPOINT` empty in your `.env`.
+The system calls `https://api-inference.huggingface.co/models/{model_name}`.
+
+| | |
+|--|--|
+| Cost | Free |
+| Speed | Slow under load |
+| Cold start | ~20s on first call |
+| Best for | Development and testing |
+
+### Mode 2 — Dedicated Endpoint (production)
+
+Create a dedicated endpoint at https://ui.endpoints.huggingface.co
+Then set in `.env`:
+
+```env
+HF_INFERENCE_ENDPOINT=https://xyz.us-east-1.aws.endpoints.huggingface.cloud
+```
+
+| | |
+|--|--|
+| Cost | ~$0.06/hour |
+| Speed | Fast, consistent |
+| Cold start | None |
+| Best for | Production |
+
+---
+
+## Environment Variables Reference
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HUGGINGFACE_TOKEN` | `` | Your HF token — required |
+| `LLM_MODEL_NAME` | `mistralai/Mistral-7B-Instruct-v0.2` | Model to use via API |
+| `EMBEDDING_MODEL_NAME` | `sentence-transformers/all-MiniLM-L6-v2` | Local embedding model |
+| `HF_INFERENCE_ENDPOINT` | `` | Leave empty for free tier |
+| `VECTOR_STORE_PATH` | `./vector_stores` | Where FAISS indexes are saved |
+| `RETRIEVER_TOP_K` | `5` | Chunks retrieved per query |
+| `LLM_MAX_NEW_TOKENS` | `2048` | Max tokens LLM generates |
+| `LLM_TEMPERATURE` | `0.3` | Randomness (0=deterministic) |
+| `MAX_RETRY_ATTEMPTS` | `3` | Retries if JSON output is invalid |
+
+---
+
+## Switching to a Lighter Model
+
+For faster responses on the free tier, use a smaller model:
+
+```env
+LLM_MODEL_NAME=google/gemma-2b-it
+```
+
+Update the prompt format in `rag_agent.py` `_build_prompt()`:
+
+```python
+# Gemma format (replace the Mistral [INST] wrapping)
+prompt = f"<start_of_turn>user\n{your_prompt}<end_of_turn>\n<start_of_turn>model\n"
+```
+
+---
+
+## Error Reference
+
+| Error | Cause | Fix |
+|-------|-------|-----|
+| 401 Unauthorized | Invalid HF token | Check `HUGGINGFACE_TOKEN` in `.env` |
+| 403 Forbidden | Model license not accepted | Visit the model page on HuggingFace and accept license |
+| 503 Model loading | Cold start on free tier | Automatic retry, wait ~20s |
+| 429 Rate limited | Too many requests on free tier | Automatic 60s wait and retry |
+| 404 Document not found | Wrong `document_id` | Upload the document first |
