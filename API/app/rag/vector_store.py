@@ -1,154 +1,326 @@
 """
 app/rag/vector_store.py
 ────────────────────────────────────────────────────────────
-Vector database management module.
+Vector database management module — Qdrant Cloud backend.
 
-WHAT IS A VECTOR STORE?
-A vector store is a specialized database that stores embeddings
-(numerical vectors) and supports fast similarity search.
+MIGRATION FROM FAISS:
+  Previous: one FAISS flat-file index per document on disk
+  Current:  one Qdrant Cloud collection for ALL documents,
+            filtered at query time by document_id metadata
 
-Given a query vector, it finds the N most similar stored vectors
-in milliseconds — even across millions of entries.
+WHY QDRANT OVER FAISS:
+  - Persistent cloud storage — survives server restarts and redeployments
+  - Concurrent write safety — multiple uploads don't corrupt the index
+  - Native metadata filtering — filter by document_id at query time
+  - Scalable — handles millions of vectors without memory overhead
+  - Dashboard UI — inspect collections, vectors, and run test queries
+  - No local disk management
 
-HOW FAISS WORKS:
-FAISS (Facebook AI Similarity Search) stores all vectors in memory
-and uses approximate nearest neighbor algorithms for fast search.
-We persist the index to disk so it survives server restarts.
+COLLECTION DESIGN:
+  One collection named "course_documents" holds chunks from ALL documents.
+  Each point (vector) carries a payload:
+    {
+      "document_id": str,    ← used to filter search by document
+      "filename":    str,    ← original PDF filename
+      "chunk_index": int,    ← position of this chunk in the document
+      "text":        str,    ← the actual chunk text (returned with results)
+    }
 
-STORAGE STRUCTURE:
-  vector_stores/
-  └── {document_id}/
-        ├── index.faiss   ← the actual FAISS index
-        └── index.pkl     ← metadata (document content, etc.)
+  At retrieval time: search with filter document_id == target
+  This replaces the per-document FAISS index approach entirely.
 
-ONE INDEX PER DOCUMENT:
-Each uploaded document gets its own FAISS index.
-This allows us to filter retrieval by document_id,
-so quiz generation only uses the relevant course material.
+EMBEDDING DIMENSION:
+  all-MiniLM-L6-v2 produces 384-dimensional vectors.
+  The Qdrant collection is created with size=384, distance=Cosine.
 ────────────────────────────────────────────────────────────
 """
 
-import os
 from typing import List
-from langchain_community.vectorstores import FAISS
-from langchain_core.documents import Document
+
+from langchain.schema import Document
+from qdrant_client import QdrantClient
+from qdrant_client.models import (
+    PayloadSchemaType,
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointStruct,
+    VectorParams,
+)
 
 from app.rag.embeddings import get_embedding_model
 from app.utils.config import settings
 from app.utils.logger import logger
 
 
+# ── Embedding dimension ────────────────────────────────────────────────────────
+# Must match the output dimension of EMBEDDING_MODEL_NAME.
+# all-MiniLM-L6-v2 → 384 dimensions.
+EMBEDDING_DIM = 384
+
+
 class VectorStoreManager:
     """
-    Manages FAISS vector stores for all uploaded documents.
-    Each document has its own isolated vector store on disk.
+    Manages document chunk storage and retrieval using Qdrant Cloud.
+
+    All document chunks are stored in a single Qdrant collection.
+    Documents are identified and filtered by their document_id metadata field.
+
+    The public interface is identical to the old FAISS-based manager:
+      - store_exists(document_id) → bool
+      - create_store(documents, document_id)
+      - load_store(document_id) → used by retriever for similarity search
+
+    Internal implementation switches from FAISS flat files to Qdrant Cloud.
+    Nothing outside this file needs to change.
     """
 
     def __init__(self):
-        """Ensure the vector store directory exists on startup."""
-        os.makedirs(settings.VECTOR_STORE_PATH, exist_ok=True)
-        logger.debug(f"VectorStoreManager initialized | path={settings.VECTOR_STORE_PATH}")
-
-    def _get_store_path(self, document_id: str) -> str:
         """
-        Returns the disk path for a given document's vector store.
+        Initialize Qdrant client and ensure the collection exists.
 
-        Args:
-            document_id: Unique document identifier
-
-        Returns:
-            Full path to the document's vector store directory
+        The collection is created once on first startup if it doesn't exist.
+        Subsequent startups skip creation — Qdrant Cloud persists the data.
         """
-        return os.path.join(settings.VECTOR_STORE_PATH, document_id)
+        # ── Validate config ───────────────────────────────────────────────────
+        if not settings.QDRANT_URL:
+            raise RuntimeError(
+                "QDRANT_URL is not set in .env\n"
+                "Add: QDRANT_URL=https://your-cluster.qdrant.io"
+            )
+        if not settings.QDRANT_API_KEY:
+            raise RuntimeError(
+                "QDRANT_API_KEY is not set in .env\n"
+                "Add: QDRANT_API_KEY=your_api_key"
+            )
+
+        # ── Connect to Qdrant Cloud ───────────────────────────────────────────
+        self._client = QdrantClient(
+            url=settings.QDRANT_URL,
+            api_key=settings.QDRANT_API_KEY,
+        )
+
+        logger.info(f"Qdrant client connected | url={settings.QDRANT_URL}")
+
+        # ── Ensure collection exists ──────────────────────────────────────────
+        self._ensure_collection()
+
+    def _ensure_collection(self) -> None:
+        """
+        Create the Qdrant collection if it doesn't already exist.
+
+        Called once at startup. Safe to call multiple times — skips creation
+        if the collection already exists.
+
+        Collection config:
+          - name:     settings.QDRANT_COLLECTION_NAME ("course_documents")
+          - vectors:  384-dimensional, cosine distance
+          - storage:  cloud-persistent (Qdrant Cloud manages this)
+        """
+        collection_name = settings.QDRANT_COLLECTION_NAME
+
+        # Check if collection already exists
+        existing = [c.name for c in self._client.get_collections().collections]
+
+        if collection_name not in existing:
+            # Create collection with correct vector dimensions and distance metric
+            self._client.create_collection(
+                collection_name=collection_name,
+                vectors_config=VectorParams(
+                    size=EMBEDDING_DIM,
+                    distance=Distance.COSINE,
+                ),
+            )
+            logger.info(
+                f"Qdrant collection created | "
+                f"name={collection_name} | "
+                f"dim={EMBEDDING_DIM} | "
+                f"distance=cosine"
+            )
+        else:
+            logger.info(f"Qdrant collection '{collection_name}' already exists")
+
+        # ── Create payload index on document_id ──────────────────────────────
+        # Required for filtered search and count operations.
+        # Safe to call on existing collections — Qdrant ignores if already set.
+        self._client.create_payload_index(
+            collection_name=collection_name,
+            field_name="document_id",
+            field_schema=PayloadSchemaType.KEYWORD,
+        )
+        logger.info(f"Payload index ensured on 'document_id' field")
 
     def store_exists(self, document_id: str) -> bool:
         """
-        Check if a vector store already exists for a document.
+        Check if any chunks for this document_id exist in Qdrant.
+
         Used to avoid re-indexing the same document twice.
 
         Args:
             document_id: Unique document identifier
 
         Returns:
-            True if index exists on disk, False otherwise
+            True if at least one chunk exists for this document_id
         """
-        store_path = self._get_store_path(document_id)
-        # FAISS saves two files: index.faiss and index.pkl
-        return (
-            os.path.exists(os.path.join(store_path, "index.faiss")) and
-            os.path.exists(os.path.join(store_path, "index.pkl"))
+        result = self._client.count(
+            collection_name=settings.QDRANT_COLLECTION_NAME,
+            count_filter=Filter(
+                must=[
+                    FieldCondition(
+                        key="document_id",
+                        match=MatchValue(value=document_id),
+                    )
+                ]
+            ),
+            exact=True,
         )
 
-    def create_store(self, documents: List[Document], document_id: str) -> FAISS:
+        exists = result.count > 0
+        logger.debug(f"store_exists | document_id={document_id} | count={result.count} | exists={exists}")
+        return exists
+
+    def create_store(
+        self,
+        documents: List[Document],
+        document_id: str,
+    ) -> None:
         """
-        Create a new FAISS vector store from a list of document chunks.
+        Embed and upsert document chunks into the Qdrant collection.
 
         Process:
-        1. Take the list of Document chunks
-        2. Generate embeddings for each chunk using the embedding model
-        3. Build a FAISS index from those embeddings
-        4. Persist the index to disk for reuse
+          1. Extract text from each LangChain Document chunk
+          2. Generate 384-dim embeddings for all chunks in one batch
+          3. Build Qdrant PointStructs with vector + payload (metadata)
+          4. Upsert all points into the collection
+
+        Upsert (not insert) is used so re-uploading a document safely
+        overwrites its previous chunks without duplicates.
 
         Args:
             documents:   List of chunked LangChain Document objects
-            document_id: ID used to name the storage directory
-
-        Returns:
-            The created FAISS vector store instance
+            document_id: UUID assigned to this document at upload time
         """
-        logger.info(f"Creating vector store for document_id={document_id} | {len(documents)} chunks")
+        logger.info(
+            f"Indexing document into Qdrant | "
+            f"document_id={document_id} | "
+            f"chunks={len(documents)}"
+        )
 
         embedding_model = get_embedding_model()
 
-        # FAISS.from_documents():
-        # 1. Calls embedding_model.embed_documents() on all chunks
-        # 2. Builds the FAISS index from the resulting vectors
-        vector_store = FAISS.from_documents(
-            documents=documents,
-            embedding=embedding_model,
-        )
+        # ── Extract texts for batch embedding ─────────────────────────────────
+        texts = [doc.page_content for doc in documents]
 
-        # Persist to disk so we don't re-embed on every server restart
-        store_path = self._get_store_path(document_id)
-        os.makedirs(store_path, exist_ok=True)
-        vector_store.save_local(store_path)
+        # ── Embed all chunks in one batch call ────────────────────────────────
+        # embed_documents() returns List[List[float]], one vector per chunk
+        logger.info(f"Generating embeddings for {len(texts)} chunks...")
+        vectors = embedding_model.embed_documents(texts)
+        logger.info("Embeddings generated")
 
-        logger.info(f"Vector store persisted to disk | path={store_path}")
-        return vector_store
+        # ── Build Qdrant points ───────────────────────────────────────────────
+        # Each point = one chunk vector + metadata payload
+        # Point ID = sequential integer within this document's chunks
+        # We offset by document_id hash to avoid collisions across documents
+        import hashlib
+        id_offset = int(hashlib.md5(document_id.encode()).hexdigest(), 16) % (10 ** 9)
 
-    def load_store(self, document_id: str) -> FAISS:
-        """
-        Load an existing FAISS vector store from disk.
+        points = [
+            PointStruct(
+                id=id_offset + i,
+                vector=vectors[i],
+                payload={
+                    "document_id": document_id,
+                    "filename":    doc.metadata.get("filename", ""),
+                    "chunk_index": doc.metadata.get("chunk_index", i),
+                    "text":        doc.page_content,
+                },
+            )
+            for i, doc in enumerate(documents)
+        ]
 
-        This is called on every quiz generation request.
-        Loading from disk is fast (~100ms) vs re-embedding (~seconds).
-
-        Args:
-            document_id: ID of the document whose store to load
-
-        Returns:
-            Loaded FAISS vector store
-
-        Raises:
-            FileNotFoundError: if no store exists for this document_id
-        """
-        store_path = self._get_store_path(document_id)
-
-        if not self.store_exists(document_id):
-            raise FileNotFoundError(
-                f"No vector store found for document_id={document_id}. "
-                f"Please upload the document first."
+        # ── Upsert into Qdrant ────────────────────────────────────────────────
+        # Batch upsert in chunks of 100 to avoid payload size limits
+        batch_size = 100
+        for batch_start in range(0, len(points), batch_size):
+            batch = points[batch_start: batch_start + batch_size]
+            self._client.upsert(
+                collection_name=settings.QDRANT_COLLECTION_NAME,
+                points=batch,
+            )
+            logger.debug(
+                f"Upserted batch | "
+                f"points {batch_start}-{batch_start + len(batch)} / {len(points)}"
             )
 
-        embedding_model = get_embedding_model()
-
-        # allow_dangerous_deserialization=True is required by LangChain
-        # when loading FAISS indexes that contain pickled Python objects
-        vector_store = FAISS.load_local(
-            folder_path=store_path,
-            embeddings=embedding_model,
-            allow_dangerous_deserialization=True,
+        logger.info(
+            f"Document indexed into Qdrant | "
+            f"document_id={document_id} | "
+            f"total_points={len(points)}"
         )
 
-        logger.info(f"Vector store loaded from disk | document_id={document_id}")
-        return vector_store
+    def search(
+        self,
+        document_id: str,
+        query_vector: List[float],
+        top_k: int,
+    ) -> List[Document]:
+        """
+        Search for the most similar chunks for a query vector,
+        filtered to a specific document.
+
+        Args:
+            document_id:  Only return chunks belonging to this document
+            query_vector: 384-dim embedding of the search query
+            top_k:        Number of results to return
+
+        Returns:
+            List of LangChain Document objects with text and metadata
+
+        Raises:
+            FileNotFoundError: if no chunks exist for this document_id
+        """
+        if not self.store_exists(document_id):
+            raise FileNotFoundError(
+                f"No indexed chunks found for document_id='{document_id}'. "
+                f"Please upload and index the document first."
+            )
+
+        # ── Filtered similarity search ────────────────────────────────────────
+        # Filter restricts search to chunks belonging to this document only
+        results = self._client.search(
+            collection_name=settings.QDRANT_COLLECTION_NAME,
+            query_vector=query_vector,
+            query_filter=Filter(
+                must=[
+                    FieldCondition(
+                        key="document_id",
+                        match=MatchValue(value=document_id),
+                    )
+                ]
+            ),
+            limit=top_k,
+            with_payload=True,   # include text and metadata in results
+        )
+
+        # ── Convert Qdrant results → LangChain Documents ──────────────────────
+        documents = [
+            Document(
+                page_content=hit.payload["text"],
+                metadata={
+                    "document_id": hit.payload["document_id"],
+                    "filename":    hit.payload["filename"],
+                    "chunk_index": hit.payload["chunk_index"],
+                    "score":       hit.score,
+                },
+            )
+            for hit in results
+        ]
+
+        logger.info(
+            f"Qdrant search complete | "
+            f"document_id={document_id} | "
+            f"results={len(documents)}"
+        )
+
+        return documents

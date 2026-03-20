@@ -55,15 +55,14 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info(f"LLM Model:        {settings.LLM_MODEL_NAME}")
     logger.info(f"Embedding Model:  {settings.EMBEDDING_MODEL_NAME}")
-    logger.info(f"Vector Store:     {settings.VECTOR_STORE_TYPE}")
+    logger.info(f"Vector Store:     Qdrant Cloud | {settings.QDRANT_URL}")
     logger.info(f"Top-K Retrieval:  {settings.RETRIEVER_TOP_K}")
     logger.info(f"Max Retries:      {settings.MAX_RETRY_ATTEMPTS}")
 
     # Create required directories
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    os.makedirs(settings.VECTOR_STORE_PATH, exist_ok=True)
     os.makedirs("logs", exist_ok=True)
-    logger.info(f"Directories ready: uploads={settings.UPLOAD_DIR} | vector_stores={settings.VECTOR_STORE_PATH}")
+    logger.info(f"Directories ready: uploads={settings.UPLOAD_DIR}")
 
     # Pre-load the embedding model at startup
     # This ensures the first document upload request is fast

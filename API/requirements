@@ -27,8 +27,10 @@ pypdf==4.1.0                   # Extract text from PDF files
 # Still needed to convert text chunks into vectors for FAISS search
 sentence-transformers==2.7.0
 
-# Vector database — FAISS only (no Chroma needed)
-faiss-cpu==1.13.2               # Switch to faiss-gpu if you have a GPU
+# ── Vector Database — Qdrant Cloud ────────────────────────────────────
+# Replaces FAISS flat files with persistent cloud vector storage.
+# Requires QDRANT_URL and QDRANT_API_KEY in .env
+qdrant-client==1.9.1
 
 ## LangChain — pinned compatible set (do NOT mix versions)
 langchain==0.2.16

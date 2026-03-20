@@ -26,44 +26,46 @@ class Settings(BaseSettings):
     """
 
     # ── LLM Configuration ──────────────────────────────────────────────
-    LLM_MODEL_NAME: str = "mistralai/Mistral-7B-Instruct-v0.2"
-    EMBEDDING_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"
-    HUGGINGFACE_TOKEN: str = ""
-    LLM_MAX_NEW_TOKENS: int = 2048
-    LLM_TEMPERATURE: float = 0.3
-    HF_INFERENCE_ENDPOINT: str = ""  # Leave empty = free API; set to your dedicated endpoint URL
+    LLM_MODEL_NAME:       str   = "mistralai/Mistral-7B-Instruct-v0.2"
+    EMBEDDING_MODEL_NAME: str   = "sentence-transformers/all-MiniLM-L6-v2"
+    HUGGINGFACE_TOKEN:    str   = ""
+    LLM_MAX_NEW_TOKENS:   int   = 2048
+    LLM_TEMPERATURE:      float = 0.3
+    HF_INFERENCE_ENDPOINT: str  = ""   # Leave empty = free API
 
-    # ── Vector Store Configuration ─────────────────────────────────────
-    VECTOR_STORE_TYPE: str = "faiss"       # "faiss" or "chroma"
-    VECTOR_STORE_PATH: str = "./vector_stores"
+    # ── Qdrant Vector Database ─────────────────────────────────────────
+    # Set these in .env after creating your Qdrant Cloud cluster:
+    #   QDRANT_URL=https://your-cluster.qdrant.io
+    #   QDRANT_API_KEY=your_api_key
+    QDRANT_URL:             str = ""     # Qdrant Cloud cluster URL
+    QDRANT_API_KEY:         str = ""     # Qdrant Cloud API key
+    QDRANT_COLLECTION_NAME: str = "course_documents"  # single collection for all docs
 
     # ── File Storage ───────────────────────────────────────────────────
     UPLOAD_DIR: str = "./uploads"
 
     # ── RAG Configuration ──────────────────────────────────────────────
-    RETRIEVER_TOP_K: int = 5               # Number of chunks to retrieve
-    CHUNK_SIZE: int = 600                  # Target tokens per chunk
-    CHUNK_OVERLAP: int = 100              # Overlap between chunks
+    RETRIEVER_TOP_K: int = 5       # Number of chunks to retrieve per query
+    CHUNK_SIZE:      int = 600     # Target tokens per chunk
+    CHUNK_OVERLAP:   int = 100     # Overlap tokens between adjacent chunks
 
     # ── Agent Configuration ────────────────────────────────────────────
-    MAX_RETRY_ATTEMPTS: int = 3            # Retries if JSON output is invalid
+    MAX_RETRY_ATTEMPTS: int = 3    # LLM retries if JSON output is invalid
 
     # ── Logging ────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 
     class Config:
-        # Automatically load from .env file if it exists
-        env_file = ".env"
+        env_file          = ".env"
         env_file_encoding = "utf-8"
-        extra = "ignore"
+        extra             = "ignore"
 
 
 @lru_cache()
 def get_settings() -> Settings:
     """
     Returns a cached Settings instance.
-    Using lru_cache ensures we only read the .env file once,
-    not on every import.
+    Using lru_cache ensures we only read the .env file once.
     """
     return Settings()
 
