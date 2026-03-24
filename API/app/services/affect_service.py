@@ -73,7 +73,7 @@ MAX_SEQUENCE_LEN = 400
 # Tune this value by observing prediction diversity on real student sequences.
 # Increase T if CONCENTRATING still dominates. Decrease T if predictions
 # become too uniform and lose discriminative power.
-TEMPERATURE: float = 2.0
+TEMPERATURE: float = 1.0
 
 
 # ── Model loader class ─────────────────────────────────────────────────────────

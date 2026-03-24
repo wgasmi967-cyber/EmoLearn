@@ -145,7 +145,7 @@ class VectorStoreManager:
         # Required for filtered search and count operations.
         # Safe to call on existing collections — Qdrant ignores if already set.
         self._client.create_payload_index(
-            collection_name=collection_name,
+            collection_name=collection_name, 
             field_name="document_id",
             field_schema=PayloadSchemaType.KEYWORD,
         )
