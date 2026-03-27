@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     QDRANT_API_KEY:         str = ""     # Qdrant Cloud API key
     QDRANT_COLLECTION_NAME: str = "course_documents"  # single collection for all docs
 
+    # ── Redis Cache ────────────────────────────────────────────────────
+    # Set this in .env to enable Redis caching for knowledge state and question registry
+    #   REDIS_URL=redis://localhost:6379 for local Redis
+    #   REDIS_URL=rediss://user:pass@host:port for Redis Cloud with TLS
+    # Leave empty to use in-memory fallback (development only)
+    REDIS_URL: str = ""
+
     # ── File Storage ───────────────────────────────────────────────────
     UPLOAD_DIR: str = "./uploads"
 

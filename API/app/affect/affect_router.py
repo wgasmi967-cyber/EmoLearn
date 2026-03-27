@@ -45,6 +45,8 @@ from app.schemas.affect_schema import (
     PredictRequest,
 )
 from app.services.affect_service import affect_model
+from app.services.question_registry import get_question_registry
+from app.services.knowledge_state_service import get_knowledge_state_service
 from app.utils.logger import logger
 
 
@@ -76,7 +78,7 @@ async def affect_health():
     summary="Log a learner action into the LSTM session buffer",
 )
 async def log_action(payload: ActionLog) -> LogResponse:
-    logger.info(f"Logging action | user_id={payload.user_id} | skill={payload.skill}")
+    logger.info(f"Logging action | user_id={payload.user_id} | question_id={payload.question_id}")
 
     # ── Parse timestamp for gap detection ─────────────────────────────────────
     try:
@@ -94,7 +96,9 @@ async def log_action(payload: ActionLog) -> LogResponse:
     denom       = current_len
 
     # ── Extract feature vector ────────────────────────────────────────────────
+    # For LSTM, we still need a skill — use "UNK" since skill is now resolved from registry
     action_dict = payload.model_dump()
+    action_dict["skill"] = "UNK"  # LSTM doesn't use skill directly
     features = extract_action_features(
         action=action_dict,
         ohe=affect_model.ohe,
@@ -110,6 +114,44 @@ async def log_action(payload: ActionLog) -> LogResponse:
     )
 
     logger.info(f"Action logged | user_id={payload.user_id} | buffer_length={new_len}")
+
+    # ── Update Knowledge State via Redis ─────────────────────────────────────
+    # Look up question metadata from registry to resolve skill, difficulty, course_id, quiz_id
+    try:
+        registry = await get_question_registry()
+        ks_service = await get_knowledge_state_service()
+
+        metadata = await registry.get(payload.question_id)
+        if metadata:
+            # Resolve fields from registry
+            skill = metadata.skill
+            difficulty = metadata.difficulty
+            course_id = metadata.course_id
+            quiz_id = metadata.quiz_id
+
+            await ks_service.update_from_action(
+                user_id=payload.user_id,
+                skill=skill,
+                correct=payload.correct,
+                hint_count=int(payload.hint_count),
+                attempt_count=int(payload.attempt_count),
+                difficulty=difficulty,
+                course_id=course_id,
+                quiz_id=quiz_id,
+            )
+            logger.debug(
+                f"Knowledge state updated | user={payload.user_id} | "
+                f"question_id={payload.question_id} | skill={skill}"
+            )
+        else:
+            logger.warning(
+                f"Question {payload.question_id} not found in registry. "
+                f"Knowledge state not updated."
+            )
+    except Exception as e:
+        # Non-critical — don't fail the request if KS update fails
+        logger.error(f"Failed to update knowledge state: {e}")
+
     return LogResponse(status="logged", buffer_length=new_len)
 
 

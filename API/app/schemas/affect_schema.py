@@ -23,9 +23,12 @@ class ActionLog(BaseModel):
     """
     A single learner interaction event sent from Flutter.
     Fields mirror the ASSISTments dataset format the LSTM was trained on.
+    
+    NOTE: skill is resolved from QuestionRegistry using question_id,
+    not provided directly by Flutter.
     """
     user_id:           str   = Field(...,     description="Unique learner identifier")
-    skill:             str   = Field("UNK",   description="Skill or topic tag for this action")
+    question_id:       str   = Field(...,     description="Question UUID (resolves skill via QuestionRegistry)")
     correct:           float = Field(0.0,     description="1.0 if correct, 0.0 if incorrect")
     hint_count:        float = Field(0.0,     description="Number of hints used on this action")
     attempt_count:     float = Field(1.0,     description="Number of attempts on this action")

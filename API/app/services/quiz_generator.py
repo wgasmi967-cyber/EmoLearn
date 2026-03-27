@@ -24,8 +24,9 @@ For production, replace the in-memory cache with:
 from typing import Optional
 
 from app.rag.rag_agent import RAGAgent
-from app.schemas.quiz_schema import Quiz, DifficultyLevel
+from app.schemas.quiz_schema import Quiz, DifficultyLevel, Question
 from app.schemas.request_schema import QuizGenerationRequest
+from app.services.question_registry import get_question_registry
 from app.utils.logger import logger
 
 
@@ -80,6 +81,25 @@ class QuizGeneratorService:
         self._quiz_cache[quiz.quiz_id] = quiz
         logger.info(f"Quiz cached | quiz_id={quiz.quiz_id}")
 
+        # ── Register questions in QuestionRegistry ─────────────────────────
+        # This enables skill lookup when actions are logged later
+        registry = await get_question_registry()
+        course_id = request.document_id  # document_id = course_id
+        difficulty = request.difficulty
+
+        for question in quiz.questions:
+            # Extract skill from question text (fallback to "UNK")
+            skill = _extract_skill(question)
+
+            await registry.register(
+                question_id=question.question_id,
+                quiz_id=quiz.quiz_id,
+                course_id=course_id,
+                difficulty=difficulty,
+                skill=skill,
+            )
+        logger.info(f"Registered {len(quiz.questions)} questions in registry | quiz_id={quiz.quiz_id}")
+
         return quiz
 
     def get_quiz(self, quiz_id: str) -> Optional[Quiz]:
@@ -107,3 +127,49 @@ class QuizGeneratorService:
         Useful for debugging and admin endpoints.
         """
         return list(self._quiz_cache.keys())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Helper Functions
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _extract_skill(question: Question) -> str:
+    """
+    Extract skill/topic from a question's text or metadata.
+    
+    Attempts to extract a skill identifier from:
+    1. question.text (first word or bracketed content)
+    2. Falls back to "UNK" if no skill can be determined
+    
+    Args:
+        question: The Question object
+        
+    Returns:
+        Skill identifier string (e.g., "photosynthesis", "multiplication")
+    """
+    text = getattr(question, "question", "").lower().strip()
+
+    
+    # Try to extract skill from common patterns
+    # Pattern 1: [SKILL: name] or (SKILL: name)
+    import re
+    skill_match = re.search(r'\[skill:\s*([^\]]+)\]|\(skill:\s*([^\)]+)\)', text)
+    if skill_match:
+        return skill_match.group(1) or skill_match.group(2)
+    
+    # Pattern 2: "about X" or "regarding X"
+    about_match = re.search(r'(?:about|regarding|concerning)\s+(\w+)', text)
+    if about_match:
+        return about_match.group(1)
+    
+    # Pattern 3: First meaningful word (skip common question starters)
+    words = text.split()
+    skip_words = {"what", "which", "who", "where", "when", "why", "how", "explain", "describe", "define", "the", "a", "an"}
+    for word in words:
+        if word not in skip_words and len(word) > 2:
+            # Clean punctuation
+            clean_word = re.sub(r'[^\w]', '', word)
+            if clean_word:
+                return clean_word
+    
+    return "UNK"
