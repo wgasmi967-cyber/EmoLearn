@@ -29,3 +29,13 @@ api/**/*.pyd
 # OS files
 .DS_Store
 Thumbs.db
+# =========================
+# Secrets / Credentials (NEVER COMMIT)
+# =========================
+
+# Generic secrets folders
+secrets/
+API/secrets/
+
+# Specific key (redundant but explicit)
+API/secrets/emolearn-d5826-firebase-adminsdk-fbsvc-3ff4375ba6.json
