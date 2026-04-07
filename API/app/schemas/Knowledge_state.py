@@ -134,7 +134,7 @@ class SessionKnowledgeState(BaseModel):
             self.recent_attempts = self.recent_attempts[-ROLLING_WINDOW_SIZE:]
 
     def compute_rolling_averages(self) -> None:
-        """Recompute recent_accuracy and recent_attempt_rate from rolling window."""
+        """Recompute recent_accuracy, hint_rate_norm and recent_attempt_rate from rolling window."""
         if self.recent_correct:
             self.recent_accuracy = sum(self.recent_correct) / len(self.recent_correct)
         else:
@@ -144,6 +144,14 @@ class SessionKnowledgeState(BaseModel):
             self.recent_attempt_rate = sum(self.recent_attempts) / len(self.recent_attempts)
         else:
             self.recent_attempt_rate = 1.0
+
+        # Compute hint_rate_norm: fraction of hints used in recent rolling window
+        if self.recent_attempts:
+            total_hints = sum(self.recent_hints)
+            total_attempts = sum(self.recent_attempts)
+            self.hint_rate_norm = min(total_hints / max(total_attempts, 1), 1.0)
+        else:
+            self.hint_rate_norm = 0.0
 
     def update_mastery_ema(self, correct: float) -> None:
         """

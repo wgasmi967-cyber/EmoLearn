@@ -79,6 +79,15 @@ class Question(BaseModel):
     explanation: str = Field(
         description="Why this answer is correct. Helps learners understand the material."
     )
+    hint: Optional[str] = Field(
+        default=None,
+        description=(
+            "Type-specific hint to help guide the learner. "
+            "For radio/multiple_choice: lists wrong options. "
+            "For prompt: a guiding sentence. "
+            "For fill_blank: null (too easy)."
+        )
+    )
 
 
 # ── Quiz Schema ─────────────────────────────────────────────────────────────────
