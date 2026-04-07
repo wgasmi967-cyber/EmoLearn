@@ -11,24 +11,20 @@ FUSION STRATEGY:
     fer_combined = 0.7 * fer_2 + 0.3 * fer_1  then renormalize
 
   Step 2 — Concatenation:
-    fused = [lstm_vector(4,) | fer_combined(7,)] → (11,)
+    fused = [lstm_vector(4,) | fer_combined(3,)] → (7,)
 
   The RL engine receives the full 11-dimensional vector directly.
   No further transformation is applied here — the RL agent learns
   the relationship between the two signal spaces during training.
 
-FUSED VECTOR LAYOUT (11 floats):
+FUSED VECTOR LAYOUT (7 floats):
   Index 0:  CONCENTRATING   (LSTM)
   Index 1:  BORED           (LSTM)
   Index 2:  FRUSTRATED      (LSTM)
   Index 3:  CONFUSED        (LSTM)
-  Index 4:  angry           (FER)
-  Index 5:  disgust         (FER)
-  Index 6:  fear            (FER)
-  Index 7:  happy           (FER)
-  Index 8:  neutral         (FER)
-  Index 9:  sad             (FER)
-  Index 10: surprise        (FER)
+  Index 4:  happy           (FER)
+  Index 5:  neutral         (FER)
+  Index 6:  confused        (FER)
 
 FER IS OPTIONAL:
   If FER is unavailable (API failure, no camera), fuse() returns
@@ -140,11 +136,11 @@ def fuse(
     # ── Combine two FER occasions → single FER vector ────────────────────────
     fer_combined = combine_fer_occasions(fer_vector_1, fer_vector_2)
 
-    # ── Concatenate LSTM (4,) + FER (7,) → fused (11,) ───────────────────────
+    # ── Concatenate LSTM (4,) + FER (3,) → fused (7,) ───────────────────────
     fused_np = np.concatenate([lstm_np, fer_combined])
 
     # ── Build FER class dict for response readability ─────────────────────────
-    fer_classes = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
+    fer_classes = ["happy", "neutral", "confused"]
     fer_dict    = {cls: float(fer_combined[i]) for i, cls in enumerate(fer_classes)}
 
     logger.info(

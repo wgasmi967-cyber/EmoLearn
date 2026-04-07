@@ -61,6 +61,31 @@ FER_API_URL  = f"https://router.huggingface.co/hf-inference/models/{FER_MODEL_ID
 # This order determines the layout of the FER probability vector (7,)
 FER_CLASSES = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
 
+# ── Aggregation to 3 classes ────────────────────────────────────────────────
+# Target classes: happy, neutral, confused
+# confused = angry + disgust + fear + sad + surprise
+AGG_CLASSES = ["happy", "neutral", "confused"]
+
+
+def _aggregate_to_3(fer_vec_7: np.ndarray) -> np.ndarray:
+    """
+    Aggregate 7-dim FER vector to 3 classes: [happy, neutral, confused].
+
+    Input order (7): [angry, disgust, fear, happy, neutral, sad, surprise]
+    Output order (3): [happy, neutral, confused]
+    """
+    angry, disgust, fear, happy, neutral, sad, surprise = fer_vec_7.tolist()
+
+    confused = angry + disgust + fear + sad + surprise
+
+    vec3 = np.array([happy, neutral, confused], dtype=np.float32)
+
+    total = vec3.sum()
+    if total > 0:
+        vec3 = vec3 / total
+
+    return vec3
+
 # Timeout per frame — ViT inference on hf-inference can be slow on cold start
 FRAME_TIMEOUT = 30.0
 
@@ -182,8 +207,8 @@ async def process_frames(frames_b64: list[str]) -> np.ndarray:
                     Expected: 5 frames per occasion
 
     Returns:
-        np.ndarray shape (7,) dtype float32, values sum to 1.0
-        Order: [angry, disgust, fear, happy, neutral, sad, surprise]
+        np.ndarray shape (3,) dtype float32, values sum to 1.0
+        Order: [happy, neutral, confused]
 
     Raises:
         FerServiceError: if every single frame failed to process
@@ -252,12 +277,16 @@ async def process_frames(frames_b64: list[str]) -> np.ndarray:
     total = raw_vector.sum()
 
     if total == 0.0:
-        # All top predictions had exactly 0.0 confidence — extremely unlikely
-        # Return uniform distribution as safe fallback
-        logger.warning("FER: all confidence scores were 0.0 — returning uniform distribution")
-        return np.ones(len(FER_CLASSES), dtype=np.float32) / len(FER_CLASSES)
+        # Return uniform over 3 classes as safe fallback
+        logger.warning("FER: all confidence scores were 0.0 — returning uniform distribution (3 classes)")
+        return np.ones(len(AGG_CLASSES), dtype=np.float32) / len(AGG_CLASSES)
 
     normalized = raw_vector / total
+
+    # ── Aggregate 7 → 3 ─────────────────────────────────────────────────────
+    agg_vec = _aggregate_to_3(normalized)
+
+    return agg_vec
 
     logger.info(
         "FER vector: " +

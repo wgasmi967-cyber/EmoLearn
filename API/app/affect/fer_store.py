@@ -97,6 +97,6 @@ class FerStore:
         logger.debug(f"FER store cleared | user_id={user_id}")
 
     def _top_emotion(self, fer_vector: np.ndarray) -> str:
-        """Return the name of the highest-probability emotion for logging."""
-        fer_classes = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
+        """Return the name of the highest-probability emotion for logging (3-class)."""
+        fer_classes = ["happy", "neutral", "confused"]
         return fer_classes[int(np.argmax(fer_vector))]

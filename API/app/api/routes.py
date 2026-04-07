@@ -30,8 +30,12 @@ from functools import lru_cache
 
 from app.services.document_processor import DocumentProcessor
 from app.services.quiz_generator import QuizGeneratorService
+from app.services.session_manager import SessionManager
+from app.RL.rl_state_builder import RLStateBuilder
+from app.RL.rule_based_policy import RuleBasedPolicy
+from app.RL.action_executor import ActionExecutor
 from app.schemas.quiz_schema import Quiz, DocumentUploadResponse
-from app.schemas.request_schema import QuizGenerationRequest
+from app.schemas.request_schema import QuizGenerationRequest, SessionNextRequest
 from app.utils.logger import logger
 
 
@@ -58,6 +62,42 @@ def get_quiz_generator() -> QuizGeneratorService:
     This also means the RAG agent and LLM are loaded only once.
     """
     return QuizGeneratorService()
+
+
+@lru_cache()
+def get_session_manager() -> SessionManager:
+    """
+    Returns a singleton SessionManager instance.
+    Manages session lifecycle and KS persistence.
+    """
+    return SessionManager()
+
+
+@lru_cache()
+def get_rl_state_builder() -> RLStateBuilder:
+    """
+    Returns a singleton RLStateBuilder instance.
+    Builds RL state vectors from KS + LSTM + FER.
+    """
+    return RLStateBuilder()
+
+
+@lru_cache()
+def get_rule_based_policy() -> RuleBasedPolicy:
+    """
+    Returns a singleton RuleBasedPolicy instance.
+    Makes adaptation decisions based on state vectors.
+    """
+    return RuleBasedPolicy()
+
+
+@lru_cache()
+def get_action_executor() -> ActionExecutor:
+    """
+    Returns a singleton ActionExecutor instance.
+    Coordinates execution of RL decisions.
+    """
+    return ActionExecutor()
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -235,3 +275,138 @@ async def get_quiz(
         )
 
     return quiz
+
+
+@router.post(
+    "/session/next",
+    status_code=status.HTTP_200_OK,
+    tags=["Session"],
+    summary="Get next question with RL adaptation",
+    description=(
+        "Trigger the RL adaptation pipeline: "
+        "build state vector → run policy → generate next question with adaptation. "
+        "Returns next question, optional hint, and session status."
+    ),
+)
+async def session_next(
+    request: SessionNextRequest,
+    state_builder: RLStateBuilder = Depends(get_rl_state_builder),
+    policy: RuleBasedPolicy = Depends(get_rule_based_policy),
+    executor: ActionExecutor = Depends(get_action_executor),
+    session_manager: SessionManager = Depends(get_session_manager),
+) -> dict:
+    """
+    POST /session/next
+
+    Main RL adaptation endpoint. Orchestrates the complete pipeline:
+
+    1. Build RL state vector from KS + LSTM + FER
+    2. Compute LSTM deltas
+    3. Run rule-based policy to get adaptation decision
+    4. Execute action (generate question, hint, update session)
+    5. Return response to Flutter
+
+    The response includes the next question, optional hint, and session status.
+    """
+    user_id = request.user_id
+    session_id = request.session_id
+
+    logger.info(
+        f"Session next request | user_id={user_id} | session_id={session_id}"
+    )
+
+    try:
+        # ── Step 1: Get current knowledge state ──────────────────────────────
+        from app.services.knowledge_state_service import get_knowledge_state_service
+        ks_service = await get_knowledge_state_service()
+        ks = await ks_service.get(user_id)
+
+        if ks is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No session found for user_id={user_id}. Initialize session first."
+            )
+
+        # ── Step 2: Build RL state vector ──────────────────────────────────
+        state_result = state_builder.build_state_vector(
+            ks=ks,
+            lstm_vector=request.lstm_vector or {
+                "CONCENTRATING": 0.25, "BORED": 0.25,
+                "FRUSTRATED": 0.25, "CONFUSED": 0.25
+            },
+            fer_vector=request.fer_vector,
+            lstm_prev=request.lstm_prev,
+        )
+
+        ks_metrics = state_builder.extract_ks_metrics_for_policy(ks)
+        lstm_deltas = state_result["lstm_deltas"]
+        mastery_zone = state_result["mastery_zone"]
+
+        logger.debug(
+            f"State vector built | dim={state_result['vector_dim']} | "
+            f"zone={mastery_zone}"
+        )
+
+        # ── Step 3: Make policy decision ──────────────────────────────────
+        action_bundle = policy.decide(
+            ks_metrics=ks_metrics,
+            lstm_deltas=lstm_deltas,
+            fer_vector=request.fer_vector,
+            mastery_zone=mastery_zone,
+        )
+
+        logger.debug(f"Policy decision made: {action_bundle}")
+
+        # ── Step 4: Log decision to Firestore ──────────────────────────────
+        await session_manager.log_rl_decision(
+            user_id=user_id,
+            session_id=session_id,
+            action_bundle=action_bundle,
+        )
+
+        # ── Step 5: Execute the action ──────────────────────────────────────
+        execution_result = await executor.execute_action(
+            user_id=user_id,
+            session_id=session_id,
+            action_bundle=action_bundle,
+            current_quiz_id=request.current_quiz_id,
+        )
+
+        logger.info(
+            f"Session next completed | user_id={user_id} | "
+            f"question_id={execution_result.get('question', {}).get('question_id') if execution_result.get('question') else None} | "
+            f"session_ended={execution_result['session_ended']}"
+        )
+
+        # ── Step 6: Build response ────────────────────────────────────────
+        response = {
+            "question": execution_result.get("question"),
+            "hint": execution_result.get("hint"),
+            "encouragement": execution_result.get("encouragement"),
+            "session_ended": execution_result["session_ended"],
+            "adaptation_summary": {
+                "difficulty": action_bundle.get("difficulty"),
+                "question_type": action_bundle.get("question_type"),
+                "trigger_hint": action_bundle.get("trigger_hint"),
+                "give_encouragement": action_bundle.get("give_encouragement"),
+                "camera_used": action_bundle.get("camera_used"),
+            },
+        }
+
+        return response
+
+    except HTTPException:
+        # Re-raise HTTPException as-is
+        raise
+    except ValueError as e:
+        logger.warning(f"Validation error in session/next: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+    except Exception as e:
+        logger.error(f"Error in session/next: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Session adaptation failed: {str(e)}"
+        )

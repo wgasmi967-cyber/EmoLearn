@@ -93,7 +93,7 @@ class FerLogResponse(BaseModel):
     top_emotion:   str              = Field(..., description="Dominant emotion detected in this occasion")
     fer_vector:    dict[str, float] = Field(..., description=(
         "Normalized FER probability vector for this occasion. "
-        "Keys: angry, disgust, fear, happy, neutral, sad, surprise. "
+        "Keys: happy, neutral, confused. "
         "Values sum to 1.0."
     ))
 
@@ -119,8 +119,8 @@ class FusionResponse(BaseModel):
     Fused state vector returned to Flutter and the RL engine.
 
     When FER is available (both occasions logged successfully):
-      fused_vector = [LSTM(4) | FER_combined(7)] = 11 floats
-      vector_dim   = 11
+      fused_vector = [LSTM(4) | FER_combined(3)] = 7 floats
+      vector_dim   = 7
 
     When FER is unavailable (API failure, no camera):
       fused_vector = [LSTM(4)] = 4 floats
@@ -133,7 +133,7 @@ class FusionResponse(BaseModel):
     user_id:       str                    = Field(..., description="Learner identifier echoed back")
     fused_vector:  list[float]            = Field(..., description=(
         "Fused state vector for the RL engine. "
-        "11 floats when FER available [LSTM(4)|FER(7)], "
+        "7 floats when FER available [LSTM(4)|FER(3)], "
         "4 floats when FER unavailable [LSTM(4)]."
     ))
     lstm_vector:   dict[str, float]       = Field(..., description=(
