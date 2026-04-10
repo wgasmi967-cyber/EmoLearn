@@ -1,0 +1,48 @@
+# =========================
+# Backend (FastAPI - api/)
+# =========================
+
+# Virtual environment
+api/.venv/
+
+# Environment variables — never commit secrets
+api/.env
+
+# Generated / runtime data
+api/uploads/
+api/vector_stores/
+api/logs/
+
+# Python cache
+api/__pycache__/
+api/**/*.pyc
+api/**/*.pyo
+api/**/*.pyd
+
+# =========================
+# Editor / OS
+# =========================
+
+# VS Code
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+# =========================
+# Secrets / Credentials (NEVER COMMIT)
+# =========================
+
+# Generic secrets folders
+secrets/
+API/secrets/
+
+# Specific key (redundant but explicit)
+API/secrets/emolearn-d5826-firebase-adminsdk-fbsvc-3ff4375ba6.json
+
+node_modules/
+__pycache__/
+*.pyc
+.env
+*.env
+.venv/
