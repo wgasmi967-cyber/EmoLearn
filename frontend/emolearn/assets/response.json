@@ -1,0 +1,63 @@
+{
+  "quiz_id": "2082fdf2-0fdc-46eb-9af4-3a284dcf0884",
+  "course_id": "6688f753-a4d8-4eb0-8816-c716c02641d7",
+  "difficulty": "medium",
+  "num_questions": 5,
+  "questions": [
+    {
+      "question_id": "01d0dcd1-ecd6-48d2-99d3-ae04622985a0",
+      "type": "radio",
+      "question": "What is the purpose of the `PDO::prepare` method in PHP?",
+      "options": [
+        "To execute a query immediately",
+        "To prepare a SQL statement for execution",
+        "To close the database connection",
+        "To fetch results from a query"
+      ],
+      "correct_answer": "To prepare a SQL statement for execution",
+      "explanation": "The `PDO::prepare` method is used to prepare a SQL statement for execution, which can then be executed multiple times with different parameters."
+    },
+    {
+      "question_id": "1bb13290-4440-4775-95c2-3e410ec4ea51",
+      "type": "multiple_choice",
+      "question": "Which of the following methods can be used to bind values to parameters in a prepared statement?",
+      "options": [
+        "bindParam",
+        "bindValue",
+        "execute",
+        "fetch"
+      ],
+      "correct_answer": "bindParam, bindValue",
+      "explanation": "Both `bindParam` and `bindValue` methods can be used to bind values to parameters in a prepared statement. `bindParam` binds a parameter to a variable by reference, while `bindValue` binds a value directly."
+    },
+    {
+      "question_id": "b4c653ac-ef94-42c2-a19f-aeade804f25b",
+      "type": "prompt",
+      "question": "Explain the difference between `PDO::FETCH_ASSOC` and `PDO::FETCH_NUM` when fetching results from a query.",
+      "options": null,
+      "correct_answer": "PDO::FETCH_ASSOC returns an array indexed by column name, while PDO::FETCH_NUM returns an array indexed by column number.",
+      "explanation": "This question requires an open-ended response explaining the difference between the two fetch modes."
+    },
+    {
+      "question_id": "43fd7d2b-bd00-49f8-b8fb-3e8b14d36948",
+      "type": "fill_blank",
+      "question": "When using PDO, the `__construct` method of the PDO class is used to ________.",
+      "options": null,
+      "correct_answer": "establish a connection to the database",
+      "explanation": "The `__construct` method of the PDO class is used to establish a connection to the database by providing the DSN, username, and password."
+    },
+    {
+      "question_id": "32ec7981-da50-4859-a9a8-0fe3520b7c86",
+      "type": "radio",
+      "question": "What is the purpose of the `PDO::setAttribute` method?",
+      "options": [
+        "To set the fetch mode for a query",
+        "To set attributes that affect the behavior of the PDO object",
+        "To execute a prepared statement",
+        "To bind parameters to a prepared statement"
+      ],
+      "correct_answer": "To set attributes that affect the behavior of the PDO object",
+      "explanation": "The `PDO::setAttribute` method is used to set attributes that affect the behavior of the PDO object, such as the error handling mode."
+    }
+  ]
+}
