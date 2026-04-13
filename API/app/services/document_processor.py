@@ -43,6 +43,13 @@ class DocumentProcessor:
         # Ensure upload directory exists
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
+    def _build_course_name(self, filename: str) -> str:
+        stem = Path(filename).stem
+        stem = stem.replace("_", " ").replace("-", " ").strip()
+        if not stem:
+            return "Untitled course"
+        return " ".join(stem.split())
+
     def _save_pdf(self, file_bytes: bytes, filename: str) -> tuple[str, str]:
         """
         Save uploaded PDF bytes to disk with a unique document ID.
@@ -166,4 +173,11 @@ class DocumentProcessor:
             document_id=document_id,
             filename=filename,
             num_chunks=len(chunks),
+            course_name=self._build_course_name(filename),
+            instructor_name="Unknown instructor",
+            details=[
+                "Document processed successfully",
+                "Ready for quiz generation",
+            ],
+            assistant_message="Here is your quiz:",
         )

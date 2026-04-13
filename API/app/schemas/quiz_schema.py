@@ -115,4 +115,11 @@ class DocumentUploadResponse(BaseModel):
     document_id: str = Field(description="Unique ID assigned to the uploaded document")
     filename: str = Field(description="Original filename of the uploaded PDF")
     num_chunks: int = Field(description="Number of text chunks created from this document")
+    course_name: str = Field(default="Untitled course", description="Extracted or inferred course name")
+    instructor_name: str = Field(default="Unknown instructor", description="Extracted or inferred instructor name")
+    details: List[str] = Field(default_factory=list, description="Extracted course details")
+    assistant_message: str = Field(
+        default="I verified your document. You can generate a quiz now.",
+        description="Friendly message to display in the chat"
+    )
     message: str = Field(default="Document successfully indexed into vector store")
