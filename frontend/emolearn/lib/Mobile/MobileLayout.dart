@@ -4,8 +4,6 @@ import 'SettingsScreen.dart';
 import 'CourseScreen.dart';
 import 'SearchScreen.dart';
 import 'MyLearningScreen.dart';
-import 'Course/AllCoursesScreen.dart';
-import 'Course/CourseStore.dart';
 
 class MobileLayout extends StatefulWidget {
   const MobileLayout({super.key});
@@ -22,7 +20,7 @@ class _MobileLayoutState extends State<MobileLayout> {
   static final List<Widget> _screens = <Widget>[
     const HomeScreen(),
     const CourseScreen(),
-    AllCoursesScreen(store: CourseStore()),
+    const MyLearningScreen(),
     const SearchScreen(),
     const SettingsScreen(),
   ];

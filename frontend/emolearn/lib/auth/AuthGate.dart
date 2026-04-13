@@ -5,8 +5,8 @@ import '../Mobile/MobileLayout.dart';
 import '../Web/WebLayout.dart';
 import 'LoginPage.dart';
 // change the main call *********************** 
-class AuthGate1 extends StatelessWidget { 
-  const AuthGate1({super.key});
+class AuthGate extends StatelessWidget { 
+  const AuthGate({super.key});
 
   static const double kMobileBreakpoint = 600;
 

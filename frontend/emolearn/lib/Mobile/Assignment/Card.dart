@@ -5,6 +5,7 @@ import 'MultiChoice.dart';
 import 'dart:convert';
 import 'TrueFalse.dart';
 import 'Radio.dart';
+import 'Prompt.dart';
 import 'correct.dart';
 import 'incorrect.dart';
 
@@ -31,6 +32,7 @@ class _CardWidgetState extends State<CardWidget> {
   String? selectedRadioOption;
   Set<String> selectedMultiOptions = {};
   bool? trueFalseAnswer;
+  String promptAnswer = '';
 
   @override
   void initState() {
@@ -63,6 +65,7 @@ class _CardWidgetState extends State<CardWidget> {
         selectedRadioOption = null;
         selectedMultiOptions = {};
         trueFalseAnswer = null;
+        promptAnswer = '';
       });
     } catch (e) {
       setState(() {
@@ -120,6 +123,14 @@ class _CardWidgetState extends State<CardWidget> {
         final bool isCorrectTrue = correctStr == 'true';
         return trueFalseAnswer == isCorrectTrue;
 
+      case 'prompt':
+        if (promptAnswer.trim().isEmpty) return false;
+        // Prompt answers are open-ended.
+        // For now, we check if the user's answer contains keywords or matches the correct answer partially.
+        // A better approach would be semantic similarity, but this is a starting point.
+        return promptAnswer.trim().toLowerCase().contains(correctStr) ||
+            correctStr.contains(promptAnswer.trim().toLowerCase());
+
       default:
         return false;
     }
@@ -133,7 +144,8 @@ class _CardWidgetState extends State<CardWidget> {
     final showSubmit =
         selectedRadioOption != null ||
         selectedMultiOptions.isNotEmpty ||
-        trueFalseAnswer != null;
+        trueFalseAnswer != null ||
+        promptAnswer.trim().isNotEmpty;
 
     return Scaffold(
       body: SizedBox(
@@ -197,52 +209,61 @@ class _CardWidgetState extends State<CardWidget> {
                               const SizedBox(height: 24),
 
                               // ── Radio ──
-                                  if (type == 'radio' || type == 'radio')
-                                    Radio(
-                                      options: options,
-                                      submit: (val) => setState(() => selectedRadioOption = val),
-                                    ),
+                              if (type == 'radio' || type == 'radio')
+                                Radio(
+                                  options: options,
+                                  submit: (val) =>
+                                      setState(() => selectedRadioOption = val),
+                                ),
 
-                                  // ── Multiple choice ──
-                                  if (type == 'multiple_choice')
-                                    MultiChoice(
-                                      options: options,
-                                      onSelectionChanged: (val) => setState(() => selectedMultiOptions = val),
-                                    ),
+                              // ── Multiple choice ──
+                              if (type == 'multiple_choice')
+                                MultiChoice(
+                                  options: options,
+                                  onSelectionChanged: (val) => setState(
+                                    () => selectedMultiOptions = val,
+                                  ),
+                                ),
 
-                                  // ── True / False ──
-                                  if (type == 'truefalse')
-                                    TrueFalse(
-                                      onAnswerSelected: (val) => setState(() => trueFalseAnswer = val),
-                                    ),
+                              // ── True / False ──
+                              if (type == 'truefalse')
+                                TrueFalse(
+                                  onAnswerSelected: (val) =>
+                                      setState(() => trueFalseAnswer = val),
+                                ),
 
-                                  const SizedBox(height: 30),
+                              // ── Prompt (Open-ended) ──
+                              if (type == 'prompt')
+                                Prompt(
+                                  onTextChanged: (val) =>
+                                      setState(() => promptAnswer = val),
+                                ),
 
-                                  // ── Submit button ──
-                                  if (showSubmit)
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        maximumSize:
-                                            Size(size.width * 0.45, 50),
-                                        minimumSize:
-                                            Size(size.width * 0.45, 50),
-                                      ),
-                                      onPressed: () {
-                                        final isCorrect = checkAnswer();
-                                        showDialog(
-                                          context: context,
-                                          barrierDismissible: false,
-                                          builder: (_) => isCorrect
-                                              ? CorrectPopup(
-                                                  onContinue: _nextQuestion,
-                                                )
-                                              : IncorrectPopup(
-                                                  onSkip: _nextQuestion,
-                                                ),
-                                        );
-                                      },
-                                      child: MyText(text: 'Submit'),
-                                    )
+                              const SizedBox(height: 30),
+
+                              // ── Submit button ──
+                              if (showSubmit)
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    maximumSize: Size(size.width * 0.45, 50),
+                                    minimumSize: Size(size.width * 0.45, 50),
+                                  ),
+                                  onPressed: () {
+                                    final isCorrect = checkAnswer();
+                                    showDialog(
+                                      context: context,
+                                      barrierDismissible: false,
+                                      builder: (_) => isCorrect
+                                          ? CorrectPopup(
+                                              onContinue: _nextQuestion,
+                                            )
+                                          : IncorrectPopup(
+                                              onSkip: _nextQuestion,
+                                            ),
+                                    );
+                                  },
+                                  child: MyText(text: 'Submit'),
+                                )
                               else
                                 const SizedBox(height: 50),
                             ],

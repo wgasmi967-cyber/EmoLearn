@@ -6,6 +6,7 @@ import 'Course/FavoriteCoursesScreen.dart';
 import 'Course/ClassroomScreen.dart';
 import 'Course/NewCoursesScreen.dart';
 import 'Course/PopularCoursesScreen.dart';
+import 'Pages/UploadCourse.dart';
 
 // ─────────────────────────────────────────────────────
 // CourseScreen — top-level shell
@@ -60,31 +61,56 @@ class _CourseScreenState extends State<CourseScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: Row(
-          children: [
-            const Text('Courses'),
-            const Spacer(),
-            Container(
-              width: size.width * 0.24,
-              height: 25,
-              margin: EdgeInsets.only(right: 10),
-              padding: EdgeInsets.all(4),
-              child: Row(
-                children: [
-                  Icon(Icons.upload_outlined,color: Colors.white,size: 16,),
-                  Spacer(),
-                  MyText(text: 'Upload', size: 12, color: Colors.white),
-                  SizedBox(width: 4,)
-                ],
-              ),
-              decoration: BoxDecoration(
-                color: Colors.deepPurpleAccent,
-                borderRadius: BorderRadius.circular(10),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        title: const Text(
+          'Courses',
+          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: IconButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const UploadCourse()),
+                );
+              },
+              icon: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.deepPurpleAccent.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Colors.deepPurpleAccent.withOpacity(0.5),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.upload_outlined,
+                      color: Colors.deepPurpleAccent,
+                      size: 20,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      'Upload',
+                      style: TextStyle(
+                        color: Colors.deepPurpleAccent,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
-        ),
-        backgroundColor: Colors.white,
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
