@@ -25,6 +25,7 @@ from pypdf import PdfReader
 
 from app.rag.chunker import DocumentChunker
 from app.rag.vector_store import VectorStoreManager
+from app.services.course_service import get_course_service
 from app.schemas.quiz_schema import DocumentUploadResponse
 from app.utils.config import settings
 from app.utils.logger import logger
@@ -121,17 +122,18 @@ class DocumentProcessor:
         Full document ingestion pipeline.
 
         This is the main entry point called by the API route.
-        It coordinates all steps from raw bytes to indexed vector store.
+        It coordinates all steps from raw bytes to indexed vector store
+        and extracts course metadata.
 
         PIPELINE:
-        raw bytes → save to disk → extract text → chunk → embed → index
+        raw bytes → save to disk → extract text → chunk → embed → index → extract metadata → store in Firebase
 
         Args:
             file_bytes: Raw PDF file bytes from the HTTP request
             filename:   Original filename (for metadata)
 
         Returns:
-            DocumentUploadResponse with document_id and chunk count
+            DocumentUploadResponse with document_id, course metadata, and chunk count
         """
         logger.info(f"Starting document processing | filename={filename} | size={len(file_bytes)} bytes")
 
@@ -157,13 +159,28 @@ class DocumentProcessor:
             document_id=document_id,
         )
 
+        # ── Step 5: Extract course metadata using LLM ──────────────────────────
+        course_service = await get_course_service()
+        metadata = await course_service.extract_metadata(
+            document_id=document_id,
+            text=text,
+            filename=filename,
+        )
+
+        # ── Step 6: Store course metadata in Firebase ──────────────────────────
+        await course_service.store_metadata_in_firebase(metadata)
+
         logger.info(
             f"Document processing complete | document_id={document_id} | "
-            f"{len(chunks)} chunks indexed"
+            f"{len(chunks)} chunks indexed | course_title={metadata.course_title}"
         )
 
         return DocumentUploadResponse(
             document_id=document_id,
             filename=filename,
             num_chunks=len(chunks),
+            course_id=metadata.course_id,
+            course_title=metadata.course_title,
+            course_instructor=metadata.course_instructor,
+            course_description=metadata.course_description,
         )

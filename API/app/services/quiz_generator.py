@@ -49,9 +49,138 @@ class QuizGeneratorService:
 
         logger.info("QuizGeneratorService initialized")
 
+    async def generate_starting_questions(self, request: QuizGenerationRequest) -> Quiz:
+        """
+        Generate 2 starting questions for a quiz session.
+
+        These are the initial questions shown to the user at session start.
+        Subsequent questions are generated on-demand via generate_next_question().
+
+        Args:
+            request: QuizGenerationRequest with document_id, difficulty, num_questions
+
+        Returns:
+            Quiz object with exactly 2 questions
+
+        Raises:
+            FileNotFoundError: if document_id has not been indexed
+            RuntimeError: if generation fails after all retries
+        """
+        logger.info(
+            f"Generating starting questions | "
+            f"document_id={request.document_id} | "
+            f"difficulty={request.difficulty}"
+        )
+
+        # Override num_questions to 2 for starting questions
+        starting_request = QuizGenerationRequest(
+            document_id=request.document_id,
+            difficulty=request.difficulty,
+            num_questions=2,  # Always 2 starting questions
+        )
+
+        # Delegate to RAG agent
+        quiz = await self.rag_agent.generate_quiz(
+            document_id=starting_request.document_id,
+            difficulty=starting_request.difficulty,
+            num_questions=starting_request.num_questions,
+        )
+
+        # Cache the quiz
+        self._quiz_cache[quiz.quiz_id] = quiz
+        logger.info(f"Starting quiz created and cached | quiz_id={quiz.quiz_id}")
+
+        # Register questions
+        registry = await get_question_registry()
+        course_id = starting_request.document_id
+        difficulty = starting_request.difficulty
+
+        for question in quiz.questions:
+            skill = _extract_skill(question)
+            await registry.register(
+                question_id=question.question_id,
+                quiz_id=quiz.quiz_id,
+                course_id=course_id,
+                difficulty=difficulty,
+                skill=skill,
+            )
+        
+        logger.info(f"Registered {len(quiz.questions)} starting questions")
+        return quiz
+
+    async def generate_next_question(
+        self,
+        document_id: str,
+        difficulty: str,
+        quiz_id: str,
+    ) -> Optional[dict]:
+        """
+        Generate a single next question on-demand (during session progression).
+
+        Called by /session/next after RL adaptation to get the next question.
+
+        Args:
+            document_id: Course document ID
+            difficulty: Desired difficulty level
+            quiz_id: The quiz session ID
+
+        Returns:
+            Question dict or None if generation fails
+
+        Raises:
+            FileNotFoundError: if document_id has not been indexed
+            RuntimeError: if generation fails after all retries
+        """
+        logger.info(
+            f"Generating next question on-demand | "
+            f"document_id={document_id} | difficulty={difficulty}"
+        )
+
+        try:
+            # Generate 1 question
+            temp_request = QuizGenerationRequest(
+                document_id=document_id,
+                difficulty=difficulty,
+                num_questions=1,
+            )
+
+            quiz = await self.rag_agent.generate_quiz(
+                document_id=temp_request.document_id,
+                difficulty=temp_request.difficulty,
+                num_questions=temp_request.num_questions,
+            )
+
+            if not quiz.questions:
+                logger.warning("No question generated")
+                return None
+
+            question = quiz.questions[0]
+
+            # Register the question
+            registry = await get_question_registry()
+            skill = _extract_skill(question)
+
+            await registry.register(
+                question_id=question.question_id,
+                quiz_id=quiz_id,
+                course_id=document_id,
+                difficulty=difficulty,
+                skill=skill,
+            )
+
+            logger.info(f"Next question generated | question_id={question.question_id}")
+            return question.model_dump()
+
+        except Exception as e:
+            logger.error(f"Failed to generate next question: {e}")
+            return None
+
     async def generate_quiz(self, request: QuizGenerationRequest) -> Quiz:
         """
-        Generate a quiz using the RAG agent and cache the result.
+        Generate a full quiz using the RAG agent and cache the result.
+
+        NOTE: For the new architecture, use generate_starting_questions() instead.
+        This method is kept for backward compatibility.
 
         Args:
             request: QuizGenerationRequest with document_id, difficulty, num_questions
@@ -64,7 +193,7 @@ class QuizGeneratorService:
             RuntimeError: if generation fails after all retries
         """
         logger.info(
-            f"QuizGeneratorService: generating quiz | "
+            f"QuizGeneratorService: generating full quiz | "
             f"document_id={request.document_id} | "
             f"difficulty={request.difficulty} | "
             f"num_questions={request.num_questions}"

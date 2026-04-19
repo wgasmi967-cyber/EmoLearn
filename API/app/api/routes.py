@@ -190,12 +190,12 @@ async def upload_document(
     response_model=Quiz,
     status_code=status.HTTP_201_CREATED,
     tags=["Quiz"],
-    summary="Generate a quiz from an indexed document",
+    summary="Generate starting questions for a quiz session",
     description=(
-        "Generate quiz questions using RAG. "
-        "The system retrieves relevant chunks from the vector store, "
-        "constructs a prompt, and uses the LLM to generate questions. "
-        "Returns a full quiz in JSON format."
+        "Generate 2 starting questions for a quiz session. "
+        "Subsequent questions are generated on-demand via /session/next "
+        "based on RL adaptation. "
+        "Returns a quiz with exactly 2 questions."
     ),
 )
 async def generate_quiz(
@@ -205,18 +205,22 @@ async def generate_quiz(
     """
     POST /quiz/generate
 
-    Triggers the full RAG quiz generation pipeline for a given document.
+    Triggers generation of 2 starting questions for a quiz session.
     The document must have been uploaded and indexed first.
+    
+    NEW ARCHITECTURE:
+    - This endpoint generates exactly 2 starting questions
+    - When user navigates to next question, /session/next generates it on-demand
+    - This allows RL adaptation to be applied to each question
     """
     logger.info(
-        f"Quiz generation request received | "
+        f"Starting quiz generation request received | "
         f"document_id={request.document_id} | "
-        f"difficulty={request.difficulty} | "
-        f"num_questions={request.num_questions}"
+        f"difficulty={request.difficulty}"
     )
 
     try:
-        quiz = await generator.generate_quiz(request)
+        quiz = await generator.generate_starting_questions(request)
         return quiz
 
     except FileNotFoundError as e:
@@ -233,13 +237,13 @@ async def generate_quiz(
         )
     except RuntimeError as e:
         # Generation failed after all retries
-        logger.error(f"Quiz generation failed: {e}")
+        logger.error(f"Starting quiz generation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
         )
     except Exception as e:
-        logger.error(f"Unexpected error during quiz generation: {e}")
+        logger.error(f"Unexpected error during starting quiz generation: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"An unexpected error occurred: {str(e)}"
@@ -283,8 +287,9 @@ async def get_quiz(
     tags=["Session"],
     summary="Get next question with RL adaptation",
     description=(
-        "Trigger the RL adaptation pipeline: "
-        "build state vector → run policy → generate next question with adaptation. "
+        "Trigger the RL adaptation pipeline on each request. "
+        "This generates one new question on-demand based on the user's state and RL policy. "
+        "NEW ARCHITECTURE: Questions are generated per-request (not upfront). "
         "Returns next question, optional hint, and session status."
     ),
 )
@@ -298,15 +303,32 @@ async def session_next(
     """
     POST /session/next
 
-    Main RL adaptation endpoint. Orchestrates the complete pipeline:
+    NEW ARCHITECTURE: Adaptive Question Generation Per Request
 
+    The RL adaptation pipeline runs on each call:
     1. Build RL state vector from KS + LSTM + FER
-    2. Compute LSTM deltas
+    2. Compute LSTM deltas (emotional trajectory)
     3. Run rule-based policy to get adaptation decision
-    4. Execute action (generate question, hint, update session)
-    5. Return response to Flutter
+    4. Generate ONE question on-demand (matching difficulty/type from policy)
+    5. Write decision to Firestore for analytics
+    6. Return response to Flutter
 
-    The response includes the next question, optional hint, and session status.
+    This replaces the old model where full quiz was generated upfront.
+
+    Request should include:
+      - user_id, session_id: Session tracking
+      - document_id: Which course to generate questions from
+      - quiz_id: Quiz session ID for question registration
+      - lstm_vector, lstm_prev: Affect states for emotional adaptation
+      - fer_vector (optional): Facial emotions if camera available
+
+    Response includes:
+      - question: Single question dict with type, options, correct_answer, hint
+      - hint: Pre-generated hint (from quiz generation LLM)
+      - encouragement: Optional message
+      - session_ended: Whether session terminated
+      - quiz_id: Send with next /session/next request
+      - adaptation_summary: How the system adapted (difficulty, question_type, etc)
     """
     user_id = request.user_id
     session_id = request.session_id
@@ -369,7 +391,8 @@ async def session_next(
             user_id=user_id,
             session_id=session_id,
             action_bundle=action_bundle,
-            current_quiz_id=request.current_quiz_id,
+            document_id=request.document_id,
+            quiz_id=request.quiz_id,
         )
 
         logger.info(
@@ -384,6 +407,7 @@ async def session_next(
             "hint": execution_result.get("hint"),
             "encouragement": execution_result.get("encouragement"),
             "session_ended": execution_result["session_ended"],
+            "quiz_id": request.quiz_id,  # Send back for next request
             "adaptation_summary": {
                 "difficulty": action_bundle.get("difficulty"),
                 "question_type": action_bundle.get("question_type"),

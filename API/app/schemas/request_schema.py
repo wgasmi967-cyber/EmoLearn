@@ -87,6 +87,12 @@ class SessionNextRequest(BaseModel):
     session_id: str = Field(
         description="Session identifier"
     )
+    document_id: str = Field(
+        description="Course document ID (for generating questions from correct course)"
+    )
+    quiz_id: str = Field(
+        description="Quiz session ID (for question registration and tracking)"
+    )
     lstm_vector: Optional[dict] = Field(
         default=None,
         description="Current LSTM affect state (4-dim) from affect model"
@@ -99,16 +105,14 @@ class SessionNextRequest(BaseModel):
         default=None,
         description="FER emotion vector if camera available"
     )
-    current_quiz_id: Optional[str] = Field(
-        default=None,
-        description="Current quiz ID (optional)"
-    )
 
     class Config:
         json_schema_extra = {
             "example": {
                 "user_id": "user123",
                 "session_id": "session456",
+                "document_id": "doc789",
+                "quiz_id": "quiz-session-2024",
                 "lstm_vector": {
                     "CONCENTRATING": 0.3,
                     "BORED": 0.2,
@@ -125,7 +129,6 @@ class SessionNextRequest(BaseModel):
                     "happy": 0.1,
                     "neutral": 0.6,
                     "confused": 0.3
-                },
-                "current_quiz_id": "quiz789"
+                }
             }
         }

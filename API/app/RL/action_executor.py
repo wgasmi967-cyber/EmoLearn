@@ -61,14 +61,15 @@ class ActionExecutor:
         user_id: str,
         session_id: str,
         action_bundle: Dict[str, Any],
-        current_quiz_id: Optional[str] = None,
+        document_id: str,
+        quiz_id: str,
     ) -> Dict[str, Any]:
         """
         Execute an RL adaptation decision.
 
         Pipeline:
-        1. If not end_session: generate next question
-        2. If trigger_hint: generate hint for the question
+        1. If not end_session: generate next question on-demand
+        2. Use pre-generated hint from the question object
         3. Update session difficulty
         4. Write decision to Firestore
         5. If end_session: finalize the session
@@ -78,7 +79,8 @@ class ActionExecutor:
             user_id: User identifier
             session_id: Session identifier
             action_bundle: Decision bundle from RuleBasedPolicy
-            current_quiz_id: Current quiz ID (for generating from same quiz)
+            document_id: Course document ID (for generating questions from right course)
+            quiz_id: Quiz session ID (for question registration and tracking)
 
         Returns:
             Execution result dict with question, hint, session status, etc.
@@ -99,9 +101,10 @@ class ActionExecutor:
             if not action_bundle.get("end_session", False):
                 question = await self._generate_next_question(
                     user_id=user_id,
-                    difficulty=action_bundle.get("difficulty", "same"),
+                    difficulty=action_bundle.get("difficulty", "medium"),
                     question_type=action_bundle.get("question_type", "radio"),
-                    current_quiz_id=current_quiz_id,
+                    document_id=document_id,
+                    quiz_id=quiz_id,
                 )
 
                 if question:
@@ -162,49 +165,47 @@ class ActionExecutor:
         user_id: str,
         difficulty: str,
         question_type: str,
-        current_quiz_id: Optional[str] = None,
+        document_id: str,
+        quiz_id: str,
     ) -> Optional[Dict[str, Any]]:
         """
-        Generate or retrieve the next question.
+        Generate a single next question on-demand via QuizGenerator.
 
-        Strategy:
-        1. If we have current_quiz_id, try to get next question from same quiz
-        2. Otherwise, fetch from session KS to determine which quiz/course to use
-        3. Filter by difficulty and type
+        This is called during session progression after RL adaptation.
+        Generates one new question at a time (not a full quiz).
 
         Args:
             user_id: User identifier
-            difficulty: Desired difficulty level
-            question_type: Desired question type
-            current_quiz_id: Current quiz ID (optional)
+            difficulty: Desired difficulty level (easy|medium|hard)
+            question_type: Desired question type (radio|multiple_choice|prompt|fill_blank)
+            document_id: Course document ID for question generation
+            quiz_id: The quiz session ID for question registration
 
         Returns:
-            Question object or None if unable to generate
+            Question dict or None if unable to generate
         """
         try:
-            # Get KS to understand current context
-            ks_service = await get_knowledge_state_service()
-            ks = await ks_service.get(user_id)
+            logger.info(
+                f"Generating next question | user_id={user_id} | "
+                f"difficulty={difficulty} | question_type={question_type}"
+            )
 
-            if ks is None:
-                logger.warning(f"No KS for user={user_id}, cannot generate question")
+            # Use QuizGenerator to generate 1 question on-demand
+            question_dict = await self.quiz_generator.generate_next_question(
+                document_id=document_id,
+                difficulty=difficulty,
+                quiz_id=quiz_id,
+            )
+
+            if question_dict:
+                logger.info(f"Next question generated | question_id={question_dict.get('question_id')}")
+                return question_dict
+            else:
+                logger.warning("Failed to generate next question")
                 return None
 
-            # If we have current quiz, stay in it; otherwise create new
-            if current_quiz_id:
-                quiz = self.quiz_generator.get_quiz(current_quiz_id)
-                if quiz and len(quiz.questions) > 0:
-                    # Return next question from quiz
-                    # (In production, track which question index we're on)
-                    question = quiz.questions[0]
-                    logger.info(f"Generated question from quiz {current_quiz_id}")
-                    return question.model_dump()
-
-            logger.warning("Unable to generate next question")
-            return None
-
         except Exception as e:
-            logger.error(f"Error generating question for user={user_id}: {e}")
+            logger.error(f"Error generating next question for user={user_id}: {e}")
             return None
 
     # ────────────────────────────────────────────────────────────────────────
