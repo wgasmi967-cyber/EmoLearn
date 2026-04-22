@@ -37,9 +37,15 @@ class DocumentProcessor:
     upload → parse → chunk → embed → index
     """
 
-    def __init__(self):
+    def __init__(self, vector_store_manager: VectorStoreManager):
+        """
+        Initialize DocumentProcessor with injected VectorStoreManager.
+        
+        Args:
+            vector_store_manager: Shared VectorStoreManager instance (injected via DI)
+        """
         self.chunker = DocumentChunker()
-        self.vector_store_manager = VectorStoreManager()
+        self.vector_store_manager = vector_store_manager
 
         # Ensure upload directory exists
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)

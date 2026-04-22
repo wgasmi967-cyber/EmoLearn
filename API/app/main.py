@@ -32,6 +32,8 @@ from app.affect.affect_router import router as affect_router
 from app.utils.config import settings
 from app.utils.logger import logger
 from app.rag.embeddings import get_embedding_model
+from app.rag.vector_store import VectorStoreManager
+from fastapi import Depends
 
 
 # ── Lifespan Events ───────────────────────────────────────────────────────────
@@ -75,6 +77,18 @@ async def lifespan(app: FastAPI):
     # It will be loaded lazily on the first quiz generation request
     logger.info("LLM will be loaded on first quiz generation request (lazy loading)")
 
+    # Initialize Qdrant VectorStoreManager once at startup
+    # This ensures only ONE Qdrant client connection exists for the entire app lifetime
+    logger.info("Initializing Qdrant VectorStoreManager...")
+    try:
+        vector_store_manager = VectorStoreManager()
+        logger.info(f" VectorStoreManager initialized | client_id={id(vector_store_manager)}")
+        # Store in app state for retrieval via dependency injection
+        app.state.vector_store_manager = vector_store_manager
+    except Exception as e:
+        logger.error(f"❌ Failed to initialize VectorStoreManager: {e}")
+        raise RuntimeError("Cannot start service without Qdrant connection") from e
+
     logger.info("Service ready — listening for requests")
     logger.info("=" * 60)
 
@@ -82,6 +96,14 @@ async def lifespan(app: FastAPI):
 
     # ── SHUTDOWN ──────────────────────────────────────────────────────────────
     logger.info("RAG Quiz Generation Service — Shutting down")
+    
+    # Close the Qdrant client connection
+    try:
+        if hasattr(app.state, 'vector_store_manager'):
+            app.state.vector_store_manager.close()
+            logger.info("✅ VectorStoreManager closed successfully")
+    except Exception as e:
+        logger.error(f"Error closing VectorStoreManager: {e}")
 
 
 # ── FastAPI App Instance ───────────────────────────────────────────────────────
@@ -130,6 +152,26 @@ async def global_exception_handler(request: Request, exc: Exception):
             "path": str(request.url),
         }
     )
+
+
+# ── Dependency Injection Functions ────────────────────────────────────────────
+
+def get_vector_store_manager() -> VectorStoreManager:
+    """
+    Dependency injection function to provide the shared VectorStoreManager.
+    
+    This function retrieves the singleton VectorStoreManager instance
+    initialized during app startup in the lifespan context manager.
+    
+    Usage in routes:
+        @router.post("/some-endpoint")
+        async def some_endpoint(
+            vector_store_manager: VectorStoreManager = Depends(get_vector_store_manager)
+        ):
+            # Use the same vector_store_manager across all requests
+            ...
+    """
+    return app.state.vector_store_manager
 
 
 # ── Register Routers ───────────────────────────────────────────────────────────

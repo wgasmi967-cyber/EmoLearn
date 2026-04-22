@@ -30,8 +30,14 @@ class DocumentRetriever:
     based on a semantic query string.
     """
 
-    def __init__(self):
-        self.vector_store_manager = VectorStoreManager()
+    def __init__(self, vector_store_manager: VectorStoreManager):
+        """
+        Initialize DocumentRetriever with injected VectorStoreManager.
+        
+        Args:
+            vector_store_manager: Shared VectorStoreManager instance (injected via DI)
+        """
+        self.vector_store_manager = vector_store_manager
 
     def retrieve(
         self,

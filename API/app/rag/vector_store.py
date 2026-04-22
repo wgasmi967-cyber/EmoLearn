@@ -95,16 +95,27 @@ class VectorStoreManager:
                 "Add: QDRANT_API_KEY=your_api_key"
             )
 
-        # ── Connect to Qdrant Cloud ───────────────────────────────────────────
-        self._client = QdrantClient(
-            url=settings.QDRANT_URL,
-            api_key=settings.QDRANT_API_KEY,
-        )
+        # ── Connect to Qdrant Cloud with timeout ───────────────────────────
+        try:
+            self._client = QdrantClient(
+                url=settings.QDRANT_URL,
+                api_key=settings.QDRANT_API_KEY,
+                timeout=30.0,  # seconds
+                
+            )
 
-        logger.info(f"Qdrant client connected | url={settings.QDRANT_URL}")
+            logger.info(f"✅ Qdrant client connected | url={settings.QDRANT_URL}")
+        except Exception as e:
+            logger.error(f"❌ Failed to connect to Qdrant: {e}")
+            raise RuntimeError(
+                f"Cannot connect to Qdrant at {settings.QDRANT_URL}. "
+                f"Check that Qdrant Cloud cluster is running and accessible."
+            ) from e
 
         # ── Ensure collection exists ──────────────────────────────────────────
         self._ensure_collection()
+        print("DEBUG URL:", repr(settings.QDRANT_URL))
+        print("DEBUG KEY:", repr(settings.QDRANT_API_KEY))
 
     def _ensure_collection(self) -> None:
         """
@@ -150,6 +161,20 @@ class VectorStoreManager:
             field_schema=PayloadSchemaType.KEYWORD,
         )
         logger.info(f"Payload index ensured on 'document_id' field")
+
+    def close(self) -> None:
+        """
+        Close the Qdrant client connection.
+        
+        Called during app shutdown to cleanly release resources.
+        Safe to call if already closed.
+        """
+        try:
+            if self._client:
+                self._client.close()
+            logger.info(" Qdrant client connection closed")
+        except Exception as e:
+            logger.error(f"Error closing Qdrant client: {e}")
 
     def store_exists(self, document_id: str) -> bool:
         """

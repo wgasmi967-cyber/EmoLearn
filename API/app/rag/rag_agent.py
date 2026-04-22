@@ -30,8 +30,14 @@ class RAGAgent:
     Uses HuggingFace router API (OpenAI-compatible format).
     """
 
-    def __init__(self):
-        self.retriever = DocumentRetriever()
+    def __init__(self, retriever: DocumentRetriever):
+        """
+        Initialize RAGAgent with an injected DocumentRetriever.
+        
+        Args:
+            retriever: DocumentRetriever instance (typically created with shared VectorStoreManager)
+        """
+        self.retriever = retriever
 
         # Auth header — sent with every request
         self.headers = {
@@ -63,7 +69,7 @@ class RAGAgent:
 
         # OpenAI-compatible chat completions payload
         payload = {
-             "model": f"{settings.LLM_MODEL_NAME}:fastest",
+            "model": settings.LLM_MODEL_NAME,
             "messages": [
                 {"role": "user", "content": prompt}
             ],

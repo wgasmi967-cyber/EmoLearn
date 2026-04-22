@@ -24,6 +24,8 @@ For production, replace the in-memory cache with:
 from typing import Optional
 
 from app.rag.rag_agent import RAGAgent
+from app.rag.retriever import DocumentRetriever
+from app.rag.vector_store import VectorStoreManager
 from app.schemas.quiz_schema import Quiz, DifficultyLevel, Question
 from app.schemas.request_schema import QuizGenerationRequest
 from app.services.question_registry import get_question_registry
@@ -36,12 +38,18 @@ class QuizGeneratorService:
     Acts as the bridge between API routes and the RAG agent.
     """
 
-    def __init__(self):
+    def __init__(self, vector_store_manager: VectorStoreManager):
         """
         Initialize with a RAG agent and an empty quiz cache.
-        The RAG agent is a singleton — shared across all requests.
+        
+        Args:
+            vector_store_manager: Shared VectorStoreManager instance (injected via DI)
         """
-        self.rag_agent = RAGAgent()
+        # Create DocumentRetriever with the shared VectorStoreManager
+        retriever = DocumentRetriever(vector_store_manager=vector_store_manager)
+        
+        # Create RAGAgent with the retriever
+        self.rag_agent = RAGAgent(retriever=retriever)
 
         # In-memory quiz cache: { quiz_id: Quiz }
         # In production: replace with Redis or Firestore

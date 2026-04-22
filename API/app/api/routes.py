@@ -34,6 +34,7 @@ from app.services.session_manager import SessionManager
 from app.RL.rl_state_builder import RLStateBuilder
 from app.RL.rule_based_policy import RuleBasedPolicy
 from app.RL.action_executor import ActionExecutor
+from app.rag.vector_store import VectorStoreManager
 from app.schemas.quiz_schema import Quiz, DocumentUploadResponse
 from app.schemas.request_schema import QuizGenerationRequest, SessionNextRequest
 from app.utils.logger import logger
@@ -45,23 +46,40 @@ router = APIRouter()
 
 # ── Dependency Injection Factories ────────────────────────────────────────────
 
+def get_vector_store_manager() -> VectorStoreManager:
+    """
+    Dependency injection function to provide the shared VectorStoreManager.
+    
+    This is imported from main.py where it's initialized during app startup.
+    Importing here to keep routes clean and centralized.
+    
+    NOTE: The actual implementation is in app.main.get_vector_store_manager()
+    This is just a reference point for routes.
+    """
+    # Import here to avoid circular import
+    from app.main import get_vector_store_manager as _get_vector_store_manager
+    return _get_vector_store_manager()
+
+
 @lru_cache()
-def get_document_processor() -> DocumentProcessor:
+def get_document_processor(vector_store_manager: VectorStoreManager = Depends(get_vector_store_manager)) -> DocumentProcessor:
     """
     Returns a singleton DocumentProcessor instance.
     Created once, reused across all requests.
+    Injects the shared VectorStoreManager.
     """
-    return DocumentProcessor()
+    return DocumentProcessor(vector_store_manager=vector_store_manager)
 
 
 @lru_cache()
-def get_quiz_generator() -> QuizGeneratorService:
+def get_quiz_generator(vector_store_manager: VectorStoreManager = Depends(get_vector_store_manager)) -> QuizGeneratorService:
     """
     Returns a singleton QuizGeneratorService instance.
     Created once, reused across all requests.
     This also means the RAG agent and LLM are loaded only once.
+    Injects the shared VectorStoreManager for retrieval.
     """
-    return QuizGeneratorService()
+    return QuizGeneratorService(vector_store_manager=vector_store_manager)
 
 
 @lru_cache()
