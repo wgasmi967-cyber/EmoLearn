@@ -142,9 +142,11 @@ class ChatProvider extends ChangeNotifier {
       return 'http://localhost:8000';
     }
     if (Platform.isAndroid) {
-      // For real devices, use your machine's IP (e.g., 10.208.194.208)
-      // For emulators, 10.0.2.2 is correct.
+      // 10.0.2.2 is the special alias for your host machine in the Android emulator.
+      // If you are using a REAL DEVICE, you MUST use your machine's actual IP address.
+      // Based on your logs, it seems your computer IP is 10.208.194.208.
       return 'http://10.208.194.208:8000';
+      //return 'http://10.0.2.2:8000';
     }
     return 'http://127.0.0.1:8000';
   }
@@ -410,7 +412,26 @@ class ChatProvider extends ChangeNotifier {
   }
 
   void _addAssistantMessage(String text) {
-    _messages.add(ChatMessage(text: text, isMe: false, time: DateTime.now()));
+    String messageText = text;
+    final lowerText = text.toLowerCase();
+    if (lowerText.contains('socketexception') ||
+        lowerText.contains('connection timed out') ||
+        lowerText.contains('os error: connection timed out') ||
+        lowerText.contains('errno=110')) {
+      messageText =
+          "I could not connect to the backend server. \n\n"
+          "If you are using a REAL DEVICE:\n"
+          "1. Ensure your phone and PC are on the same Wi-Fi.\n"
+          "2. Update your computer IP in ChatProvider.dart (line 148). "
+          "Based on your logs, it seems your IP is 10.208.194.208.\n"
+          "3. IMPORTANT: Windows Firewall often blocks port 8000. Try disabling it temporarily or adding an inbound rule for port 8000.\n\n"
+          "If you are using an EMULATOR:\n"
+          "1. Ensure the backend is running (uvicorn app.main:app --host 0.0.0.0 --port 8000).\n"
+          "2. The app is currently trying to reach http://10.0.2.2:8000.";
+    }
+    _messages.add(
+      ChatMessage(text: messageText, isMe: false, time: DateTime.now()),
+    );
     notifyListeners();
     _saveToPrefs();
   }

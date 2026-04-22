@@ -86,6 +86,8 @@ final _allCourses = <Course>[
     imageUrl:
         'https://lh3.googleusercontent.com/aida-public/AB6AXuBpga05-vlNpp4L87GPHF_Uv-z_2sTZXdOJcTJ45n0b7BrKg3beWtVGn3DBi2ngP1kVbYLbXp7mppI6oo2ozPkEyH21PTiJdq0DppdO1hM03seuXCqFrFN-Lt5TUimN87xzEEVwI-aNn5zRba-6y52FF2iwUH_LP3_8iC5T4NRngitF92WQWUhCCVTnsB5d326vBpsWowl-_i2_FyU5H_EjAhXvV8qmqJTUPFLmzvX89s2R-PzrG2U47putzK0HwyhxHjMKCg6aIzQ',
     action: CardAction.button,
+    badgeColor: _C.tertiary,
+    progress: 0.89,
     buttonLabel: 'Enroll Course',
     buttonFilled: false,
     isFavorite: false,
