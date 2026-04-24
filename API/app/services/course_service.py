@@ -64,7 +64,7 @@ class CourseService:
                     await asyncio.sleep(20)
                     continue
                 else:
-                    raise RuntimeError(f"HF API error: {response.status_code}")
+                    raise RuntimeError(f"HF API error: {response.status_code} — {response.text}")
 
         raise RuntimeError("HF call failed after 3 attempts")
 
