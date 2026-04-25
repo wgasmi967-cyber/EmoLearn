@@ -16,8 +16,11 @@ Question metadata:
 Used by:
   - affect_router.log_action: resolves skill from question_id
   - knowledge_state_service: updates skill accuracy tracking
+  - session/start: seeds the per-session queue
+  - session/next: pops the next queued question payload
 """
 
+import json
 from dataclasses import dataclass
 from typing import Optional
 
@@ -74,6 +77,8 @@ class QuestionRegistry:
     _redis_client: Optional[RedisClient] = None
     # In-memory fallback: question_id -> QuestionMetadata
     _local_cache: dict[str, QuestionMetadata] = {}
+    # In-memory prepared questions: quiz_id -> {order: question_payload}
+    _prepared_cache: dict[str, dict[int, dict]] = {}
 
     def __new__(cls) -> "QuestionRegistry":
         if cls._instance is None:
@@ -94,6 +99,16 @@ class QuestionRegistry:
     def _key(question_id: str) -> str:
         """Redis key for a question's metadata."""
         return f"qreg:{question_id}"
+
+    @staticmethod
+    def _prepared_key(quiz_id: str, question_order: int) -> str:
+        """Redis key for a prepared question payload."""
+        return f"qprep:{quiz_id}:{question_order}"
+
+    @staticmethod
+    def _session_queue_key(session_id: str) -> str:
+        """Redis key for the session question queue."""
+        return f"qsess:{session_id}"
 
     # ─────────────────────────────────────────────────────────────────────────
     # Registration (called by quiz_generator/session starter seeding)
@@ -153,6 +168,84 @@ class QuestionRegistry:
             # Keep in-memory even if Redis fails
             return True
 
+    async def store_prepared_question(
+        self,
+        quiz_id: str,
+        question_order: int,
+        question_payload: dict,
+    ) -> bool:
+        """Store a prepared question payload keyed by quiz and order."""
+        self._prepared_cache.setdefault(quiz_id, {})[question_order] = question_payload
+
+        redis_client = await self._get_redis()
+        try:
+            await redis_client.set_json(
+                self._prepared_key(quiz_id, question_order),
+                question_payload,
+                ttl=TTL_QUIZ_REGISTRY,
+            )
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to store prepared question in Redis: {e}")
+            return True
+
+    async def seed_session_queue(
+        self,
+        session_id: str,
+        questions: list[dict],
+        ttl: int = TTL_QUIZ_REGISTRY,
+    ) -> int:
+        """
+        Replace the session queue with the provided questions.
+
+        Each queue item is stored as a JSON object so the retrieval path can
+        stay stateless and Redis-friendly.
+        """
+        redis_client = await self._get_redis()
+        queue_key = self._session_queue_key(session_id)
+        await redis_client.delete(queue_key)
+
+        count = 0
+        for question in questions:
+            await redis_client.rpush(queue_key, json.dumps(question), ttl=ttl)
+            count += 1
+        logger.debug(f"Seeded session queue | session_id={session_id} | questions={count}")
+        return count
+
+    async def enqueue_session_question(
+        self,
+        session_id: str,
+        question: dict,
+        ttl: int = TTL_QUIZ_REGISTRY,
+    ) -> bool:
+        """Append a new question to the session queue."""
+        redis_client = await self._get_redis()
+        queue_key = self._session_queue_key(session_id)
+        await redis_client.rpush(queue_key, json.dumps(question), ttl=ttl)
+        logger.debug(
+            f"Enqueued session question | session_id={session_id} | "
+            f"question_id={question.get('question_id')} | question_order={question.get('question_order')}"
+        )
+        return True
+
+    async def pop_session_question(self, session_id: str) -> Optional[dict]:
+        """Pop the next question from the session queue."""
+        redis_client = await self._get_redis()
+        queue_key = self._session_queue_key(session_id)
+        raw = await redis_client.lpop(queue_key)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            logger.warning(f"Failed to decode queued question for session_id={session_id}")
+            return None
+
+    async def session_queue_length(self, session_id: str) -> int:
+        """Return the current session queue length."""
+        redis_client = await self._get_redis()
+        return await redis_client.llen(self._session_queue_key(session_id))
+
     async def register_batch(
         self,
         questions: list[dict],
@@ -207,6 +300,23 @@ class QuestionRegistry:
                 return metadata
         except Exception as e:
             logger.warning(f"Failed to get question from Redis: {e}")
+
+        return None
+
+    async def get_prepared_question(self, quiz_id: str, question_order: int) -> Optional[dict]:
+        """Get a prepared question payload for a quiz order."""
+        quiz_cache = self._prepared_cache.get(quiz_id, {})
+        if question_order in quiz_cache:
+            return quiz_cache[question_order]
+
+        redis_client = await self._get_redis()
+        try:
+            data = await redis_client.get_json(self._prepared_key(quiz_id, question_order))
+            if data:
+                self._prepared_cache.setdefault(quiz_id, {})[question_order] = data
+                return data
+        except Exception as e:
+            logger.warning(f"Failed to get prepared question from Redis: {e}")
 
         return None
 

@@ -168,7 +168,7 @@ async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUp
 
         # ── Step 5: Extract course metadata AND generate question pool ─────────────────────
         course_service = await get_course_service()
-        metadata = await course_service.extract_metadata(
+        metadata = await course_service.extract_course_package(
             document_id=document_id,
             text=text,
             filename=filename,
