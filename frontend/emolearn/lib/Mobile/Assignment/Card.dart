@@ -532,6 +532,27 @@ class _CardWidgetState extends State<CardWidget> {
     super.dispose();
   }
 
+  String _getSelectedAnswer() {
+    switch (type) {
+      case 'radio':
+        return selectedRadioOption ?? '';
+      case 'multiple_choice':
+        return selectedMultiOptions.join(',');
+      case 'truefalse':
+        return trueFalseAnswer?.toString() ?? '';
+      case 'prompt':
+        return promptAnswer;
+      default:
+        return '';
+    }
+  }
+
+  void _markFirstInteraction() {
+    if (_firstInteractionRecorded) return;
+    _firstInteractionRecorded = true;
+    widget.onFirstInteraction?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;

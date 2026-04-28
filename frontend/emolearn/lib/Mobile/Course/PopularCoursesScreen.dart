@@ -113,6 +113,97 @@ class PopularCoursesScreen extends StatelessWidget {
         .toList();
   }
 
+  DocumentReference<Map<String, dynamic>> _favoriteDocRef({
+    required String uid,
+    required String courseKey,
+  }) {
+    return FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('Favorite_Courses')
+        .doc(courseKey);
+  }
+
+  Future<void> _toggleFavorite({
+    required BuildContext context,
+    required String courseKey,
+    required bool isFavorite,
+    required Map<String, dynamic> data,
+    required String sourceDocId,
+  }) async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in first.')),
+      );
+      return;
+    }
+
+    final docRef = _favoriteDocRef(uid: currentUser.uid, courseKey: courseKey);
+
+    try {
+      if (isFavorite) {
+        await docRef.delete();
+      } else {
+        await docRef.set({
+          'course_id': (data['course_id'] ?? sourceDocId).toString(),
+          'source_doc_id': sourceDocId,
+          'course_title': (data['course_title'] ?? data['title'] ?? 'Untitled course').toString(),
+          'course_instructor': (data['course_instructor'] ?? 'Unknown instructor').toString(),
+          'course_description': (data['course_description'] ?? '').toString(),
+          'course_details': data['course_details'] is List ? data['course_details'] : const [],
+          'starter_questions': data['starter_questions'] is List ? data['starter_questions'] : const [],
+          'extracted_at': (data['extracted_at'] ?? '').toString(),
+          'saved_at': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update favorites: $e')),
+      );
+    }
+  }
+
+  int _visitorsCount(Map<String, dynamic> data) {
+    final raw = data['visitors_count'];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw) ?? 0;
+    return 0;
+  }
+
+  Future<void> _initializeMissingVisitorsCount(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) async {
+    final batch = FirebaseFirestore.instance.batch();
+    var hasWrites = false;
+
+    for (final doc in docs) {
+      final data = doc.data();
+      if (!data.containsKey('visitors_count')) {
+        batch.set(doc.reference, {'visitors_count': 0}, SetOptions(merge: true));
+        hasWrites = true;
+      }
+    }
+
+    if (hasWrites) {
+      await batch.commit();
+    }
+  }
+
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _topPopularWithTies(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    final sorted = [...docs]
+      ..sort((a, b) => _visitorsCount(b.data()).compareTo(_visitorsCount(a.data())));
+
+    if (sorted.length <= 7) return sorted;
+
+    final cutoffVisitors = _visitorsCount(sorted[6].data());
+    return sorted.where((doc) => _visitorsCount(doc.data()) >= cutoffVisitors).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(

@@ -265,6 +265,204 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   @override
+  State<CourseDetailScreen> createState() => _CourseDetailScreenState();
+}
+
+class _CourseDetailScreenState extends State<CourseDetailScreen> {
+  static const List<String> _classroomScopes = [
+    'email',
+    'https://www.googleapis.com/auth/classroom.courses.readonly',
+    'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+    'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
+    'https://www.googleapis.com/auth/classroom.announcements.readonly',
+    'https://www.googleapis.com/auth/drive.readonly',
+  ];
+
+  late Future<List<Map<String, dynamic>>> _filesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _filesFuture = _loadFiles();
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _filesFuture = _loadFiles();
+    });
+    await _filesFuture;
+  }
+
+  Future<List<Map<String, dynamic>>> _loadFiles() async {
+    List<Map<String, dynamic>> firestoreFiles = const [];
+    Object? firestoreError;
+    try {
+      firestoreFiles = await _loadFirestoreFiles();
+    } catch (e) {
+      firestoreError = e;
+    }
+
+    final accessToken = await _loadAccessToken();
+
+    if (accessToken == null || accessToken.isEmpty) {
+      if (firestoreFiles.isEmpty && firestoreError != null) {
+        throw Exception('Failed to read cached materials and no Classroom token is available.');
+      }
+      return firestoreFiles;
+    }
+
+    try {
+      final classroomFiles = await _loadClassroomFiles(accessToken);
+      if (classroomFiles.isNotEmpty) {
+        return classroomFiles;
+      }
+    } catch (e) {
+      if (firestoreFiles.isEmpty) {
+        throw Exception('Could not load materials from Classroom API: $e');
+      }
+    }
+
+    return firestoreFiles;
+  }
+
+  Future<List<Map<String, dynamic>>> _loadFirestoreFiles() async {
+    final snapshot = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(widget.uid)
+        .collection('courses')
+        .doc(widget.courseId)
+        .collection('materials')
+        .get();
+
+    return snapshot.docs.map((doc) {
+      final data = doc.data();
+      return <String, dynamic>{
+        'title': data['title'] ?? data['fileName'] ?? 'Untitled file',
+        'fileUrl': data['fileUrl'] ?? '',
+        'mimeType': data['mimeType'],
+        'driveFileId': data['driveFileId'] ?? '',
+        'source': 'firestore',
+      };
+    }).where((item) => (item['fileUrl'] as String).isNotEmpty).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadClassroomFiles(String accessToken) async {
+    final files = <Map<String, dynamic>>[];
+    final endpoints = <Map<String, String>>[
+      {
+        'url': 'https://classroom.googleapis.com/v1/courses/${widget.courseId}/announcements',
+        'key': 'announcements',
+      },
+      {
+        'url': 'https://classroom.googleapis.com/v1/courses/${widget.courseId}/courseWorkMaterials',
+        'key': 'courseWorkMaterial',
+      },
+      {
+        'url': 'https://classroom.googleapis.com/v1/courses/${widget.courseId}/courseWork',
+        'key': 'courseWork',
+      },
+    ];
+
+    for (final endpoint in endpoints) {
+      String? pageToken;
+      do {
+        final uri = Uri.parse(endpoint['url']!).replace(
+          queryParameters: {
+            'pageSize': '100',
+            if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
+          },
+        );
+
+        final response = await http.get(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Accept': 'application/json',
+          },
+        );
+
+        if (response.statusCode == 401) {
+          throw Exception('Classroom token expired.');
+        }
+        if (response.statusCode == 403 || response.statusCode == 404) {
+          // Some endpoints may be inaccessible depending on account/course permissions.
+          break;
+        }
+        if (response.statusCode != 200) {
+          throw Exception('Failed to load classroom files: ${response.statusCode}');
+        }
+
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        final items = List<Map<String, dynamic>>.from(
+          body[endpoint['key']] ?? body['items'] ?? [],
+        );
+
+        for (final item in items) {
+          files.addAll(_extractAttachments(item));
+        }
+
+        pageToken = body['nextPageToken'] as String?;
+      } while (pageToken != null && pageToken.isNotEmpty);
+    }
+
+    final unique = <String, Map<String, dynamic>>{};
+    for (final file in files) {
+      final key = (file['fileUrl'] as String).isNotEmpty
+          ? file['fileUrl'] as String
+          : '${file['title']}::${file['sourceTitle'] ?? ''}';
+      unique[key] = file;
+    }
+
+    return unique.values.toList();
+  }
+
+  List<Map<String, dynamic>> _extractAttachments(Map<String, dynamic> item) {
+    final title = (item['title'] ?? item['workTitle'] ?? item['name'] ?? 'Course file').toString();
+    final attachments = <Map<String, dynamic>>[];
+    final materials = item['materials'];
+
+    if (materials is List) {
+      for (final rawMaterial in materials) {
+        if (rawMaterial is! Map) continue;
+        final material = Map<String, dynamic>.from(rawMaterial);
+        final driveFile = _asMap(material['driveFile']) ?? _asMap(material['drivefile']);
+        final nestedDriveFile = _asMap(driveFile?['driveFile']);
+        final link = _asMap(material['link']);
+
+        final candidate = nestedDriveFile ?? driveFile ?? link;
+        final fileUrl = (candidate?['alternateLink'] ?? candidate?['url'] ?? link?['url'] ?? '').toString();
+        if (fileUrl.isEmpty) continue;
+
+        final fileTitle = (candidate?['title'] ?? title).toString();
+        final mimeType = (candidate?['mimeType'] ?? material['mimeType'] ?? '').toString();
+        final driveFileId = (candidate?['id'] ?? '').toString();
+
+        final lowerTitle = fileTitle.toLowerCase();
+        final lowerMime = mimeType.toLowerCase();
+        final isPdf = lowerMime.contains('pdf') || lowerTitle.endsWith('.pdf');
+        if (!isPdf) continue;
+
+        attachments.add({
+          'title': fileTitle,
+          'fileUrl': fileUrl,
+          'mimeType': mimeType,
+          'driveFileId': driveFileId,
+          'source': 'classroom',
+          'sourceTitle': title,
+        });
+      }
+    }
+
+    return attachments;
+  }
+
+  Map<String, dynamic>? _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0A0E1A),
@@ -849,6 +1047,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       },
     );
   }
+
+}
+
+class _PdfDownloadResult {
+  final String? localPath;
+  final String trace;
+
+  const _PdfDownloadResult({required this.localPath, required this.trace});
 }
 
 class _PdfDownloadResult {

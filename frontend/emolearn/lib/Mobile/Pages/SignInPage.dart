@@ -6,6 +6,8 @@ final GoogleSignIn _googleSignIn = GoogleSignIn(
     // This scope is what unlocks Classroom access
     'https://www.googleapis.com/auth/classroom.courses.readonly',
     'https://www.googleapis.com/auth/classroom.coursework.me',
+    'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
+    'https://www.googleapis.com/auth/drive.readonly',
   ],
 );
 
