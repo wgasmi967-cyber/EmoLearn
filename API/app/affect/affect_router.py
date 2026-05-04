@@ -25,7 +25,6 @@ from app.affect.session_buffer import SessionBuffer
 from app.schemas.affect_schema import ActionLog, FerLogResponse, FramesLog, LogResponse, PredictRequest
 from app.services.affect_service import affect_model
 from app.services.fer_service import FerServiceError, process_frames
-from app.services.gamification_service import get_gamification_service
 from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry
 from app.services.session_manager import SessionManager
@@ -151,16 +150,6 @@ async def log_action(
         course_id=question_meta.course_id if question_meta else None,
         quiz_id=question_meta.quiz_id if question_meta else None,
     )
-
-    try:
-        gam_service = await get_gamification_service()
-        await gam_service.on_answer_submitted(
-            user_id=payload.user_id,
-            correct=bool(payload.correct),
-            used_hint=(int(payload.hint_count) > 0),
-        )
-    except Exception as gam_err:
-        logger.warning(f"Gamification answer update failed (non-critical): {gam_err}")
 
     if updated_ks is None:
         raise HTTPException(
