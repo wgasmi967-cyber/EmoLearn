@@ -152,6 +152,19 @@ class SessionManager:
             # Clean up session data from Redis
             await ks_service.clear(user_id)
 
+            try:
+                gam_service = await get_gamification_service()
+                await gam_service.on_session_completed(
+                    user_id=user_id,
+                    questions_completed=questions_count,
+                    accuracy=accuracy,
+                    duration_minutes=session_duration,
+                    course_id=course_id,
+                )
+                logger.debug(f"Gamification updated for session completion: user={user_id}")
+            except Exception as gam_err:
+                logger.warning(f"Gamification update failed (non-critical): {gam_err}")
+
             logger.info(f"Session finalized for user={user_id}")
 
             # Return gamification results
