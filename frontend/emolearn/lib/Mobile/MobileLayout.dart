@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'Component/AppThemeProvider.dart';
+import 'Component/AppLanguageProvider.dart';
 import 'HomeScreen.dart';
 import 'SettingsScreen.dart';
 import 'CourseScreen.dart';
@@ -14,41 +17,63 @@ class MobileLayout extends StatefulWidget {
 
 class _MobileLayoutState extends State<MobileLayout> {
   int _selectedIndex = 0;
-
-  // Only TOP-LEVEL destinations belong here.
-  // Detail screens, modals, or one-off flows → Navigator.push() instead.
-  static final List<Widget> _screens = <Widget>[
-    const HomeScreen(),
-    const CourseScreen(),
-    const MyLearningScreen(),
-    const SearchScreen(),
-    const SettingsScreen(),
-  ];
+  int _homeActivationToken = 0;
 
   void _onItemTapped(int index) {
-    setState(() => _selectedIndex = index);
+    setState(() {
+      if (index == 0) {
+        _homeActivationToken++;
+      }
+      _selectedIndex = index;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
+    final languageProvider = Provider.of<AppLanguageProvider>(context);
+
+    final screens = <Widget>[
+      HomeScreen(
+        onOpenCoursesTab: () => _onItemTapped(1),
+        homeActivationToken: _homeActivationToken,
+      ),
+      const CourseScreen(),
+      const MyLearningScreen(),
+      const SearchScreen(),
+      const SettingsScreen(),
+    ];
+
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: _screens),
+      body: IndexedStack(index: _selectedIndex, children: screens),
       bottomNavigationBar: BottomNavigationBar(
         backgroundColor: Colors.white,
         elevation: 0.5,
-        type: BottomNavigationBarType.fixed, // Required when items > 3
-        items: const <BottomNavigationBarItem>[
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.feed), label: 'Course'),
-          BottomNavigationBarItem(icon: Icon(Icons.book), label: 'My Learning'),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Search'),
+        type: BottomNavigationBarType.fixed,
+        items: [
           BottomNavigationBarItem(
-            icon: Icon(Icons.settings),
-            label: 'Settings',
+            icon: const Icon(Icons.home),
+            label: languageProvider.translate('home'),
+          ),
+          BottomNavigationBarItem(
+            icon: const Icon(Icons.feed),
+            label: languageProvider.translate('courses'),
+          ),
+          BottomNavigationBarItem(
+            icon: const Icon(Icons.book),
+            label: languageProvider.translate('my_learning'),
+          ),
+          BottomNavigationBarItem(
+            icon: const Icon(Icons.search),
+            label: languageProvider.translate('search'),
+          ),
+          BottomNavigationBarItem(
+            icon: const Icon(Icons.settings),
+            label: languageProvider.translate('settings'),
           ),
         ],
         currentIndex: _selectedIndex,
-        selectedItemColor: Colors.deepPurple,
+        selectedItemColor: appColors.primaryColor,
         unselectedItemColor: Colors.grey,
         onTap: _onItemTapped,
       ),

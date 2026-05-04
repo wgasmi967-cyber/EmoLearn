@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
-import '../Component/Component.dart';
+import 'Options.dart';
 
 class MultiChoice extends StatefulWidget {
   final List<String> options;
+  final String? hint;
   final void Function(Set<String> selectedOptions)? onSelectionChanged;
 
   const MultiChoice({
     super.key,
     required this.options,
+    this.hint,
     this.onSelectionChanged,
   });
 
@@ -36,33 +38,16 @@ class _MultiChoiceState extends State<MultiChoice> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-
     return Column(
       children: List.generate(widget.options.length, (i) {
         final isSelected = _selectedIndexes.contains(i);
+
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: SizedBox(
-            width: size.width * 0.85,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isSelected ? Colors.purple : Colors.white,
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-              onPressed: () => _onTap(i),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: MyText(
-                  text: widget.options[i],
-                  size: 15,
-                  color: isSelected ? Colors.white : Colors.black,
-                ),
-              ),
-            ),
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Option(
+            text: widget.options[i],
+            isSelected: isSelected,
+            onTap: () => _onTap(i),
           ),
         );
       }),

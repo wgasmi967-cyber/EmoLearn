@@ -93,14 +93,25 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() { _isLoading = true; _errorMessage = null; });
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
     try {
+      final googleSignIn = GoogleSignIn(scopes: const ['email']);
+      try {
+        await googleSignIn.signOut();
+      } catch (_) {}
+      try {
+        await googleSignIn.disconnect();
+      } catch (_) {}
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+        email: email,
+        password: password,
       );
       // AuthGate reacts automatically via authStateChanges()
     } on FirebaseAuthException catch (e) {
-      setState(() => _errorMessage = _friendlyError(e.code));
+      setState(() {
+        _errorMessage = _friendlyError(e.code);
+      });
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

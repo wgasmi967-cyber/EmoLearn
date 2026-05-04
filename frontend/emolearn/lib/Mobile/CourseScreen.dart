@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'Component/Component.dart';
-import 'Course/CourseStore.dart';
 import 'Course/AllCoursesScreen.dart';
 import 'Course/FavoriteCoursesScreen.dart';
 import 'Course/ClassroomScreen.dart';
@@ -8,16 +8,8 @@ import 'Course/NewCoursesScreen.dart';
 import 'Course/PopularCoursesScreen.dart';
 import 'Pages/UploadCourse.dart';
 
-// ─────────────────────────────────────────────────────
-// CourseScreen — top-level shell
-//
-// Owns the CourseStore (single source of truth for courses/favorites).
-// Passes the store down to AllCoursesScreen and FavoriteCoursesScreen.
-// Both tabs share the SAME store instance → favorites update everywhere instantly.
-// ─────────────────────────────────────────────────────
-
 class CourseScreen extends StatefulWidget {
-  const CourseScreen({Key? key}) : super(key: key);
+  const CourseScreen({super.key});
 
   @override
   State<CourseScreen> createState() => _CourseScreenState();
@@ -25,88 +17,93 @@ class CourseScreen extends StatefulWidget {
 
 class _CourseScreenState extends State<CourseScreen> {
   int _selectedIndex = 0;
-
-  // Single store instance — created here, shared across tabs.
-  // Dispose it when this screen is removed from the tree.
-  final CourseStore _store = CourseStore();
-
-  final List<String> _tabs = ['All', 'Favorite', 'Classroom', 'New', 'Popular'];
-
-  @override
-  void dispose() {
-    _store.dispose();
-    super.dispose();
-  }
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   Widget _activeTab() {
     switch (_selectedIndex) {
       case 0:
-        return AllCoursesScreen(store: _store);
+        return AllCoursesScreen(searchQuery: _searchQuery);
       case 1:
-        return FavoriteCoursesScreen(store: _store);
+        return FavoriteCoursesScreen(searchQuery: _searchQuery);
       case 2:
-        return const ClassroomScreen();
+        return ClassroomScreen(searchQuery: _searchQuery);
       case 3:
-        return const NewCoursesScreen();
+        return NewCoursesScreen(searchQuery: _searchQuery);
       case 4:
-        return const PopularCoursesScreen();
+        return PopularCoursesScreen(searchQuery: _searchQuery);
       default:
         return const SizedBox();
     }
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
+    final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
+    final languageProvider = Provider.of<AppLanguageProvider>(context);
+
+    final List<String> tabs = [
+      languageProvider.translate('all'),
+      languageProvider.translate('favorite'),
+      languageProvider.translate('classroom'),
+      languageProvider.translate('new'),
+      languageProvider.translate('popular'),
+    ];
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: const Text(
-          'Courses',
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+        title: Text(
+          languageProvider.translate('courses'),
+          style: const TextStyle(
+            color: Colors.black,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: IconButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const UploadCourse()),
-                );
-              },
-              icon: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+          GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const UploadCourse()),
+              );
+            },
+            child: Container(
+              margin: const EdgeInsets.only(right: 16, top: 10, bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: appColors.accentColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: appColors.accentColor.withValues(alpha: 0.5),
                 ),
-                decoration: BoxDecoration(
-                  color: Colors.deepPurpleAccent.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.deepPurpleAccent.withOpacity(0.5),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.upload_outlined,
+                    color: appColors.accentColor,
+                    size: 20,
                   ),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.upload_outlined,
-                      color: Colors.deepPurpleAccent,
-                      size: 20,
+                  const SizedBox(width: 4),
+                  Text(
+                    languageProvider.translate('upload'),
+                    style: TextStyle(
+                      color: appColors.accentColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
-                    SizedBox(width: 4),
-                    Text(
-                      'Upload',
-                      style: TextStyle(
-                        color: Colors.deepPurpleAccent,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -117,9 +114,15 @@ class _CourseScreenState extends State<CourseScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _SearchBar(size: size),
+            _SearchBar(
+              size: size,
+              languageProvider: languageProvider,
+              controller: _searchController,
+              onChanged: (value) {
+                setState(() => _searchQuery = value);
+              },
+            ),
             const SizedBox(height: 16),
-            // TODO: Replace with real category data from Firestore
             SizedBox(
               height: 100,
               child: ListView(
@@ -132,17 +135,17 @@ class _CourseScreenState extends State<CourseScreen> {
                   ),
                   Category(
                     label: 'Science',
-                    img: 'assets/images/Painting.png',
+                    img: 'assets/images/science.png',
                     index: 1,
                   ),
                   Category(
                     label: 'Art',
-                    img: 'assets/images/language.png',
+                    img: 'assets/images/art.png',
                     index: 2,
                   ),
                   Category(
                     label: 'Tech',
-                    img: 'assets/images/Painting.png',
+                    img: 'assets/images/tech.png',
                     index: 3,
                   ),
                 ],
@@ -153,20 +156,18 @@ class _CourseScreenState extends State<CourseScreen> {
             const SizedBox(height: 8),
             SizedBox(
               height: 30,
-              child: SingleChildScrollView(
+              child: ListView.builder(
                 scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: List.generate(
-                    _tabs.length,
-                    (i) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _TabButton(
-                        text: _tabs[i],
-                        isSelected: _selectedIndex == i,
-                        index: i,
-                        onSelected: (i) => setState(() => _selectedIndex = i),
-                      ),
-                    ),
+                itemCount: tabs.length,
+                itemBuilder: (context, i) => Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: _TabButton(
+                    text: tabs[i],
+                    isSelected: _selectedIndex == i,
+                    index: i,
+                    onSelected: (index) {
+                      setState(() => _selectedIndex = index);
+                    },
                   ),
                 ),
               ),
@@ -176,95 +177,6 @@ class _CourseScreenState extends State<CourseScreen> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SearchBar extends StatelessWidget {
-  final Size size;
-  const _SearchBar({required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 50,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.5),
-            spreadRadius: 1,
-            blurRadius: 5,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 4),
-          SizedBox(
-            width: size.width * 0.1,
-            child: IconButton(icon: const Icon(Icons.search), onPressed: () {}),
-          ),
-          const Spacer(),
-          SizedBox(
-            width: size.width * 0.6,
-            child: SearchBar(
-              elevation: WidgetStateProperty.all(0),
-              shadowColor: WidgetStateProperty.all(Colors.white),
-              hintText: 'Search for a course',
-              side: WidgetStateProperty.all(BorderSide.none),
-              backgroundColor: WidgetStateProperty.all(Colors.white),
-            ),
-          ),
-          const Spacer(),
-          SizedBox(
-            width: size.width * 0.1,
-            child: IconButton(
-              icon: const Icon(Icons.sort_outlined),
-              onPressed: () {},
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-    );
-  }
-}
-
-class _TabButton extends StatelessWidget {
-  final String text;
-  final bool isSelected;
-  final int index;
-  final void Function(int) onSelected;
-
-  const _TabButton({
-    required this.text,
-    required this.isSelected,
-    required this.index,
-    required this.onSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ElevatedButton(
-      onPressed: () => onSelected(index),
-      style: ButtonStyle(
-        minimumSize: WidgetStateProperty.all(const Size(60, 30)),
-        padding: WidgetStateProperty.all(const EdgeInsets.all(2)),
-        backgroundColor: WidgetStateProperty.all(
-          isSelected ? Colors.deepPurple : Colors.white,
-        ),
-        foregroundColor: WidgetStateProperty.all(
-          isSelected ? Colors.white : Colors.black,
-        ),
-        elevation: WidgetStateProperty.all(0),
-        shape: WidgetStateProperty.all(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        ),
-      ),
-      child: MyText(text: text, fontWeight: FontWeight.w600, size: 14),
     );
   }
 }
@@ -287,11 +199,11 @@ class Category extends StatelessWidget {
   ];
 
   const Category({
-    Key? key,
+    super.key,
     required this.label,
     required this.img,
     required this.index,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -338,6 +250,100 @@ class Category extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  final String text;
+  final bool isSelected;
+  final int index;
+  final void Function(int) onSelected;
+
+  const _TabButton({
+    required this.text,
+    required this.isSelected,
+    required this.index,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
+    return ElevatedButton(
+      onPressed: () => onSelected(index),
+      style: ButtonStyle(
+        minimumSize: WidgetStateProperty.all(const Size(60, 24)),
+        padding: WidgetStateProperty.all(
+          const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        backgroundColor: WidgetStateProperty.all(
+          isSelected ? appColors.primaryColor : Colors.white,
+        ),
+        foregroundColor: WidgetStateProperty.all(
+          isSelected ? Colors.white : Colors.black,
+        ),
+        elevation: WidgetStateProperty.all(0),
+        shape: WidgetStateProperty.all(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+        ),
+        side: WidgetStateProperty.all(BorderSide.none),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      ),
+    );
+  }
+}
+
+class _SearchBar extends StatelessWidget {
+  final Size size;
+  final AppLanguageProvider languageProvider;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  const _SearchBar({
+    required this.size,
+    required this.languageProvider,
+    required this.controller,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 35,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.grey.withValues(alpha: 0.2),
+            spreadRadius: 1,
+            blurRadius: 5,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 12),
+          const Icon(Icons.search, color: Colors.grey),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              decoration: InputDecoration(
+                hintText: languageProvider.translate('search_hint'),
+                border: InputBorder.none,
+                hintStyle: const TextStyle(color: Colors.grey),
+              ),
+            ),
           ),
         ],
       ),

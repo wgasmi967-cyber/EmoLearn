@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 ///     builder: (_) => const CorrectPopup(),
 ///   );
 class CorrectPopup extends StatefulWidget {
-  final VoidCallback? onContinue;
+  final Future<void> Function()? onContinue;
 
   const CorrectPopup({super.key, this.onContinue});
 
@@ -18,8 +18,9 @@ class CorrectPopup extends StatefulWidget {
 }
 
 class _CorrectPopupState extends State<CorrectPopup>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late AnimationController _controller;
+  late AnimationController _glowController;
   late Animation<double> _scaleAnim;
   late Animation<double> _fadeAnim;
   late Animation<double> _glowAnim;
@@ -39,21 +40,21 @@ class _CorrectPopupState extends State<CorrectPopup>
       curve: const Interval(0.0, 0.5, curve: Curves.easeIn),
     );
 
-    _glowAnim =
-        TweenSequence([
-          TweenSequenceItem(tween: Tween(begin: 0.6, end: 1.0), weight: 1),
-          TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.6), weight: 1),
-        ]).animate(
-          AnimationController(
-            vsync: this,
-            duration: const Duration(milliseconds: 1200),
-          )..repeat(),
-        );
+    _glowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat();
+
+    _glowAnim = TweenSequence([
+      TweenSequenceItem(tween: Tween(begin: 0.6, end: 1.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.6), weight: 1),
+    ]).animate(_glowController);
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _glowController.dispose();
     super.dispose();
   }
 
@@ -70,9 +71,11 @@ class _CorrectPopupState extends State<CorrectPopup>
               scale: _scaleAnim,
               child: _PopupCard(
                 glowAnim: _glowAnim,
-                onContinue: () {
-                  Navigator.of(context).pop();
-                  widget.onContinue?.call();
+                onContinue: () async {
+                  await widget.onContinue?.call();
+                  if (mounted) {
+                    Navigator.of(context).pop();
+                  }
                 },
               ),
             ),
@@ -83,11 +86,18 @@ class _CorrectPopupState extends State<CorrectPopup>
   }
 }
 
-class _PopupCard extends StatelessWidget {
+class _PopupCard extends StatefulWidget {
   final Animation<double> glowAnim;
-  final VoidCallback onContinue;
+  final Future<void> Function() onContinue;
 
   const _PopupCard({required this.glowAnim, required this.onContinue});
+
+  @override
+  State<_PopupCard> createState() => _PopupCardState();
+}
+
+class _PopupCardState extends State<_PopupCard> {
+  bool _isWaiting = false;
 
   @override
   Widget build(BuildContext context) {
@@ -107,8 +117,8 @@ class _PopupCard extends StatelessWidget {
           children: [
             // ── Shining green icon ──
             AnimatedBuilder(
-              animation: glowAnim,
-              builder: (_, __) => Container(
+              animation: widget.glowAnim,
+              builder: (_, _) => Container(
                 width: 110,
                 height: 110,
                 decoration: BoxDecoration(
@@ -118,14 +128,14 @@ class _PopupCard extends StatelessWidget {
                     BoxShadow(
                       color: const Color(
                         0xFF22C55E,
-                      ).withOpacity(glowAnim.value * 0.8),
-                      blurRadius: 40 * glowAnim.value,
-                      spreadRadius: 8 * glowAnim.value,
+                      ).withOpacity(widget.glowAnim.value * 0.8),
+                      blurRadius: 40 * widget.glowAnim.value,
+                      spreadRadius: 8 * widget.glowAnim.value,
                     ),
                     BoxShadow(
                       color: const Color(
                         0xFF86EFAC,
-                      ).withOpacity(glowAnim.value * 0.5),
+                      ).withOpacity(widget.glowAnim.value * 0.5),
                       blurRadius: 20,
                       spreadRadius: 2,
                     ),
@@ -145,7 +155,7 @@ class _PopupCard extends StatelessWidget {
             const Text(
               'Correct!',
               style: TextStyle(
-                fontSize: 32,
+                fontSize: 24,
                 fontWeight: FontWeight.w800,
                 color: Color(0xFF15803D),
                 letterSpacing: 0.5,
@@ -159,7 +169,7 @@ class _PopupCard extends StatelessWidget {
               'Great job! You answered\nthe question correctly.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 12,
                 height: 1.5,
                 color: Colors.grey.shade700,
               ),
@@ -172,7 +182,18 @@ class _PopupCard extends StatelessWidget {
               width: double.infinity,
               height: 52,
               child: ElevatedButton(
-                onPressed: onContinue,
+                onPressed: _isWaiting
+                    ? null
+                    : () async {
+                        setState(() => _isWaiting = true);
+                        try {
+                          await widget.onContinue();
+                        } finally {
+                          if (mounted) {
+                            setState(() => _isWaiting = false);
+                          }
+                        }
+                      },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF16A34A),
                   foregroundColor: Colors.white,
@@ -182,14 +203,23 @@ class _PopupCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text(
-                  'Next',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
-                ),
+                child: _isWaiting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'Next',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
               ),
             ),
           ],

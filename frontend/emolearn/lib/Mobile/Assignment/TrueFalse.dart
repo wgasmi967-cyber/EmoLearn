@@ -3,10 +3,12 @@ import '../Component/Component.dart';
 
 class TrueFalse extends StatefulWidget {
   final void Function(bool?)? onAnswerSelected;
+  final String? hint;
 
   const TrueFalse({
     super.key,
     this.onAnswerSelected,
+    this.hint,
   });
 
   @override

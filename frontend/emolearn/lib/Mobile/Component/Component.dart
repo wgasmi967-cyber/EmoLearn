@@ -1,13 +1,14 @@
-import 'dart:ui';
 import 'dart:io';
-
+import 'dart:convert';
 import 'package:flutter/material.dart';
+export 'AppThemeProvider.dart';
+export 'AppLanguageProvider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
-import '../HomeScreen.dart';
+
+import '../Course/FirebaseCourseDetailScreen.dart';
 
 class MyText extends StatelessWidget {
   final Color color;
@@ -19,7 +20,7 @@ class MyText extends StatelessWidget {
   final TextAlign textAlign;
 
   const MyText({
-    Key? key,
+    super.key,
     required this.text,
     this.color = Colors.black,
     this.size = 16.0,
@@ -27,19 +28,26 @@ class MyText extends StatelessWidget {
     this.fontStyle,
     this.letterSpacing,
     this.textAlign = TextAlign.left,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: GoogleFonts.orbitron(
+      style:TextStyle(
         fontSize: size,
         fontWeight: fontWeight ?? FontWeight.w700,
         fontStyle: fontStyle ?? FontStyle.italic,
         color: color,
         letterSpacing: letterSpacing ?? 1.5,
       ),
+      /*style: GoogleFonts.orbitron(
+        fontSize: size,
+        fontWeight: fontWeight ?? FontWeight.w700,
+        fontStyle: fontStyle ?? FontStyle.italic,
+        color: color,
+        letterSpacing: letterSpacing ?? 1.5,
+      ),*/
       textAlign: textAlign,
     );
   }
@@ -50,20 +58,23 @@ class MyText extends StatelessWidget {
 // ─────────────────────────────────────────────────────
 
 class ProgressSection extends StatelessWidget {
-  final Color color;
-  final Color bgColor;
+  final Color? color;
+  final Color? bgColor;
   final bool label;
   final double progress;
 
-  const ProgressSection({
+  const ProgressSection({super.key, 
     required this.progress,
-    this.color = Colors.purple,
+    this.color,
     this.label = false,
-    this.bgColor = Colors.pinkAccent,
+    this.bgColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final resolvedColor = color ?? colorScheme.primary;
+    final resolvedBgColor = bgColor ?? colorScheme.primaryContainer;
     final pct = (progress * 100).round();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,7 +88,7 @@ class ProgressSection extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
-                  color: color,
+                  color: resolvedColor,
                 ),
               ),
               Text(
@@ -85,7 +96,7 @@ class ProgressSection extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
-                  color: color,
+                  color: resolvedColor,
                 ),
               ),
             ],
@@ -98,8 +109,8 @@ class ProgressSection extends StatelessWidget {
           child: LinearProgressIndicator(
             value: progress,
             minHeight: 6,
-            backgroundColor: bgColor,
-            valueColor: AlwaysStoppedAnimation(color),
+            backgroundColor: resolvedBgColor,
+            valueColor: AlwaysStoppedAnimation(resolvedColor),
           ),
         ),
       ],
@@ -109,22 +120,25 @@ class ProgressSection extends StatelessWidget {
 
 class CircularProgressSection extends StatelessWidget {
   final double progress;
-  final Color color;
-  final Color bgColor;
+  final Color? color;
+  final Color? bgColor;
   final double size;
   final bool label;
 
   const CircularProgressSection({
     super.key,
     required this.progress,
-    this.color = Colors.purple,
-    this.bgColor = Colors.pinkAccent,
+    this.color,
+    this.bgColor,
     this.size = 100,
     this.label = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final resolvedColor = color ?? colorScheme.primary;
+    final resolvedBgColor = bgColor ?? colorScheme.primaryContainer;
     final pct = (progress * 100).round();
     return SizedBox(
       width: size,
@@ -138,8 +152,8 @@ class CircularProgressSection extends StatelessWidget {
             child: CircularProgressIndicator(
               value: progress,
               strokeWidth: 4,
-              backgroundColor: bgColor,
-              valueColor: AlwaysStoppedAnimation(color),
+              backgroundColor: resolvedBgColor,
+              valueColor: AlwaysStoppedAnimation(resolvedColor),
               strokeCap: StrokeCap.round,
             ),
           ),
@@ -149,7 +163,7 @@ class CircularProgressSection extends StatelessWidget {
               style: TextStyle(
                 fontSize: size * 0.20,
                 fontWeight: FontWeight.w800,
-                color: color,
+                color: resolvedColor,
               ),
             ),
         ],
@@ -158,218 +172,187 @@ class CircularProgressSection extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────
-// Course model
-// ─────────────────────────────────────────────────────
+class Progressor extends StatelessWidget {
+  final String label;
+  final double value;
+  final String description;
 
-enum CardAction { progress, button }
-
-class Course {
-  final String id;
-  final String title;
-  final String instructor;
-  final String imageUrl;
-  final CardAction action;
-  final double? progress; // 0–1
-  final String? badge;
-  final Color? badgeColor;
-  final String? buttonLabel;
-  final bool buttonFilled;
-  final bool isFavorite;
-
-  const Course({
-    required this.id,
-    required this.title,
-    required this.instructor,
-    required this.imageUrl,
-    required this.action,
-    required this.isFavorite,
-    this.progress,
-    this.badge,
-    this.badgeColor,
-    this.buttonLabel,
-    this.buttonFilled = true,
+  const Progressor({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.description,
   });
 
-  // ✅ copyWith is INSIDE the class — it can access all fields
-  Course copyWith({bool? isFavorite}) {
-    return Course(
-      id: id,
-      title: title,
-      instructor: instructor,
-      imageUrl: imageUrl,
-      action: action,
-      isFavorite: isFavorite ?? this.isFavorite,
-      progress: progress,
-      badge: badge,
-      badgeColor: badgeColor,
-      buttonLabel: buttonLabel,
-      buttonFilled: buttonFilled,
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primaryColor = theme.colorScheme.primary;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: 60,
+              height: 60,
+              child: CircularProgressIndicator(
+                value: value,
+                strokeWidth: 4,
+                backgroundColor: primaryColor.withOpacity(0.1),
+                valueColor: AlwaysStoppedAnimation(primaryColor),
+                strokeCap: StrokeCap.round,
+              ),
+            ),
+            Text(
+              '${(value * 100).toInt()}%',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: primaryColor,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          description,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
     );
   }
 }
 
 // ─────────────────────────────────────────────────────
-// CourseCard widget
+// Standard course list card used across Home/Courses/Favorites
 // ─────────────────────────────────────────────────────
+class StandardCourseCard extends StatelessWidget {
+  final String title;
+  final String instructor;
+  final String description;
+  final int topicsCount;
+  final int? starterQuestionsCount;
+  final bool isFavorite;
+  final bool showFavorite;
+  final VoidCallback? onTap;
+  final VoidCallback? onFavoriteTap;
 
-class CourseCard extends StatefulWidget {
-  const CourseCard({required this.course, required this.onFavoriteToggle});
-
-  final Course course;
-  final Function(String courseId, bool isFavorite) onFavoriteToggle;
-
-  @override
-  State<CourseCard> createState() => CourseCardState();
-}
-
-class CourseCardState extends State<CourseCard> {
-  bool _hovered = false;
-  late bool _isFavorite;
-
-  @override
-  void initState() {
-    super.initState();
-    _isFavorite = widget.course.isFavorite;
-  }
-
-  // Sync if parent rebuilds with updated course data
-  @override
-  void didUpdateWidget(covariant CourseCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.course.isFavorite != widget.course.isFavorite) {
-      _isFavorite = widget.course.isFavorite;
-    }
-  }
+  const StandardCourseCard({
+    super.key,
+    required this.title,
+    required this.instructor,
+    required this.description,
+    required this.topicsCount,
+    this.starterQuestionsCount,
+    this.isFavorite = false,
+    this.showFavorite = true,
+    this.onTap,
+    this.onFavoriteTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.course;
-    const onSurface = Colors.deepPurple;
-    const surfaceContainerHigh = Color(0xFFEFDBFF);
-    const primary = Colors.purple;
-
-    return SizedBox(
-      width: 300,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: onSurface.withOpacity(0.06),
-                blurRadius: 40,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.hardEdge,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 1,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    AnimatedScale(
-                      scale: _hovered ? 1.08 : 1.0,
-                      duration: const Duration(milliseconds: 600),
-                      curve: Curves.easeOut,
-                      child: Image.network(
-                        c.imageUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            Container(color: surfaceContainerHigh),
-                      ),
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.grey.withValues(alpha: 0.15)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.grey.withValues(alpha: 0.08),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.black87,
                     ),
-                    // Favorite button
-                    Positioned(
-                      top: 12,
-                      right: 12,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.6),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: GestureDetector(
-                              onTap: () {
-                                final newVal = !_isFavorite;
-                                setState(() => _isFavorite = newVal);
-                                widget.onFavoriteToggle(c.id, newVal);
-                              },
-                              child: Icon(
-                                _isFavorite
-                                    ? Icons.favorite
-                                    : Icons.favorite_border,
-                                color: _isFavorite
-                                    ? Colors.redAccent
-                                    : Colors.white,
-                                size: 16,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                flex: 1,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        c.title,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: _hovered ? primary : onSurface,
-                          letterSpacing: -0.3,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        'Instructor: ${c.instructor}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: Color(0xFF67537C),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 6),
-                      /*if (c.action == CardAction.progress && c.progress != null)
-                        ProgressSection(progress: c.progress!)
-                      else */
-                      if (c.action == CardAction.button &&
-                          c.buttonLabel != null)
-                        CardButton(
-                          label: c.buttonLabel!,
-                          filled: c.buttonFilled,
-                        ),
-                      const Spacer(),
-                    ],
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (showFavorite) ...[
+                  const SizedBox(width: 6),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: onFavoriteTap,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        isFavorite ? Icons.favorite : Icons.favorite_border,
+                        size: 18,
+                        color: isFavorite ? Colors.redAccent : Colors.grey,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              instructor,
+              style: TextStyle(
+                fontSize: 12,
+                color: primaryColor,
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (description.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                description,
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
-          ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                CourseStatChip(
+                  icon: Icons.menu_book_outlined,
+                  label: '$topicsCount topics',
+                ),
+                
+                const Spacer(),
+                Icon(Icons.chevron_right, color: Colors.grey.shade400, size: 20),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -377,45 +360,96 @@ class CourseCardState extends State<CourseCard> {
 }
 
 // ─────────────────────────────────────────────────────
-// CardButton — used inside CourseCard
-// TODO: wire onPressed to actual course enrollment action
+// Firebase-integrated Course Card
 // ─────────────────────────────────────────────────────
-class CardButton extends StatelessWidget {
-  final String label;
-  final bool filled;
+class FirebaseCourseCard extends StatelessWidget {
+  final Map<String, dynamic> courseData;
+  final String docId;
+  final bool isFavorite;
+  final bool showFavorite;
+  final VoidCallback? onFavoriteTap;
+  final VoidCallback? onTap;
 
-  const CardButton({Key? key, required this.label, required this.filled})
-    : super(key: key);
+  const FirebaseCourseCard({
+    super.key,
+    required this.courseData,
+    required this.docId,
+    this.isFavorite = false,
+    this.showFavorite = true,
+    this.onFavoriteTap,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40,
-      width: double.infinity,
-      child: filled
-          ? ElevatedButton(
-              onPressed: () {},
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.deepPurple,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+    final title = (courseData['course_title'] ??
+            courseData['title'] ??
+            'Untitled course')
+        .toString();
+    final instructor =
+        (courseData['course_instructor'] ?? 'Unknown instructor').toString();
+    final description = (courseData['course_description'] ?? '').toString();
+    final details = courseData['course_details'];
+    final starterQuestions = courseData['starter_questions'];
+
+    final detailsCount = details is List ? details.length : 0;
+    final questionsCount =
+        starterQuestions is List ? starterQuestions.length : 0;
+
+    return StandardCourseCard(
+      title: title,
+      instructor: instructor,
+      description: description,
+      topicsCount: detailsCount,
+      starterQuestionsCount: questionsCount,
+      isFavorite: isFavorite,
+      showFavorite: showFavorite,
+      onFavoriteTap: onFavoriteTap,
+      onTap: onTap ??
+          () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => FirebaseCourseDetailScreen(
+                  docId: docId,
+                  courseData: courseData,
                 ),
-                elevation: 0,
               ),
-              child: Text(label),
-            )
-          : OutlinedButton(
-              onPressed: () {},
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.deepPurple,
-                side: const BorderSide(color: Colors.deepPurple),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Text(label),
+            );
+          },
+    );
+  }
+}
+
+class CourseStatChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const CourseStatChip({super.key, required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF2F4F8),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: Colors.black54),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              color: Colors.black87,
+              fontWeight: FontWeight.w600,
             ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -552,7 +586,7 @@ class _AvatarPickerState extends State<AvatarPicker> {
       if (mounted) {
         Navigator.of(context).pop();
       }
-    } catch (e,stackTrace) {
+    } catch (e, stackTrace) {
       debugPrint('CRITICAL ERROR in _handleConfirm: $e');
       debugPrint('Stack trace: $stackTrace');
       if (mounted) {
@@ -571,23 +605,9 @@ class _AvatarPickerState extends State<AvatarPicker> {
 
   // ☁️ Upload photo to Firebase Storage
   Future<String> uploadToFirebase(File file) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) throw Exception('User not authenticated');
-
-    final ref = FirebaseStorage.instance.ref().child(
-      'avatars/$uid/profile.jpg',
-    );
-    final metadata = SettableMetadata(contentType: 'image/jpeg');
-
-    // ✅ Use the snapshot directly from the task
-    final TaskSnapshot snapshot = await ref.putFile(file, metadata);
-
-    if (snapshot.state == TaskState.success) {
-      final url = await snapshot.ref.getDownloadURL();
-      return url;
-    } else {
-      throw Exception('Upload failed with state: ${snapshot.state}');
-    }
+    final bytes = await file.readAsBytes();
+    final base64Str = base64Encode(bytes);
+    return 'data:image/jpeg;base64,$base64Str';
   }
 
   // 💾 Save choice to Firestore
@@ -615,10 +635,19 @@ class _AvatarPickerState extends State<AvatarPicker> {
       );
     }
     if (currentAvatarUrl != null) {
+      if (currentAvatarUrl!.startsWith('data:image')) {
+        final base64Data = currentAvatarUrl!.split(',')[1];
+        return CircleAvatar(
+          radius: 45,
+          backgroundColor: Colors.grey[200],
+          backgroundImage: MemoryImage(base64Decode(base64Data)),
+        );
+      }
       return CircleAvatar(
         radius: 45,
         backgroundColor: Colors.grey[200],
         backgroundImage: NetworkImage(currentAvatarUrl!),
+        onBackgroundImageError: (_, _) {},
       );
     }
     if (selectedAvatarId != null) {
@@ -637,6 +666,7 @@ class _AvatarPickerState extends State<AvatarPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).colorScheme.primary;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -717,17 +747,13 @@ class _AvatarPickerState extends State<AvatarPicker> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: isSelected
-                                      ? Colors.deepPurple
-                                      : Colors.transparent,
+                                  color: isSelected ? primaryColor : Colors.transparent,
                                   width: 3,
                                 ),
                                 boxShadow: isSelected
                                     ? [
                                         BoxShadow(
-                                          color: Colors.deepPurple.withOpacity(
-                                            0.3,
-                                          ),
+                                          color: primaryColor.withOpacity(0.3),
                                           blurRadius: 8,
                                           spreadRadius: 2,
                                         ),
@@ -750,7 +776,7 @@ class _AvatarPickerState extends State<AvatarPicker> {
                   child: ElevatedButton(
                     onPressed: _isSaving ? null : _handleConfirm,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.deepPurple,
+                      backgroundColor: primaryColor,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(

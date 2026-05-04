@@ -3,13 +3,10 @@ import 'Options.dart';
 
 class Radio extends StatefulWidget {
   final List<String> options;
+  final String? hint;
   final void Function(String? selectedOption)? submit;
 
-  const Radio({
-    super.key,
-    required this.options,
-    this.submit,
-  });
+  const Radio({super.key, required this.options, this.hint, this.submit});
 
   @override
   State<Radio> createState() => _RadioState();

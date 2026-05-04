@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -114,6 +113,8 @@ class DocumentAnalysisResult {
 class ChatProvider extends ChangeNotifier {
   final String userId;
   final List<ChatMessage> _messages = [];
+  // Session / version control support
+  final List<Map<String, dynamic>> _sessions = [];
   final List<PlatformFile> _pendingFiles = [];
   final List<String> _persistentFilePaths = [];
   final List<PendingFileType> _pendingFileTypes = [];
@@ -122,6 +123,7 @@ class ChatProvider extends ChangeNotifier {
 
   ChatProvider({required this.userId}) {
     loadMessages();
+    _loadSessionsIndex();
   }
 
   List<ChatMessage> get messages => List.unmodifiable(_messages);
@@ -132,6 +134,9 @@ class ChatProvider extends ChangeNotifier {
   bool get isSending => _isSending;
   bool get isGeneratingQuiz => _isGeneratingQuiz;
   String get _storageKey => 'chat_messages_$userId';
+  String get _sessionsIndexKey => 'chat_sessions_$userId';
+
+  List<Map<String, dynamic>> get sessions => List.unmodifiable(_sessions);
 
   String get _backendBaseUrl {
     const configuredUrl = String.fromEnvironment('BACKEND_URL');
@@ -144,8 +149,8 @@ class ChatProvider extends ChangeNotifier {
     if (Platform.isAndroid) {
       // 10.0.2.2 is the special alias for your host machine in the Android emulator.
       // If you are using a REAL DEVICE, you MUST use your machine's actual IP address.
-      // Based on your logs, it seems your computer IP is 10.208.194.208.
-      return 'http://10.208.194.208:8000';
+      // Based on your logs, it seems your teammate's computer IP is 10.208.194.116.
+      return 'http://10.208.194.116:8000';
       //return 'http://10.0.2.2:8000';
     }
     return 'http://127.0.0.1:8000';
@@ -308,6 +313,83 @@ class ChatProvider extends ChangeNotifier {
     await _saveToPrefs();
   }
 
+  // ── Sessions / simple VCS ─────────────────────────────────
+  Future<void> _loadSessionsIndex() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_sessionsIndexKey);
+      if (raw != null) {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        _sessions
+          ..clear()
+          ..addAll(decoded.map((e) => e as Map<String, dynamic>));
+      }
+    } catch (e) {
+      debugPrint('Failed to load sessions index: $e');
+    }
+    notifyListeners();
+  }
+
+  Future<void> _saveSessionsIndex() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_sessionsIndexKey, jsonEncode(_sessions));
+  }
+
+  Future<void> saveCurrentAsNewSession({String? name}) async {
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final createdAt = DateTime.now().toIso8601String();
+    final sessionKey = 'chat_session_${userId}_$id';
+
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(_messages.map((m) => m.toJson()).toList());
+    await prefs.setString(sessionKey, encoded);
+
+    _sessions.add({
+      'id': id,
+      'name': name ?? 'Session ${_sessions.length + 1}',
+      'createdAt': createdAt,
+      'key': sessionKey,
+    });
+
+    await _saveSessionsIndex();
+    notifyListeners();
+  }
+
+  Future<void> loadSession(String id) async {
+    final entry = _sessions.firstWhere((s) => s['id'] == id, orElse: () => {});
+    if (entry.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(entry['key'] as String);
+    if (raw == null) return;
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    _messages
+      ..clear()
+      ..addAll(
+        decoded.map(
+          (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
+        ),
+      );
+    notifyListeners();
+    await _saveToPrefs();
+  }
+
+  Future<void> loadLastSession() async {
+    if (_sessions.isEmpty) return;
+    final last = _sessions.last;
+    await loadSession(last['id'] as String);
+  }
+
+  Future<void> startNewSession({String? name}) async {
+    // Save existing messages as a session if any
+    if (_messages.isNotEmpty) {
+      await saveCurrentAsNewSession(name: name);
+    }
+
+    _messages.clear();
+    notifyListeners();
+    await _saveToPrefs();
+  }
+
   Future<String> _saveToPersistent(
     PlatformFile file,
     PendingFileType fileType,
@@ -447,18 +529,71 @@ class ChatProvider extends ChangeNotifier {
   Future<void> loadMessages() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
-    if (raw == null) {
-      return;
+    if (raw != null) {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      _messages
+        ..clear()
+        ..addAll(
+          decoded.map(
+            (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
+          ),
+        );
     }
 
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    _messages
-      ..clear()
-      ..addAll(
-        decoded.map(
-          (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
-        ),
-      );
+    // Always sync with Firestore to catch any updates that happened while away
+    await syncWithFirestore();
     notifyListeners();
+  }
+
+  Future<void> syncWithFirestore() async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return;
+
+    try {
+      // Get the latest courses from Firestore
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser.uid)
+          .collection('courses')
+          .orderBy('savedAt', descending: true)
+          .limit(5)
+          .get();
+
+      if (snapshot.docs.isEmpty) return;
+
+      bool changed = false;
+      for (var doc in snapshot.docs.reversed) {
+        final data = doc.data();
+        final docId = doc.id;
+
+        // Check if we already have a quiz button message for this documentId
+        final alreadyShown = _messages.any(
+          (m) => !m.isMe && m.showQuizButton && m.documentId == docId,
+        );
+
+        if (!alreadyShown) {
+          // If not shown, add it as a new assistant message
+          _messages.add(
+            ChatMessage(
+              text: data['description'] ?? 'Your quiz is ready!',
+              isMe: false,
+              time: (data['savedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+              documentId: docId,
+              courseName: data['name'] ?? data['title'],
+              instructorName: data['instructor'],
+              details: List<String>.from(data['details'] ?? []),
+              showQuizButton: true,
+            ),
+          );
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        await _saveToPrefs();
+      }
+    } catch (e) {
+      debugPrint('Error syncing with Firestore: $e');
+    }
   }
 }

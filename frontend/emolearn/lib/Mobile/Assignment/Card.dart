@@ -1,25 +1,38 @@
 import 'package:flutter/material.dart' hide Radio;
-import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:emolearn/services/emotion_service.dart';
+import 'dart:async';
 import '../Component/Component.dart';
 import 'MultiChoice.dart';
 import 'dart:convert';
 import 'TrueFalse.dart';
 import 'Radio.dart';
 import 'Prompt.dart';
-import 'correct.dart';
+import 'Correct.dart';
 import 'incorrect.dart';
+import 'EmotionStateWidget.dart';
 
 class CardWidget extends StatefulWidget {
-  final VoidCallback? submit;
+  final Function(Map<String, dynamic> answerData)? submit;
+  final VoidCallback? onHintPressed;
+  final VoidCallback? onFirstInteraction;
   final Map<String, dynamic> quiz;
 
-  const CardWidget({super.key, this.submit, required this.quiz});
+  const CardWidget({
+    super.key,
+    this.submit,
+    this.onHintPressed,
+    this.onFirstInteraction,
+    required this.quiz,
+  });
 
   @override
   State<CardWidget> createState() => _CardWidgetState();
 }
 
 class _CardWidgetState extends State<CardWidget> {
+  static const _idleTimeout = Duration(seconds: 60);
+
   int currentQuestionIndex = 0;
   String question = '';
   List<String> options = [];
@@ -27,12 +40,112 @@ class _CardWidgetState extends State<CardWidget> {
   dynamic correctAnswer;
   String errorMsg = '';
   bool isLoading = true;
+  String explanation = '';
+  String hint = '';
 
   // ── Selection state ──
   String? selectedRadioOption;
   Set<String> selectedMultiOptions = {};
   bool? trueFalseAnswer;
   String promptAnswer = '';
+  String questionId = '';
+  bool isLastQuestion = false;
+  bool _firstInteractionRecorded = false;
+  QuizEmotionState _emotion = QuizEmotionState.thinking;
+  Timer? _idleTimer;
+
+  String _stringValue(dynamic value, {String fallback = ''}) {
+    if (value == null) return fallback;
+    if (value is String) return value;
+    if (value is List) {
+      return value
+          .map((item) => _stringValue(item))
+          .where((item) => item.isNotEmpty)
+          .join(', ');
+    }
+    if (value is num || value is bool) return value.toString();
+    if (value is Map) {
+      for (final key in const [
+        'question',
+        'text',
+        'value',
+        'label',
+        'answer',
+        'title',
+        'options',
+        'choices',
+      ]) {
+        final nested = value[key];
+        if (nested != null) return _stringValue(nested, fallback: fallback);
+      }
+    }
+    return value.toString();
+  }
+
+  List<String> _stringList(dynamic value) {
+    if (value == null) return const [];
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is List) {
+            return decoded
+                .map((item) => _stringValue(item))
+                .where((item) => item.isNotEmpty)
+                .toList();
+          }
+        } catch (_) {}
+      }
+
+      return trimmed
+          .split(RegExp(r'\r?\n|,'))
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+    }
+    if (value is Map) {
+      for (final key in const [
+        'options',
+        'choices',
+        'answers',
+        'answer_options',
+        'possible_answers',
+      ]) {
+        final nested = value[key];
+        if (nested != null) return _stringList(nested);
+      }
+      return const [];
+    }
+    if (value is! List) return const [];
+    return value
+        .map((item) => _stringValue(item))
+        .where((item) => item.isNotEmpty)
+        .toList();
+  }
+
+  String _normalizeType(dynamic value) {
+    final raw = _stringValue(value, fallback: 'radio').trim().toLowerCase();
+    switch (raw) {
+      case 'multiplechoice':
+      case 'multi_choice':
+      case 'multi-choice':
+      case 'multiple_choice':
+        return 'multiple_choice';
+      case 'true_false':
+      case 'true-false':
+      case 'boolean':
+        return 'truefalse';
+      case 'fill_blank':
+      case 'fill-blank':
+      case 'blank':
+      case 'open_ended':
+      case 'open-ended':
+        return 'prompt';
+      default:
+        return raw.isEmpty ? 'radio' : raw;
+    }
+  }
 
   @override
   void initState() {
@@ -55,23 +168,45 @@ class _CardWidgetState extends State<CardWidget> {
       final q = questions[currentQuestionIndex];
 
       setState(() {
-        question = q['question'] ?? '';
-        options = List<String>.from(q['options'] ?? []);
-        type = q['type'] ?? 'radio';
+        question = _stringValue(
+          q['question'] ?? q['text'] ?? q['prompt'],
+          fallback: '',
+        );
+        options = _stringList(
+          q['options'] ??
+              q['choices'] ??
+              q['answers'] ??
+              q['answer_options'] ??
+              q['possible_answers'] ??
+              q['answerChoices'],
+        );
+        type = _normalizeType(q['type']);
         // The backend uses 'correct_answer', not 'answer'
         correctAnswer = q['correct_answer'] ?? q['answer'];
+        if (correctAnswer is Map) {
+          correctAnswer = _stringValue(correctAnswer, fallback: '');
+        }
+        explanation = _stringValue(q['explanation'], fallback: '');
+        hint = _stringValue(q['hint'], fallback: '');
+
+        questionId = _stringValue(q['question_id'], fallback: '');
+        isLastQuestion = q['is_last_question'] == true;
         isLoading = false;
         // Reset selections for new question
         selectedRadioOption = null;
         selectedMultiOptions = {};
         trueFalseAnswer = null;
         promptAnswer = '';
+        _firstInteractionRecorded = false;
+        _emotion = QuizEmotionState.thinking;
       });
+      _startIdleTimer();
     } catch (e) {
       setState(() {
         errorMsg = 'Failed to load question: $e';
         isLoading = false;
       });
+      _idleTimer?.cancel();
     }
   }
 
@@ -85,11 +220,50 @@ class _CardWidgetState extends State<CardWidget> {
       _loadQuestion();
     } else {
       // Quiz finished
+      _idleTimer?.cancel();
       Navigator.of(context).pop();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Quiz completed!')));
     }
+  }
+
+  bool _hasAnyAnswer() {
+    return selectedRadioOption != null ||
+        selectedMultiOptions.isNotEmpty ||
+        trueFalseAnswer != null ||
+        promptAnswer.trim().isNotEmpty;
+  }
+
+  void _startIdleTimer() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_idleTimeout, () {
+      if (!mounted) return;
+      if (_hasAnyAnswer()) return;
+      setState(() => _emotion = QuizEmotionState.hint);
+    });
+  }
+
+  void _handleUserActivity(VoidCallback update) {
+    if (!mounted) return;
+    setState(() {
+      update();
+      _emotion = QuizEmotionState.thinking;
+    });
+    _startIdleTimer();
+  }
+
+  Future<void> _showFeedbackThenNext({required bool isCorrect}) async {
+    _idleTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _emotion = isCorrect ? QuizEmotionState.happy : QuizEmotionState.angry;
+      });
+    }
+
+    await Future.delayed(const Duration(milliseconds: 850));
+    if (!mounted) return;
+    _nextQuestion();
   }
 
   bool checkAnswer() {
@@ -117,7 +291,6 @@ class _CardWidgetState extends State<CardWidget> {
 
         return selectedSet.length == correctSet.length &&
             selectedSet.difference(correctSet).isEmpty;
-
       case 'truefalse':
         if (trueFalseAnswer == null) return false;
         final bool isCorrectTrue = correctStr == 'true';
@@ -126,7 +299,6 @@ class _CardWidgetState extends State<CardWidget> {
       case 'prompt':
         if (promptAnswer.trim().isEmpty) return false;
         // Prompt answers are open-ended.
-        // For now, we check if the user's answer contains keywords or matches the correct answer partially.
         // A better approach would be semantic similarity, but this is a starting point.
         return promptAnswer.trim().toLowerCase().contains(correctStr) ||
             correctStr.contains(promptAnswer.trim().toLowerCase());
@@ -136,9 +308,38 @@ class _CardWidgetState extends State<CardWidget> {
     }
   }
 
+  String _getSelectedAnswer() {
+    switch (type) {
+      case 'radio':
+        return selectedRadioOption ?? '';
+      case 'multiple_choice':
+        return selectedMultiOptions.join(',');
+      case 'truefalse':
+        return trueFalseAnswer?.toString() ?? '';
+      case 'prompt':
+        return promptAnswer;
+      default:
+        return '';
+    }
+  }
+
+  void _markFirstInteraction() {
+    if (_firstInteractionRecorded) return;
+    _firstInteractionRecorded = true;
+    widget.onFirstInteraction?.call();
+  }
+
+  @override
+  void dispose() {
+    _idleTimer?.cancel();
+    EmotionService.stopRecording();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
+    final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
 
     // Show submit button only when something is selected
     final showSubmit =
@@ -148,16 +349,36 @@ class _CardWidgetState extends State<CardWidget> {
         promptAnswer.trim().isNotEmpty;
 
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.black87),
+        title: const Text(
+          'Quiz',
+          style: TextStyle(
+            color: Colors.black87,
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Hint',
+            onPressed: widget.onHintPressed,
+            icon: const Icon(Icons.lightbulb_outline, color: Colors.amber),
+          ),
+        ],
+      ),
       body: SizedBox(
         width: size.width,
         height: size.height,
         child: Stack(
           children: [
-            // ── Purple background ──
+            // ── Theme primary background ──
             Container(
               width: size.width,
               height: size.height,
-              color: Colors.purple,
+              color: appColors.primary,
             ),
 
             // ── White wave section ──
@@ -181,7 +402,7 @@ class _CardWidgetState extends State<CardWidget> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Center(
                   child: isLoading
-                      ? const CircularProgressIndicator(color: Colors.purple)
+                      ? CircularProgressIndicator(color: appColors.primary)
                       : errorMsg.isNotEmpty
                       ? Text(
                           'Error: $errorMsg',
@@ -196,47 +417,64 @@ class _CardWidgetState extends State<CardWidget> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              const SizedBox(height: 40),
                               MyText(
                                 text: question,
-                                size: 20,
+                                size: 14,
                                 fontWeight: FontWeight.bold,
                               ),
                               const SizedBox(height: 24),
-                              CustomPaint(
-                                size: const Size(120, 120),
-                                painter: BullHeadPainter(),
-                              ),
+                              EmotionStateWidget(state: _emotion, size: 120),
                               const SizedBox(height: 24),
 
                               // ── Radio ──
-                              if (type == 'radio' || type == 'radio')
+                              if (type == 'radio')
                                 Radio(
                                   options: options,
-                                  submit: (val) =>
-                                      setState(() => selectedRadioOption = val),
+                                  hint: hint,
+                                  submit: (val) {
+                                    if (val != null) _markFirstInteraction();
+                                    _handleUserActivity(
+                                      () => selectedRadioOption = val,
+                                    );
+                                  },
                                 ),
 
                               // ── Multiple choice ──
                               if (type == 'multiple_choice')
                                 MultiChoice(
                                   options: options,
-                                  onSelectionChanged: (val) => setState(
-                                    () => selectedMultiOptions = val,
-                                  ),
+                                  hint: hint,
+                                  onSelectionChanged: (val) {
+                                    if (val.isNotEmpty) _markFirstInteraction();
+                                    _handleUserActivity(
+                                      () => selectedMultiOptions = val,
+                                    );
+                                  },
                                 ),
 
                               // ── True / False ──
                               if (type == 'truefalse')
                                 TrueFalse(
-                                  onAnswerSelected: (val) =>
-                                      setState(() => trueFalseAnswer = val),
+                                  hint: hint,
+                                  onAnswerSelected: (val) {
+                                    if (val != null) _markFirstInteraction();
+                                    _handleUserActivity(
+                                      () => trueFalseAnswer = val,
+                                    );
+                                  },
                                 ),
 
                               // ── Prompt (Open-ended) ──
-                              if (type == 'prompt')
+                              if (type == 'prompt' || type == 'fill_blank')
                                 Prompt(
-                                  onTextChanged: (val) =>
-                                      setState(() => promptAnswer = val),
+                                  hint: hint,
+                                  onTextChanged: (val) {
+                                    if (val.isNotEmpty) _markFirstInteraction();
+                                    _handleUserActivity(
+                                      () => promptAnswer = val,
+                                    );
+                                  },
                                 ),
 
                               const SizedBox(height: 30),
@@ -245,22 +483,46 @@ class _CardWidgetState extends State<CardWidget> {
                               if (showSubmit)
                                 ElevatedButton(
                                   style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.grey,
+                                    foregroundColor: Colors.white,
                                     maximumSize: Size(size.width * 0.45, 50),
                                     minimumSize: Size(size.width * 0.45, 50),
                                   ),
                                   onPressed: () {
                                     final isCorrect = checkAnswer();
+
+                                    // Call submit callback if provided (for backend integration)
+                                    if (widget.submit != null) {
+                                      final answerData = {
+                                        'answer': _getSelectedAnswer(),
+                                        'isCorrect': isCorrect,
+                                        'explanation': explanation,
+                                      };
+                                      widget.submit?.call(answerData);
+                                      return;
+                                    }
+
+                                    // Default local behavior
                                     showDialog(
                                       context: context,
                                       barrierDismissible: false,
                                       builder: (_) => isCorrect
                                           ? CorrectPopup(
-                                              onContinue: _nextQuestion,
+                                              onContinue: () async {
+                                                // Dialog closes first. Transition runs on quiz screen.
+                                              },
                                             )
                                           : IncorrectPopup(
-                                              onSkip: _nextQuestion,
+                                              onSkip: () async {
+                                                // Dialog closes first. Transition runs on quiz screen.
+                                              },
                                             ),
-                                    );
+                                    ).then((_) async {
+                                      if (!mounted) return;
+                                      await _showFeedbackThenNext(
+                                        isCorrect: isCorrect,
+                                      );
+                                    });
                                   },
                                   child: MyText(text: 'Submit'),
                                 )
@@ -351,85 +613,4 @@ class BottomWaveClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(oldClipper) => false;
-}
-
-// ── Bull head painter ──
-class BullHeadPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-
-    canvas.drawCircle(
-      Offset(cx, cy),
-      size.width * 0.38,
-      Paint()..color = const Color(0xFF2C2C2C),
-    );
-
-    for (final horn in [
-      Path()
-        ..moveTo(cx - size.width * 0.25, cy - size.height * 0.25)
-        ..quadraticBezierTo(
-          cx - size.width * 0.45,
-          cy - size.height * 0.55,
-          cx - size.width * 0.20,
-          cy - size.height * 0.50,
-        )
-        ..quadraticBezierTo(
-          cx - size.width * 0.30,
-          cy - size.height * 0.35,
-          cx - size.width * 0.15,
-          cy - size.height * 0.20,
-        )
-        ..close(),
-      Path()
-        ..moveTo(cx + size.width * 0.25, cy - size.height * 0.25)
-        ..quadraticBezierTo(
-          cx + size.width * 0.45,
-          cy - size.height * 0.55,
-          cx + size.width * 0.20,
-          cy - size.height * 0.50,
-        )
-        ..quadraticBezierTo(
-          cx + size.width * 0.30,
-          cy - size.height * 0.35,
-          cx + size.width * 0.15,
-          cy - size.height * 0.20,
-        )
-        ..close(),
-    ]) {
-      canvas.drawPath(horn, Paint()..color = const Color(0xFF1A1A1A));
-    }
-
-    for (final offset in [
-      Offset(cx - size.width * 0.13, cy - size.height * 0.05),
-      Offset(cx + size.width * 0.13, cy - size.height * 0.05),
-    ]) {
-      canvas.drawCircle(offset, 10, Paint()..color = Colors.white);
-      canvas.drawCircle(offset, 5, Paint()..color = Colors.black);
-    }
-
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(cx, cy + size.height * 0.15),
-          width: size.width * 0.35,
-          height: size.height * 0.20,
-        ),
-        const Radius.circular(20),
-      ),
-      Paint()..color = const Color(0xFF3D2B1F),
-    );
-
-    for (final nx in [cx - size.width * 0.08, cx + size.width * 0.08]) {
-      canvas.drawCircle(
-        Offset(nx, cy + size.height * 0.16),
-        5,
-        Paint()..color = const Color(0xFF1A0A00),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(oldDelegate) => false;
 }

@@ -1,23 +1,31 @@
 # =========================
-# Backend (FastAPI - api/)
+# Backend (FastAPI - API/)
 # =========================
 
 # Virtual environment
-api/.venv/
+API/venv/
+.venv/
+venv/
+
+# Local Database / Vector Store
+API/qdrant_local/
+API/vector_stores/
+**/.lock
 
 # Environment variables — never commit secrets
-api/.env
+API/.env
+.env
+*.env
 
 # Generated / runtime data
-api/uploads/
-api/vector_stores/
-api/logs/
+API/uploads/
+API/logs/
 
 # Python cache
-api/__pycache__/
-api/**/*.pyc
-api/**/*.pyo
-api/**/*.pyd
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
 
 # =========================
 # Editor / OS
@@ -29,6 +37,7 @@ api/**/*.pyd
 # OS files
 .DS_Store
 Thumbs.db
+
 # =========================
 # Secrets / Credentials (NEVER COMMIT)
 # =========================
@@ -41,8 +50,3 @@ API/secrets/
 API/secrets/emolearn-d5826-firebase-adminsdk-fbsvc-3ff4375ba6.json
 
 node_modules/
-__pycache__/
-*.pyc
-.env
-*.env
-.venv/

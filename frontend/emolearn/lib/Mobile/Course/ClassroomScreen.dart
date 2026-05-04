@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'CourseDetailScreen.dart';
 import '../Pages/ClassroomPage.dart'; // for ClassroomService.connectAndFetch
+import 'course_search.dart';
 
 // ─────────────────────────────────────────────────────
 // ClassroomScreen
@@ -16,7 +17,9 @@ import '../Pages/ClassroomPage.dart'; // for ClassroomService.connectAndFetch
 // ─────────────────────────────────────────────────────
 
 class ClassroomScreen extends StatefulWidget {
-  const ClassroomScreen({Key? key}) : super(key: key);
+  final String searchQuery;
+
+  const ClassroomScreen({super.key, this.searchQuery = ''});
 
   @override
   State<ClassroomScreen> createState() => _ClassroomScreenState();
@@ -24,6 +27,23 @@ class ClassroomScreen extends StatefulWidget {
 
 class _ClassroomScreenState extends State<ClassroomScreen> {
   bool _isSyncing = false;
+
+  bool _isClassroomCourse(Map<String, dynamic> data) {
+    final source = data['source'];
+    if (source == 'classroom') {
+      return true;
+    }
+
+    if (source == 'rag_upload') {
+      return false;
+    }
+
+    // Legacy Classroom docs may not have a source yet, so keep them if they
+    // still look like Classroom sync records.
+    return data.containsKey('alternateLink') ||
+        data.containsKey('teacherGroupEmail') ||
+        data.containsKey('courseState');
+  }
 
   Future<void> _connect() async {
     setState(() => _isSyncing = true);
@@ -37,8 +57,10 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
 
     if (uid == null) {
       return const Center(
-        child: Text('Sign in to see your classroom courses.',
-            style: TextStyle(color: Colors.grey)),
+        child: Text(
+          'Sign in to see your classroom courses.',
+          style: TextStyle(color: Colors.grey),
+        ),
       );
     }
 
@@ -53,7 +75,11 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        final docs = snapshot.data?.docs ?? [];
+        final docs = (snapshot.data?.docs ?? [])
+            .where(
+              (doc) => _isClassroomCourse(doc.data() as Map<String, dynamic>),
+            )
+            .toList();
 
         // No courses → not connected yet or no courses in Classroom
         if (docs.isEmpty) {
@@ -61,11 +87,19 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.school_outlined, size: 56, color: Colors.grey.shade300),
+                Icon(
+                  Icons.school_outlined,
+                  size: 56,
+                  color: Colors.grey.shade300,
+                ),
                 const SizedBox(height: 16),
                 const Text(
                   'No Classroom courses yet',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.black87),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -79,18 +113,45 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF1A73E8),
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
                     elevation: 0,
                   ),
                   icon: _isSyncing
                       ? const SizedBox(
-                          width: 16, height: 16,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
                       : const Icon(Icons.school_outlined, size: 18),
-                  label: Text(_isSyncing ? 'Connecting...' : 'Connect Google Classroom'),
+                  label: Text(
+                    _isSyncing ? 'Connecting...' : 'Connect Google Classroom',
+                  ),
                 ),
               ],
+            ),
+          );
+        }
+
+        final filteredDocs = filterAndRankCourses<QueryDocumentSnapshot>(
+          items: docs,
+          query: widget.searchQuery,
+          dataOf: (doc) => doc.data() as Map<String, dynamic>,
+        );
+
+        if (filteredDocs.isEmpty) {
+          return const Center(
+            child: Text(
+              'No results found',
+              style: TextStyle(color: Colors.grey),
             ),
           );
         }
@@ -101,23 +162,28 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           onRefresh: _connect,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: docs.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemCount: filteredDocs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, i) {
-              final data = docs[i].data() as Map<String, dynamic>;
+              final data = filteredDocs[i].data() as Map<String, dynamic>;
               return _ClassroomCourseTile(
                 data: data,
                 uid: uid,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => CourseDetailScreen(
-                      uid: uid,
-                      courseId: data['id'].toString(),
-                      courseName: data['name'] ?? 'Course',
-                    ),
-                  ),
-                ),
+                onTap: () {
+                  final currentUser = FirebaseAuth.instance.currentUser;
+                  if (currentUser != null) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CourseDetailScreen(
+                          uid: currentUser.uid,
+                          courseId: data['id'].toString(),
+                          courseName: data['name'] ?? 'Course',
+                        ),
+                      ),
+                    );
+                  }
+                },
               );
             },
           ),
@@ -136,14 +202,21 @@ class _ClassroomCourseTile extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ClassroomCourseTile({
-    required this.data, required this.uid, required this.onTap,
+    required this.data,
+    required this.uid,
+    required this.onTap,
   });
 
   // Consistent color per course name (same logic as ClassroomPage)
   Color _courseColor(String name) {
     const colors = [
-      Color(0xFF4F8EF7), Color(0xFF8B5CF6), Color(0xFF06B6D4),
-      Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFFEF4444), Color(0xFFEC4899),
+      Color(0xFF4F8EF7),
+      Color(0xFF8B5CF6),
+      Color(0xFF06B6D4),
+      Color(0xFF10B981),
+      Color(0xFFF59E0B),
+      Color(0xFFEF4444),
+      Color(0xFFEC4899),
     ];
     final index = name.codeUnits.fold(0, (a, b) => a + b) % colors.length;
     return colors[index];
@@ -168,7 +241,8 @@ class _ClassroomCourseTile extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: Colors.grey.withValues(alpha: 0.08),
-              blurRadius: 8, offset: const Offset(0, 2),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -176,7 +250,8 @@ class _ClassroomCourseTile extends StatelessWidget {
           children: [
             // Color avatar
             Container(
-              width: 46, height: 46,
+              width: 46,
+              height: 46,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
@@ -185,7 +260,10 @@ class _ClassroomCourseTile extends StatelessWidget {
                 child: Text(
                   name.isNotEmpty ? name[0].toUpperCase() : '?',
                   style: TextStyle(
-                    color: color, fontSize: 20, fontWeight: FontWeight.bold),
+                    color: color,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
@@ -197,19 +275,32 @@ class _ClassroomCourseTile extends StatelessWidget {
                   Text(
                     name,
                     style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700, color: Colors.black87),
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.black87,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   if (section.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(section,
-                      style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w500)),
+                    Text(
+                      section,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: color,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ],
                   if (description.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(description,
+                    Text(
+                      description,
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ],
               ),

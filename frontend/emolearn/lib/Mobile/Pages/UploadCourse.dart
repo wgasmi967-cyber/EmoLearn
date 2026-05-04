@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 
 class UploadCourse extends StatefulWidget {
-  const UploadCourse({Key? key}) : super(key: key);
+  const UploadCourse({super.key});
 
   @override
   State<UploadCourse> createState() => _UploadCourseState();
@@ -55,7 +55,6 @@ class _UploadCourseState extends State<UploadCourse> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Upload Course'),
-        centerTitle: true,
       ),
       body: Column(
         children: [
@@ -131,7 +130,7 @@ class _UploadCourseState extends State<UploadCourse> {
                       : ListView.separated(
                           padding: const EdgeInsets.symmetric(horizontal: 24),
                           itemCount: _uploadedFiles.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final file = _uploadedFiles[index];

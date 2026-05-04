@@ -314,8 +314,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       showError: _nameTouched,
                       onChanged: (_) => setState(() {}),
                       validator: (v) {
-                        if (v == null || v.trim().isEmpty)
+                        if (v == null || v.trim().isEmpty) {
                           return 'Full name is required';
+                        }
                         if (v.trim().length < 2) return 'Name is too short';
                         return null;
                       },
@@ -337,8 +338,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         if (v == null || v.isEmpty) return 'Age is required';
                         final age = int.tryParse(v);
                         if (age == null) return 'Enter a valid number';
-                        if (age < 5 || age > 120)
+                        if (age < 5 || age > 120) {
                           return 'Enter a realistic age (5–120)';
+                        }
                         return null;
                       },
                     ),
@@ -357,8 +359,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       onChanged: (_) => setState(() {}),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'Email is required';
-                        if (!v.contains('@') || !v.contains('.'))
+                        if (!v.contains('@') || !v.contains('.')) {
                           return 'Enter a valid email';
+                        }
                         return null;
                       },
                     ),
@@ -388,8 +391,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                       ),
                       validator: (v) {
-                        if (v == null || v.isEmpty)
+                        if (v == null || v.isEmpty) {
                           return 'Password is required';
+                        }
                         if (v.length < 6) return 'Minimum 6 characters';
                         return null;
                       },
@@ -450,10 +454,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             setState(() => _obscureConfirm = !_obscureConfirm),
                       ),
                       validator: (v) {
-                        if (v == null || v.isEmpty)
+                        if (v == null || v.isEmpty) {
                           return 'Please confirm your password';
-                        if (v != _passwordController.text)
+                        }
+                        if (v != _passwordController.text) {
                           return 'Passwords do not match';
+                        }
                         return null;
                       },
                     ),

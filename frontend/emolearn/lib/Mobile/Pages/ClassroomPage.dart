@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -7,11 +7,11 @@ import '../../globals.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
-// ─────────────────────────────────────────────────────
+// 
 // ClassroomService
 // Handles connecting Google Classroom, saving the token,
 // and fetching + storing the user's courses in Firestore.
-// ─────────────────────────────────────────────────────
+// 
 class ClassroomService {
   static const List<String> _scopes = [
     'email',
@@ -20,7 +20,7 @@ class ClassroomService {
     'https://www.googleapis.com/auth/classroom.announcements.readonly',
   ];
 
-  // ── Connect Classroom & save everything to Firestore ─
+  //  Connect Classroom & save everything to Firestore 
   static Future<ClassroomResult> connectAndFetch() async {
     try {
       final currentUser = FirebaseAuth.instance.currentUser;
@@ -61,10 +61,10 @@ class ClassroomService {
         return ClassroomResult.error('Could not get access token.');
       }
 
-      // ── Fetch courses from Google Classroom API ──────
+      //  Fetch courses from Google Classroom API 
       final courses = await _fetchCourses(accessToken);
 
-      // ── Save token + courses to Firestore ────────────
+      //  Save token + courses to Firestore 
       final uid = currentUser.uid;
       await FirebaseFirestore.instance.collection('users').doc(uid).update({
         'classroom': {
@@ -105,7 +105,7 @@ class ClassroomService {
     }
   }
 
-  // ── Call Google Classroom API ────────────────────────
+  //  Call Google Classroom API 
   static Future<List<Map<String, dynamic>>> _fetchCourses(
     String accessToken,
   ) async {
@@ -133,7 +133,7 @@ class ClassroomService {
     }
   }
 
-  // ── Check if user already connected Classroom ────────
+  //  Check if user already connected Classroom 
   static Future<bool> isConnected() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return false;
@@ -146,7 +146,7 @@ class ClassroomService {
     return doc.data()?['classroom'] != null;
   }
 
-  // ── Get saved courses from Firestore (no API call) ───
+  //  Get saved courses from Firestore (no API call) 
   static Future<List<Map<String, dynamic>>> getSavedCourses() async {
     final uid = FirebaseAuth.instance.currentUser!.uid;
     final snapshot = await FirebaseFirestore.instance
@@ -158,7 +158,7 @@ class ClassroomService {
     return snapshot.docs.map((doc) => doc.data()).toList();
   }
 
-  // ── Disconnect Classroom ─────────────────────────────
+  //  Disconnect Classroom 
   static Future<void> disconnect() async {
     final uid = FirebaseAuth.instance.currentUser!.uid;
 
@@ -182,9 +182,9 @@ class ClassroomService {
   }
 }
 
-// ─────────────────────────────────────────────────────
+// 
 // Result wrapper
-// ─────────────────────────────────────────────────────
+// 
 class ClassroomResult {
   final bool success;
   final bool cancelled;
@@ -208,10 +208,10 @@ class ClassroomResult {
       ClassroomResult._(success: false, cancelled: false, error: message);
 }
 
-// ─────────────────────────────────────────────────────
+// 
 // ConnectClassroomButton widget
 // Drop this anywhere in your app (Home screen, Settings, etc.)
-// ─────────────────────────────────────────────────────
+// 
 class ClassroomPage extends StatefulWidget {
   const ClassroomPage({super.key});
 
@@ -306,11 +306,12 @@ class _ClassroomPageState extends State<ClassroomPage> {
 
     if (confirm == true) {
       await ClassroomService.disconnect();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isConnected = false;
           _courseCount = 0;
         });
+      }
     }
   }
 
@@ -396,7 +397,7 @@ class _ClassroomPageState extends State<ClassroomPage> {
   @override
   Widget build(BuildContext context) {
     if (_isConnected) {
-      // ── Already connected state ──────────────────────
+      //  Already connected state 
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -477,7 +478,7 @@ class _ClassroomPageState extends State<ClassroomPage> {
       );
     }
 
-    // ── Not connected state ──────────────────────────
+    //  Not connected state 
     return SizedBox(
       width: double.infinity,
       height: 52,

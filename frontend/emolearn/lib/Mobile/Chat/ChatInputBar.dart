@@ -187,7 +187,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: pendingFiles.length,
-                    separatorBuilder: (_, __) => SizedBox(width: 8),
+                    separatorBuilder: (_, _) => SizedBox(width: 8),
                     itemBuilder: (context, index) {
                       final file = pendingFiles[index];
                       final type = pendingTypes[index];
@@ -210,7 +210,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                                     width: 70,
                                     height: 70,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
+                                    errorBuilder: (_, _, _) => Container(
                                       width: 70,
                                       height: 70,
                                       decoration: BoxDecoration(

@@ -1,4 +1,4 @@
-import 'package:google_sign_in/google_sign_in.dart';
+﻿import 'package:google_sign_in/google_sign_in.dart';
 
 final GoogleSignIn _googleSignIn = GoogleSignIn(
   scopes: [
@@ -14,5 +14,5 @@ Future<String?> getClassroomToken() async {
   final account = await _googleSignIn.signIn();
   final auth = await account?.authentication;
 
-  return auth?.accessToken; // ← THIS is the per-user token
+  return auth?.accessToken; // -> THIS is the per-user token
 }

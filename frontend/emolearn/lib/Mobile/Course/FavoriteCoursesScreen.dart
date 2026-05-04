@@ -1,39 +1,66 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../Component/Component.dart';
-import 'CourseStore.dart';
-import 'CourseDetailScreen.dart';
+import 'FirebaseCourseDetailScreen.dart';
+import 'course_search.dart';
 
 // ─────────────────────────────────────────────────────
 // FavoriteCoursesScreen
-//
-// Reads store.favorites — the filtered subset of store.all
-// where isFavorite == true.
-//
-// ListenableBuilder means: when AllCoursesScreen toggles a heart,
-// store.notifyListeners() fires, and THIS screen rebuilds too —
-// showing or removing the course instantly, no extra code needed.
+// Firebase-backed list of user favorites.
 // ─────────────────────────────────────────────────────
 
 class FavoriteCoursesScreen extends StatelessWidget {
-  final CourseStore store;
+  final String searchQuery;
 
-  const FavoriteCoursesScreen({Key? key, required this.store}) : super(key: key);
+  const FavoriteCoursesScreen({super.key, this.searchQuery = ''});
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final favorites = store.favorites;
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      return const Center(
+        child: Text(
+          'Please sign in to view favorite courses.',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
 
-        if (favorites.isEmpty) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser.uid)
+          .collection('Favorite_Courses')
+          .orderBy('saved_at', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (snapshot.hasError) {
+          return Center(
+            child: Text(
+              'Failed to load favorites: ${snapshot.error}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+          );
+        }
+
+        final docs = snapshot.data?.docs ?? const [];
+        if (docs.isEmpty) {
           return const Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.favorite_border, size: 48, color: Colors.grey),
                 SizedBox(height: 12),
-                Text('No favorites yet', style: TextStyle(color: Colors.grey, fontSize: 16)),
+                Text(
+                  'No favorites yet',
+                  style: TextStyle(color: Colors.grey, fontSize: 16),
+                ),
                 SizedBox(height: 4),
                 Text(
                   'Tap the heart on any course to save it here.',
@@ -45,27 +72,63 @@ class FavoriteCoursesScreen extends StatelessWidget {
           );
         }
 
+        final filteredDocs =
+            filterAndRankCourses<QueryDocumentSnapshot<Map<String, dynamic>>>(
+              items: docs,
+              query: searchQuery,
+              dataOf: (doc) => doc.data(),
+            );
+
+        if (filteredDocs.isEmpty) {
+          return const Center(
+            child: Text(
+              'No results found',
+              style: TextStyle(color: Colors.grey),
+            ),
+          );
+        }
+
         return ListView.separated(
-          itemCount: favorites.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 16),
-          itemBuilder: (ctx, i) {
-            final course = favorites[i];
-            return GestureDetector(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => CourseDetailScreen(
-                    uid: 'local', // TODO: real uid
-                    courseId: course.id,
-                    courseName: course.title,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          itemCount: filteredDocs.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, i) {
+            final doc = filteredDocs[i];
+            final data = doc.data();
+            final title =
+                (data['course_title'] ?? data['title'] ?? 'Untitled course')
+                    .toString();
+            final instructor =
+                (data['course_instructor'] ?? 'Unknown instructor').toString();
+            final description = (data['course_description'] ?? '').toString();
+            final details = data['course_details'];
+            final starterQuestions = data['starter_questions'];
+
+            final detailsCount = details is List ? details.length : 0;
+            final questionsCount = starterQuestions is List
+                ? starterQuestions.length
+                : 0;
+
+            return StandardCourseCard(
+              title: title,
+              instructor: instructor,
+              description: description,
+              topicsCount: detailsCount,
+              starterQuestionsCount: questionsCount,
+              isFavorite: true,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => FirebaseCourseDetailScreen(
+                      docId:
+                          (data['source_doc_id'] ?? data['course_id'] ?? doc.id)
+                              .toString(),
+                      courseData: data,
+                    ),
                   ),
-                ),
-              ),
-              child: CourseCard(
-                course: course,
-                // Unfavoriting here also updates AllCoursesScreen — same store
-                onFavoriteToggle: store.toggleFavorite,
-              ),
+                );
+              },
             );
           },
         );

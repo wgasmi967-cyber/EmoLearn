@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:emolearn/Mobile/Assignment/Card.dart';
 import 'package:emolearn/Mobile/Chat/ChatProvider.dart';
-import 'package:emolearn/Mobile/Chat/ChatInputBar%20.dart';
+import 'package:emolearn/Mobile/Chat/ChatInputBar.dart';
+import 'package:emolearn/services/emotion_service.dart';
 import 'package:open_file/open_file.dart';
 import 'dart:io';
 
@@ -30,7 +31,20 @@ class _ChatView extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(title: const Text('Chat'), backgroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text('Chat'),
+        backgroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Sessions',
+            icon: const Icon(
+              Icons.vertical_split_outlined,
+              color: Colors.black87,
+            ),
+            onPressed: () => _showSessionsSheet(context, chat),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -266,8 +280,18 @@ class _ChatView extends StatelessWidget {
                                                                 '',
                                                           );
 
-                                                      if (!context.mounted)
+                                                      if (!context.mounted) {
                                                         return;
+                                                      }
+
+                                                      EmotionService.startRecording()
+                                                          .then((started) {
+                                                            if (!started) {
+                                                              debugPrint(
+                                                                'EmotionService failed to start',
+                                                              );
+                                                            }
+                                                          });
 
                                                       Navigator.push(
                                                         context,
@@ -279,8 +303,9 @@ class _ChatView extends StatelessWidget {
                                                         ),
                                                       );
                                                     } catch (error) {
-                                                      if (!context.mounted)
+                                                      if (!context.mounted) {
                                                         return;
+                                                      }
 
                                                       ScaffoldMessenger.of(
                                                         context,
@@ -360,6 +385,148 @@ class _ChatView extends StatelessWidget {
     );
   }
 
+  void _showSessionsSheet(BuildContext context, ChatProvider chat) {
+    final sessions = chat.sessions;
+
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Sessions',
+      pageBuilder: (ctx, anim1, anim2) {
+        return Align(
+          alignment: Alignment.centerRight,
+          child: FractionallySizedBox(
+            widthFactor: 0.7,
+            heightFactor: 1.0,
+            child: Material(
+              color: Colors.white,
+              elevation: 12,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(12.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Chat Sessions',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 40,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.add),
+                          label: const Text('New session'),
+                          onPressed: () async {
+                            Navigator.of(ctx).pop();
+                            await chat.startNewSession();
+                          },
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Saved session preview (most recent saved)
+                      /*if (sessions.isNotEmpty) ...[
+                        const Text(
+                          'Saved session',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Card(
+                          elevation: 2,
+                          child: ListTile(
+                            leading: const Icon(Icons.save_alt),
+                            title: Text(
+                              sessions.last['name'] ?? 'Saved session',
+                            ),
+                            subtitle: Text(sessions.last['createdAt'] ?? ''),
+                            trailing: TextButton(
+                              child: const Text('Load'),
+                              onPressed: () async {
+                                Navigator.of(ctx).pop();
+                                await chat.loadSession(
+                                  sessions.last['id'] as String,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],*/
+
+                      const Text(
+                        'Recent sessions',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      Expanded(
+                        child: sessions.isEmpty
+                            ? const Center(child: Text('No recent sessions'))
+                            : ListView.separated(
+                                itemCount: sessions.length,
+                                separatorBuilder: (_, __) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (c, i) {
+                                  // show newest first
+                                  final s = sessions[sessions.length - 1 - i];
+                                  return ListTile(
+                                    leading: const Icon(
+                                      Icons.chat_bubble_outline,
+                                    ),
+                                    title: Text(s['name'] ?? 'Session'),
+                                    subtitle: Text(s['createdAt'] ?? ''),
+                                    onTap: () async {
+                                      Navigator.of(ctx).pop();
+                                      await chat.loadSession(s['id'] as String);
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              child: const Text('Close'),
+                              onPressed: () => Navigator.of(ctx).pop(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (ctx, anim1, anim2, child) {
+        return SlideTransition(
+          position: Tween(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: anim1, curve: Curves.easeInOut)),
+          child: child,
+        );
+      },
+    );
+  }
+
   // FIX 3: fullscreen image viewer with pinch-to-zoom & close button
   void _openFullscreenImage(BuildContext context, String path) {
     Navigator.of(context).push(
@@ -392,7 +559,7 @@ class _FullscreenImageViewer extends StatelessWidget {
           child: Image.file(
             File(imagePath),
             fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) =>
+            errorBuilder: (_, _, _) =>
                 const Icon(Icons.broken_image, color: Colors.white54, size: 64),
           ),
         ),

@@ -11,8 +11,8 @@ import 'package:flutter/material.dart';
 ///     ),
 ///   );
 class IncorrectPopup extends StatefulWidget {
-  final VoidCallback? onRetry;
-  final VoidCallback? onSkip;
+  final Future<void> Function()? onRetry;
+  final Future<void> Function()? onSkip;
 
   const IncorrectPopup({super.key, this.onRetry, this.onSkip});
 
@@ -28,6 +28,7 @@ class _IncorrectPopupState extends State<IncorrectPopup>
   late Animation<double> _fadeAnim;
   late Animation<double> _shakeAnim;
   late Animation<double> _glowAnim;
+  final bool _isWaiting = false;
 
   @override
   void initState() {
@@ -97,9 +98,11 @@ class _IncorrectPopupState extends State<IncorrectPopup>
               child: _IncorrectCard(
                 shakeAnim: _shakeAnim,
                 glowAnim: _glowAnim,
-                onNext: () {
-                  Navigator.of(context).pop();
-                  widget.onSkip?.call();
+                onNext: () async {
+                  await widget.onSkip?.call();
+                  if (mounted) {
+                    Navigator.of(context).pop();
+                  }
                 },
               ),
             ),
@@ -110,16 +113,23 @@ class _IncorrectPopupState extends State<IncorrectPopup>
   }
 }
 
-class _IncorrectCard extends StatelessWidget {
+class _IncorrectCard extends StatefulWidget {
   final Animation<double> shakeAnim;
   final Animation<double> glowAnim;
-  final VoidCallback onNext;
+  final Future<void> Function() onNext;
 
   const _IncorrectCard({
     required this.shakeAnim,
     required this.glowAnim,
     required this.onNext,
   });
+
+  @override
+  State<_IncorrectCard> createState() => _IncorrectCardState();
+}
+
+class _IncorrectCardState extends State<_IncorrectCard> {
+  bool _isWaiting = false;
 
   @override
   Widget build(BuildContext context) {
@@ -139,9 +149,9 @@ class _IncorrectCard extends StatelessWidget {
           children: [
             // ── Shaking red icon with glow ──
             AnimatedBuilder(
-              animation: Listenable.merge([shakeAnim, glowAnim]),
-              builder: (_, __) => Transform.translate(
-                offset: Offset(shakeAnim.value, 0),
+              animation: Listenable.merge([widget.shakeAnim, widget.glowAnim]),
+              builder: (_, _) => Transform.translate(
+                offset: Offset(widget.shakeAnim.value, 0),
                 child: Container(
                   width: 110,
                   height: 110,
@@ -152,14 +162,14 @@ class _IncorrectCard extends StatelessWidget {
                       BoxShadow(
                         color: const Color(
                           0xFFEF4444,
-                        ).withOpacity(glowAnim.value * 0.75),
-                        blurRadius: 38 * glowAnim.value,
-                        spreadRadius: 6 * glowAnim.value,
+                        ).withOpacity(widget.glowAnim.value * 0.75),
+                        blurRadius: 38 * widget.glowAnim.value,
+                        spreadRadius: 6 * widget.glowAnim.value,
                       ),
                       BoxShadow(
                         color: const Color(
                           0xFFFCA5A5,
-                        ).withOpacity(glowAnim.value * 0.4),
+                        ).withOpacity(widget.glowAnim.value * 0.4),
                         blurRadius: 18,
                         spreadRadius: 2,
                       ),
@@ -180,7 +190,7 @@ class _IncorrectCard extends StatelessWidget {
             const Text(
               'Incorrect!',
               style: TextStyle(
-                fontSize: 32,
+                fontSize: 24,
                 fontWeight: FontWeight.w800,
                 color: Color(0xFFB91C1C),
                 letterSpacing: 0.5,
@@ -190,13 +200,13 @@ class _IncorrectCard extends StatelessWidget {
             const SizedBox(height: 12),
 
             // ── Subtitle ──
-            Text(
+            const Text(
               "Oops! That wasn't quite right.\nDon't give up — keep going!",
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 height: 1.5,
-                color: Colors.grey.shade700,
+                color: Color(0xFF6B7280),
               ),
             ),
 
@@ -207,7 +217,18 @@ class _IncorrectCard extends StatelessWidget {
               width: double.infinity,
               height: 52,
               child: ElevatedButton(
-                onPressed: onNext,
+                onPressed: _isWaiting
+                    ? null
+                    : () async {
+                        setState(() => _isWaiting = true);
+                        try {
+                          await widget.onNext();
+                        } finally {
+                          if (mounted) {
+                            setState(() => _isWaiting = false);
+                          }
+                        }
+                      },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFDC2626),
                   foregroundColor: Colors.white,
@@ -217,14 +238,23 @@ class _IncorrectCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text(
-                  'Next',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
-                ),
+                child: _isWaiting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'Next',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
               ),
             ),
           ],
