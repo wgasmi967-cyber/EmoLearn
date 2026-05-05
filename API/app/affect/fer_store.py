@@ -8,15 +8,14 @@ RESPONSIBILITY:
     - occasion_1: captured when question is shown
     - occasion_2: captured when result is shown
 
-  Both vectors are held until /affect/fuse is called,
-  at which point they are consumed and cleared.
+  The new backend flow no longer fuses FER separately.
+  These vectors are kept only for optional logging or future use.
 
 DESIGN:
   - Pure in-memory dict — no Redis, no DB
   - Keyed by user_id
   - Stores numpy arrays directly
-  - Cleared after fusion to prevent stale FER data
-    from contaminating the next question episode
+  - Cleared manually when the session resets
 ────────────────────────────────────────────────────────────
 """
 
@@ -85,10 +84,7 @@ class FerStore:
 
     def clear(self, user_id: str) -> None:
         """
-        Clear both occasion vectors for a user after fusion.
-
-        Called by /affect/fuse after the fused vector is returned
-        so stale FER data doesn't affect the next question episode.
+        Clear both occasion vectors for a user.
 
         Args:
             user_id: learner identifier

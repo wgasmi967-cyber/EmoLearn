@@ -9,6 +9,7 @@ RL Vector (4 floats):
 """
 
 from pydantic import BaseModel, Field, computed_field, model_validator
+from typing import Optional
 
 from app.utils.logger import logger
 
@@ -44,6 +45,7 @@ class SessionKnowledgeState(BaseModel):
     # ─────────────────────────────────────────────────────────────────────────
     user_id: str
     session_id: str
+    session_start_timestamp: Optional[str] = None  # ISO timestamp when session started
 
     # ─────────────────────────────────────────────────────────────────────────
     # ACTIVE CONTEXT (resolved from QuestionRegistry)
@@ -88,6 +90,15 @@ class SessionKnowledgeState(BaseModel):
     # ─────────────────────────────────────────────────────────────────────────
     courses_studied: list[str] = Field(default_factory=list)
     quizzes_completed: list[str] = Field(default_factory=list)
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # GAMIFICATION TRACKING (for PlayerState flush at session end)
+    # ─────────────────────────────────────────────────────────────────────────
+    session_correct_count: int = 0
+    session_first_try_correct: int = 0
+    session_consecutive_correct: int = 0
+    session_wrong_then_correct: int = 0
+    last_answer_was_wrong: bool = False
 
     # ─────────────────────────────────────────────────────────────────────────
     # RL VECTOR (computed from source fields)
@@ -222,6 +233,7 @@ class SessionKnowledgeState(BaseModel):
         return {
             "user_id": self.user_id,
             "session_id": self.session_id,
+            "session_start_timestamp": self.session_start_timestamp,
             "current_course_id": self.current_course_id,
             "current_quiz_id": self.current_quiz_id,
             "current_difficulty": self.current_difficulty,
@@ -242,6 +254,11 @@ class SessionKnowledgeState(BaseModel):
             "total_points_possible": self.total_points_possible,
             "courses_studied": self.courses_studied,
             "quizzes_completed": self.quizzes_completed,
+            "session_correct_count": self.session_correct_count,
+            "session_first_try_correct": self.session_first_try_correct,
+            "session_consecutive_correct": self.session_consecutive_correct,
+            "session_wrong_then_correct": self.session_wrong_then_correct,
+            "last_answer_was_wrong": self.last_answer_was_wrong,
             # rl_vector is computed, not stored
         }
 

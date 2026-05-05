@@ -8,16 +8,14 @@ RESPONSIBILITY:
   Receives a decision already made and coordinates execution across:
   - QuizGenerator:  generates questions + hints
   - SessionManager: updates session state
-  - Firestore:      logs RL decisions for analysis
 
 EXECUTION FLOW:
   1. Receive action_bundle from RuleBasedPolicy
   2. Generate next question via QuizGenerator (if not end_session)
   3. Generate hint if trigger_hint=True
   4. Update session difficulty if needed
-  5. Write RL decision to Firestore
-  6. Finalize session if end_session=True
-  7. Return response to Flask/Flutter
+  5. Finalize session if end_session=True
+  6. Return response to Flask/Flutter
 
 OUTPUT SCHEMA:
   {
@@ -35,13 +33,15 @@ NON-BLOCKING:
 ────────────────────────────────────────────────────────────
 """
 
+import json
 from typing import Dict, Any, Optional
-from datetime import datetime
 
 from app.services.quiz_generator import QuizGeneratorService
 from app.services.session_manager import SessionManager
 from app.services.knowledge_state_service import get_knowledge_state_service
-from app.services.firebase_client import get_db
+from app.services.question_registry import get_question_registry
+from app.services.question_delivery_service import get_delivery_service
+from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
 from app.utils.logger import logger
 
 
@@ -51,10 +51,32 @@ class ActionExecutor:
     Coordinates between QuizGenerator, SessionManager, and Firestore.
     """
 
-    def __init__(self):
-        self.quiz_generator = QuizGeneratorService()
-        self.session_manager = SessionManager()
+    def __init__(self, quiz_generator: Optional[QuizGeneratorService] = None, session_manager: Optional[SessionManager] = None):
+        if quiz_generator is None:
+            from app.main import get_vector_store_manager
+
+            quiz_generator = QuizGeneratorService(vector_store_manager=get_vector_store_manager())
+
+        self.quiz_generator = quiz_generator
+        self.session_manager = session_manager or SessionManager()
         logger.info("ActionExecutor initialized")
+
+    @staticmethod
+    def resolve_difficulty(action_difficulty: str, current_difficulty: str) -> str:
+        """
+        Resolve relative RL difficulty directives to absolute quiz difficulty.
+        """
+        ladder = ["easy", "medium", "hard"]
+        if action_difficulty in ladder:
+            return action_difficulty
+        if action_difficulty == "same":
+            return current_difficulty
+        idx = ladder.index(current_difficulty) if current_difficulty in ladder else 1
+        if action_difficulty == "easier":
+            return ladder[max(0, idx - 1)]
+        if action_difficulty == "harder":
+            return ladder[min(2, idx + 1)]
+        return current_difficulty
 
     async def execute_action(
         self,
@@ -63,6 +85,7 @@ class ActionExecutor:
         action_bundle: Dict[str, Any],
         document_id: str,
         quiz_id: str,
+        question_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Execute an RL adaptation decision.
@@ -85,45 +108,116 @@ class ActionExecutor:
         Returns:
             Execution result dict with question, hint, session status, etc.
         """
-        logger.info(f"Executing RL action for user={user_id}, session={session_id}")
-        logger.debug(f"Action bundle: {action_bundle}")
+        logger.info(
+            f"EXECUTE_ACTION_START | user_id={user_id} | session_id={session_id} | "
+            f"difficulty={action_bundle.get('difficulty')} | question_type={action_bundle.get('question_type')} | "
+            f"trigger_hint={action_bundle.get('trigger_hint')} | end_session={action_bundle.get('end_session')}"
+        )
+        logger.debug(f"EXECUTE_ACTION_BUNDLE | user_id={user_id} | bundle={action_bundle}")
 
         response = {
             "question": None,
             "hint": None,
-            "session_ended": action_bundle.get("end_session", False),
+            "session_ended": False,
             "encouragement": None,
             "decision": action_bundle,  # Transparency
         }
 
         try:
             # ── Step 1: Generate next question (unless session ends) ─────────
-            if not action_bundle.get("end_session", False):
-                question = await self._generate_next_question(
-                    user_id=user_id,
-                    difficulty=action_bundle.get("difficulty", "medium"),
+            current_question_meta = None
+            if question_id:
+                registry = await get_question_registry()
+                current_question_meta = await registry.get(question_id)
+                if current_question_meta:
+                    logger.debug(
+                        f"CURRENT_QUESTION_META | question_id={question_id} | quiz_id={current_question_meta.quiz_id} | "
+                        f"course_id={current_question_meta.course_id} | skill={current_question_meta.skill} | "
+                        f"difficulty={current_question_meta.difficulty} | is_last_question={current_question_meta.is_last_question}"
+                    )
+                else:
+                    logger.warning(f"CURRENT_QUESTION_META_MISSING | question_id={question_id}")
+
+            ks_service = await get_knowledge_state_service()
+            current_ks = await ks_service.get(user_id)
+            resolved_quiz_id = (
+                quiz_id
+                or (current_question_meta.quiz_id if current_question_meta and current_question_meta.quiz_id else "")
+                or (current_ks.current_quiz_id if current_ks and current_ks.current_quiz_id else "")
+                or (current_ks.current_course_id if current_ks and current_ks.current_course_id else "")
+                or session_id
+                or document_id
+            )
+            if resolved_quiz_id != quiz_id:
+                logger.debug(
+                    f"QUIZ_ID_RESOLVED | user_id={user_id} | input_quiz_id={quiz_id} | "
+                    f"resolved_quiz_id={resolved_quiz_id}"
+                )
+            next_question_order = (current_ks.questions_completed if current_ks else 0) + 1
+            logger.info(
+                f"NEXT_QUESTION_ORDER | user_id={user_id} | current_completed={current_ks.questions_completed if current_ks else 0} | "
+                f"next_question_order={next_question_order}"
+            )
+            current_difficulty = current_ks.current_difficulty if current_ks else "medium"
+            requested_difficulty = action_bundle.get("difficulty", "same")
+            resolved_difficulty = self.resolve_difficulty(requested_difficulty, current_difficulty)
+            logger.debug(
+                f"ACTION_DIFFICULTY_RESOLVED | user_id={user_id} | requested={requested_difficulty} | "
+                f"current={current_difficulty} | resolved={resolved_difficulty}"
+            )
+
+            if not (current_question_meta and current_question_meta.is_last_question):
+                # NEW FLOW: Select question from pool instead of generating
+                delivery_service = await get_delivery_service()
+                question = await delivery_service.select_question(
+                    session_id=session_id,
+                    difficulty=resolved_difficulty,
                     question_type=action_bundle.get("question_type", "radio"),
-                    document_id=document_id,
-                    quiz_id=quiz_id,
                 )
 
                 if question:
                     response["question"] = question
+                    resolved_course_id = (
+                        document_id
+                        or (current_question_meta.course_id if current_question_meta and current_question_meta.course_id else "")
+                        or (current_ks.current_course_id if current_ks and current_ks.current_course_id else "")
+                    )
+                    redis_client = await get_redis()
+                    queue_key = f"qsess:{session_id}"
+                    next_question_order = (current_ks.questions_completed if current_ks else 0) + 1
+                    queued_question = {
+                        "question_id": question.get("question_id"),
+                        "quiz_id": resolved_quiz_id,
+                        "course_id": resolved_course_id,
+                        "question_order": next_question_order,
+                        "question_payload": question,
+                        "is_last_question": action_bundle.get("end_session", False),
+                    }
+                    await redis_client.rpush(queue_key, json.dumps(queued_question), ttl=TTL_QUIZ_REGISTRY)
+                    logger.info(
+                        f"QUESTION_PREFETCHED | user_id={user_id} | quiz_id={resolved_quiz_id} | "
+                        f"question_order={next_question_order} | question_id={question.get('question_id')} | "
+                        f"is_last_question={action_bundle.get('end_session', False)}"
+                    )
 
-                    # ── Step 2: Use pre-generated hint from quiz ────────────────
-                    # Hints are now generated by LLM during quiz creation, not here
+                    # Use pre-generated hint from pool question
                     hint = question.get("hint")
                     if hint and action_bundle.get("trigger_hint", False):
                         response["hint"] = hint
+                        logger.debug(f"HINT_REUSED | user_id={user_id} | question_id={question.get('question_id')}")
+            else:
+                logger.info(
+                    f"QUESTION_PREFETCH_SKIPPED | user_id={user_id} | question_id={question_id} | "
+                    "current question is marked as the last one"
+                )
 
             # ── Step 3: Update session difficulty ──────────────────────────
-            difficulty = action_bundle.get("difficulty", "same")
-            if difficulty != "same":
+            if resolved_difficulty != current_difficulty:
                 await self.session_manager.update_session_difficulty(
                     user_id=user_id,
-                    new_difficulty=difficulty,
+                    new_difficulty=resolved_difficulty,
                 )
-                logger.info(f"Session difficulty updated to {difficulty}")
+                logger.info(f"Session difficulty updated to {resolved_difficulty}")
 
             # ── Step 4: Write decision to Firestore ──────────────────────────
             await self._log_rl_decision(
@@ -133,7 +227,7 @@ class ActionExecutor:
             )
 
             # ── Step 5: Finalize if session ends ─────────────────────────────
-            if action_bundle.get("end_session", False):
+            if current_question_meta and current_question_meta.is_last_question:
                 await self.session_manager.finalize_session(
                     user_id=user_id,
                     final_action_bundle=action_bundle,
@@ -147,11 +241,11 @@ class ActionExecutor:
                     action_bundle.get("_emergency_reason", ""),
                 )
 
-            logger.info(f"Action executed successfully for user={user_id}")
+            logger.info(f"EXECUTE_ACTION_END | user_id={user_id} | session_ended={response['session_ended']}")
             return response
 
         except Exception as e:
-            logger.error(f"Error executing RL action for user={user_id}: {e}")
+            logger.error(f"EXECUTE_ACTION_ERROR | user_id={user_id} | error={e}")
             # Return partial response with error flag
             response["error"] = str(e)
             return response
@@ -167,6 +261,9 @@ class ActionExecutor:
         question_type: str,
         document_id: str,
         quiz_id: str,
+        question_order: int,
+        is_last_question: bool = False,
+        fallback_difficulty: str = "medium",
     ) -> Optional[Dict[str, Any]]:
         """
         Generate a single next question on-demand via QuizGenerator.
@@ -186,26 +283,40 @@ class ActionExecutor:
         """
         try:
             logger.info(
-                f"Generating next question | user_id={user_id} | "
-                f"difficulty={difficulty} | question_type={question_type}"
+                f"QUESTION_GENERATION_START | user_id={user_id} | difficulty={difficulty} | "
+                f"question_type={question_type} | quiz_id={quiz_id} | question_order={question_order} | "
+                f"is_last_question={is_last_question}"
             )
 
             # Use QuizGenerator to generate 1 question on-demand
             question_dict = await self.quiz_generator.generate_next_question(
                 document_id=document_id,
                 difficulty=difficulty,
+                question_type=question_type,
                 quiz_id=quiz_id,
+                question_order=question_order,
+                is_last_question=is_last_question,
+                fallback_difficulty=fallback_difficulty,
             )
 
             if question_dict:
-                logger.info(f"Next question generated | question_id={question_dict.get('question_id')}")
+                logger.info(
+                    f"QUESTION_GENERATED | user_id={user_id} | question_id={question_dict.get('question_id')} | "
+                    f"quiz_id={quiz_id} | question_order={question_order} | "
+                    f"is_last_question={question_dict.get('is_last_question', False)}"
+                )
                 return question_dict
             else:
-                logger.warning("Failed to generate next question")
+                logger.warning(
+                    f"QUESTION_GENERATION_FAILED | user_id={user_id} | quiz_id={quiz_id} | question_order={question_order}"
+                )
                 return None
 
         except Exception as e:
-            logger.error(f"Error generating next question for user={user_id}: {e}")
+            logger.error(
+                f"QUESTION_GENERATION_ERROR | user_id={user_id} | quiz_id={quiz_id} | "
+                f"question_order={question_order} | error={e}"
+            )
             return None
 
     # ────────────────────────────────────────────────────────────────────────
@@ -218,42 +329,15 @@ class ActionExecutor:
         session_id: str,
         action_bundle: Dict[str, Any],
     ) -> None:
-        """
-        Write RL decision to Firestore for analytics/debugging.
-
-        Stores:
-        - Timestamp
-        - User ID
-        - Session ID
-        - Full action_bundle
-        - Emergency flag (if applicable)
-
-        Args:
-            user_id: User identifier
-            session_id: Session identifier
-            action_bundle: The RL decision
-        """
+        """Log RL decisions for debugging only."""
         try:
-            db = get_db()
-
-            decision_log = {
-                "user_id": user_id,
-                "session_id": session_id,
-                "timestamp": datetime.utcnow().isoformat(),
-                "difficulty": action_bundle.get("difficulty"),
-                "question_type": action_bundle.get("question_type"),
-                "trigger_hint": action_bundle.get("trigger_hint", False),
-                "give_encouragement": action_bundle.get("give_encouragement", False),
-                "end_session": action_bundle.get("end_session", False),
-                "with_explanation": action_bundle.get("with_explanation", False),
-                "camera_used": action_bundle.get("camera_used", False),
-                "emergency_triggered": action_bundle.get("_emergency_triggered", False),
-                "emergency_reason": action_bundle.get("_emergency_reason", ""),
-            }
-
-            # Write to Firestore collection
-            db.collection("rl_decisions").add(decision_log)
-            logger.debug(f"RL decision logged for user={user_id}")
+            logger.debug(
+                f"RL_DECISION_OBSERVED | user_id={user_id} | session_id={session_id} | "
+                f"difficulty={action_bundle.get('difficulty')} | question_type={action_bundle.get('question_type')} | "
+                f"trigger_hint={action_bundle.get('trigger_hint', False)} | "
+                f"give_encouragement={action_bundle.get('give_encouragement', False)} | "
+                f"end_session={action_bundle.get('end_session', False)}"
+            )
 
         except Exception as e:
             logger.error(f"Error logging RL decision: {e}")

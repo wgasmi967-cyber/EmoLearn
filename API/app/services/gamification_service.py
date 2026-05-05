@@ -1,0 +1,573 @@
+"""
+Gamification Service — handles XP, badges, streaks, and leaderboards.
+========================================================================
+Additive layer that hooks into existing session events.
+
+XP RULES:
+  - Correct answer: +10 XP
+  - Full session completed: +25 XP
+  - Daily login: +5 XP
+  - Document upload: +15 XP
+  - Course completed 100%: +100 XP
+  - Correct on first try (no hints): +15 bonus XP
+  - Speed round completed in time: +20 XP
+  - 7-day streak bonus: +50 XP
+
+INTEGRATION POINTS (call these from existing services):
+  - on_answer_submitted(user_id, correct, used_hint)
+  - on_session_completed(user_id, session_data)
+  - on_login(user_id)
+  - on_document_uploaded(user_id)
+  - on_course_completed(user_id, course_id)
+  - on_course_joined(user_id, course_id)
+  - on_speed_round_completed(user_id)
+  - update_study_time(user_id, minutes)
+========================================================================
+"""
+
+from datetime import datetime, date, timedelta
+from typing import Optional, Callable, Any
+from app.schemas.gamification_schema import (
+    PlayerState,
+    XPChange,
+    LeaderboardEntry,
+    LeaderboardResponse,
+    BADGE_DEFINITIONS,
+    BadgeDefinition,
+)
+from app.services.firebase_client import get_db
+from app.utils.logger import logger
+
+
+class GamificationService:
+    _instance: Optional["GamificationService"] = None
+    _initialized: bool = False
+
+    def __init__(self):
+        if GamificationService._initialized:
+            return
+        GamificationService._initialized = True
+        logger.info("GamificationService initialized")
+
+    @classmethod
+    async def get_instance(cls) -> "GamificationService":
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    def _get_player_ref(self, user_id: str):
+        db = get_db()
+        return db.collection("player_states").document(user_id)
+
+    async def get_player_state(self, user_id: str) -> PlayerState:
+        """Get or create player state for user."""
+        doc = self._get_player_ref(user_id).get()
+        if doc.exists:
+            return PlayerState.from_firestore_dict(doc.to_dict())
+        return PlayerState(user_id=user_id)
+
+    async def _save_player_state(self, state: PlayerState) -> None:
+        """Save player state to Firestore."""
+        self._get_player_ref(state.user_id).set(state.to_firestore_dict(), merge=True)
+
+    def _calculate_level(self, xp_total: int) -> tuple[int, int, int]:
+        """Calculate level, current level XP, and XP needed for next level."""
+        level = 1
+        xp_needed = 500
+        xp_current = xp_total
+
+        while xp_current >= xp_needed:
+            xp_current -= xp_needed
+            level += 1
+            xp_needed = int(xp_needed * 1.5)
+
+        return level, xp_current, xp_needed
+
+    def _check_monthly_reset(self, state: PlayerState) -> None:   #becomes weekly 
+        """Check if monthly XP needs reset."""
+        now = datetime.utcnow()
+        if state.monthly_xp_reset_at is None:
+            state.monthly_xp_reset_at = now.isoformat()
+            return
+
+        reset_date = datetime.fromisoformat(state.monthly_xp_reset_at)
+        if now.month != reset_date.month or now.year != reset_date.year:
+            state.monthly_xp = 0
+            state.monthly_xp_reset_at = now.isoformat()
+
+    async def _add_xp(self, state: PlayerState, amount: int, reason: str) -> XPChange:
+        """Add XP and return change info."""
+        logger.debug(f"Adding {amount} XP to {state.user_id} for: {reason}")
+
+        old_level = state.level
+
+        state.xp_total += amount
+        state.monthly_xp += amount
+        state.xp_current_level += amount
+
+        state.level, state.xp_current_level, state.xp_needed_next = self._calculate_level(state.xp_total)
+
+        level_up = state.level > old_level
+
+        return XPChange(
+            xp_earned=amount,
+            xp_total=state.xp_total,
+            level=state.level,
+            level_up=level_up,
+            new_badges=[],
+        )
+
+    def _check_streak_badge(self, state: PlayerState) -> list[str]: #wait for front end dev to give me the badges 
+        """Check for streak-based badge unlocks."""
+        badges = []
+        streak = state.current_streak
+
+        if streak >= 3 and "first_spark" not in state.unlocked_badges:
+            badges.append("first_spark")
+        if streak >= 7 and "on_a_roll" not in state.unlocked_badges:
+            badges.append("on_a_roll")
+        if streak >= 14 and "week_warrior" not in state.unlocked_badges:
+            badges.append("week_warrior")
+        if streak >= 30 and "unstoppable" not in state.unlocked_badges:
+            badges.append("unstoppable")
+        if streak >= 100 and "legendary" not in state.unlocked_badges:
+            badges.append("legendary")
+
+        return badges
+
+    def _check_study_time_badge(self, state: PlayerState) -> list[str]:
+        """Check for study time based badge unlocks."""
+        badges = []
+        minutes = state.total_study_minutes
+
+        if minutes >= 30 and "curious_mind" not in state.unlocked_badges:
+            badges.append("curious_mind")
+        if minutes >= 180 and "deep_diver" not in state.unlocked_badges:
+            badges.append("deep_diver")
+        if minutes >= 600 and "scholar" not in state.unlocked_badges:
+            badges.append("scholar")
+        if minutes >= 3000 and "academic" not in state.unlocked_badges:
+            badges.append("academic")
+        if minutes >= 6000 and "einstein_mode" not in state.unlocked_badges:
+            badges.append("einstein_mode")
+
+        return badges
+
+    def _check_performance_badge(self, state: PlayerState) -> list[str]:
+        """Check for performance based badge unlocks."""
+        badges = []
+
+        if state.consecutive_correct >= 10 and "quick_learner" not in state.unlocked_badges:
+            badges.append("quick_learner")
+        if state.perfect_sessions >= 5 and "perfectionist" not in state.unlocked_badges:
+            badges.append("perfectionist")
+        if state.speed_rounds_completed >= 10 and "speed_demon" not in state.unlocked_badges:
+            badges.append("speed_demon")
+        if state.failed_then_aced_count >= 5 and "comeback_kid" not in state.unlocked_badges:
+            badges.append("comeback_kid")
+
+        return badges
+
+    def _check_content_badge(self, state: PlayerState) -> list[str]:
+        """Check for content based badge unlocks."""
+        badges = []
+
+        if state.uploaded_documents_count >= 1 and "first_upload" not in state.unlocked_badges:
+            badges.append("first_upload")
+        if state.uploaded_documents_count >= 10 and "librarian" not in state.unlocked_badges:
+            badges.append("librarian")
+        if state.completed_courses_count >= 5 and "course_crusher" not in state.unlocked_badges:
+            badges.append("course_crusher")
+        if state.joined_courses_count >= 10 and "collector" not in state.unlocked_badges:
+            badges.append("collector")
+
+        return badges
+
+    def check_all_badges(self, state: PlayerState) -> list[str]:
+        """Check all badge categories for unlocks."""
+        badges = []
+        badges.extend(self._check_streak_badge(state))
+        badges.extend(self._check_study_time_badge(state))
+        badges.extend(self._check_performance_badge(state))
+        badges.extend(self._check_content_badge(state))
+        return badges
+
+    async def _process_badges(self, state: PlayerState) -> list[str]:
+        """Check and unlock any new badges, save state."""
+        new_badges = self.check_all_badges(state)
+        if new_badges:
+            state.unlocked_badges.extend(new_badges)
+            logger.info(f"Badges unlocked for {state.user_id}: {new_badges}")
+        return new_badges
+
+    async def on_answer_submitted(
+        self,
+        user_id: str,
+        correct: bool,
+        used_hint: bool = False,
+    ) -> XPChange:
+        """
+        Handle answer submission.
+        Awards: +10 for correct, +15 bonus for correct without hints.
+        """
+        state = await self.get_player_state(user_id)
+
+        xp_amount = 0
+        reason = ""
+
+        if correct:
+            xp_amount += 10
+            reason = "correct_answer"
+            state.consecutive_correct += 1
+
+            if not used_hint:
+                xp_amount += 15
+                reason += "_first_try_bonus"
+
+            state.last_answer_correct = True
+        else:
+            if state.last_answer_correct is False and state.consecutive_correct > 0:
+                state.failed_then_aced_count += 1
+
+            state.consecutive_correct = 0
+            state.last_answer_correct = False
+
+        state.last_answer_used_hint = used_hint
+
+        result = await self._add_xp(state, xp_amount, reason)
+
+        new_badges = await self._process_badges(state)
+        result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        logger.info(f"Answer submitted for {user_id}: correct={correct}, xp={xp_amount}")
+        return result
+
+    async def on_session_completed(
+        self,
+        user_id: str,
+        session_ks: Optional[Any] = None,
+        duration_minutes: int = 0,
+        course_id: Optional[str] = None,
+    ) -> XPChange:
+        """
+        Handle session completion using SessionKnowledgeState data.
+        
+        XP Awards from SKS:
+        - +25 for session completion
+        - +10 per correct answer (session_correct_count)
+        - +15 per first-try correct (session_first_try_correct)
+        - +5 per perfect session (100% accuracy)
+        
+        Args:
+            user_id: User identifier
+            session_ks: SessionKnowledgeState from Redis (contains gamification tracking)
+            duration_minutes: Session duration in minutes
+            course_id: Course identifier
+        """
+        state = await self.get_player_state(user_id)
+
+        xp_amount = 0
+        reasons = []
+
+        # Base XP for session completion
+        xp_amount += 25
+        reasons.append("session_completed")
+
+        # XP for correct answers
+        if session_ks:
+            correct_count = getattr(session_ks, 'session_correct_count', 0) or 0
+            first_try_count = getattr(session_ks, 'session_first_try_correct', 0) or 0
+            accuracy = getattr(session_ks, 'recent_accuracy', 0.0) or 0.0
+            
+            # +10 per correct answer
+            if correct_count > 0:
+                correct_xp = correct_count * 10
+                xp_amount += correct_xp
+                reasons.append(f"{correct_count}_correct_answers")
+                state.consecutive_correct = correct_count
+                
+            # +15 per first-try correct (bonus)
+            if first_try_count > 0:
+                first_try_xp = first_try_count * 15
+                xp_amount += first_try_xp
+                reasons.append(f"{first_try_count}_first_try")
+
+            # Track perfect sessions
+            if accuracy >= 1.0:
+                state.perfect_sessions += 1
+                logger.info(f"Perfect session for {user_id}")
+
+            # Track comeback count
+            comeback_count = getattr(session_ks, 'session_wrong_then_correct', 0) or 0
+            state.failed_then_aced_count += comeback_count
+            
+            # Track max consecutive correct
+            max_consecutive = getattr(session_ks, 'session_consecutive_correct', 0) or 0
+            if max_consecutive > state.consecutive_correct:
+                state.consecutive_correct = max_consecutive
+        else:
+            # Fallback: assume basic session XP
+            accuracy = 0.0
+
+        state.total_study_minutes += duration_minutes
+
+        if course_id:
+            course_xp = state.course_xp.get(course_id, 0) + xp_amount
+            state.course_xp[course_id] = course_xp
+
+        result = await self._add_xp(state, xp_amount, "+".join(reasons) if reasons else "session")
+
+        new_badges = await self._process_badges(state)
+        result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        logger.info(f"Session completed for {user_id}: +{xp_amount} XP, accuracy={accuracy}, badges={new_badges}")
+        return result
+
+    async def on_login(self, user_id: str) -> XPChange:
+        """
+        Handle daily login.
+        Awards: +5 XP.
+        Updates streak (consecutive days).
+        """
+        state = await self.get_player_state(user_id)
+
+        today = date.today().isoformat()
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+
+        xp_amount = 0
+        new_badges = []
+
+        if state.last_login_date is None:
+            state.current_streak = 1
+            state.longest_streak = 1
+            xp_amount = 5
+            new_badges = self._check_streak_badge(state)
+        elif state.last_login_date == today:
+            pass
+        elif state.last_login_date == yesterday:
+            state.current_streak += 1
+            if state.current_streak > state.longest_streak:
+                state.longest_streak = state.current_streak
+            xp_amount = 5
+
+            if state.current_streak == 7:
+                xp_amount += 50
+                new_badges = self._check_streak_badge(state)
+            else:
+                new_badges = self._check_streak_badge(state)
+        else:
+            state.current_streak = 1
+            xp_amount = 5
+            new_badges = self._check_streak_badge(state)
+
+        state.last_login_date = today
+
+        result = await self._add_xp(state, xp_amount, "daily_login")
+
+        if new_badges:
+            state.unlocked_badges.extend(new_badges)
+            result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        logger.info(f"Login for {user_id}: streak={state.current_streak}, +{xp_amount} XP")
+        return result
+
+    async def on_document_uploaded(self, user_id: str) -> XPChange:
+        """Handle document upload. Awards: +15 XP."""
+        state = await self.get_player_state(user_id)
+
+        state.uploaded_documents_count += 1
+
+        result = await self._add_xp(state, 15, "document_upload")
+
+        new_badges = await self._process_badges(state)
+        result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        logger.info(f"Document uploaded by {user_id}: +15 XP")
+        return result
+
+    async def on_course_completed(self, user_id: str, course_id: str) -> XPChange:
+        """Handle course completion. Awards: +100 XP."""
+        state = await self.get_player_state(user_id)
+
+        state.completed_courses_count += 1
+
+        course_xp = state.course_xp.get(course_id, 0) + 100
+        state.course_xp[course_id] = course_xp
+
+        result = await self._add_xp(state, 100, "course_completed")
+
+        new_badges = await self._process_badges(state)
+        result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        logger.info(f"Course {course_id} completed by {user_id}: +100 XP")
+        return result
+
+    async def on_course_joined(self, user_id: str, course_id: str) -> XPChange:
+        """Handle course join. No XP award, just tracking."""
+        state = await self.get_player_state(user_id)
+
+        state.joined_courses_count += 1
+
+        new_badges = await self._process_badges(state)
+
+        await self._save_player_state(state)
+
+        logger.info(f"Course {course_id} joined by {user_id}")
+        return XPChange(
+            xp_earned=0,
+            xp_total=state.xp_total,
+            level=state.level,
+            level_up=False,
+            new_badges=new_badges,
+        )
+
+    async def on_speed_round_completed(self, user_id: str) -> XPChange:
+        """Handle speed round completion. Awards: +20 XP."""
+        state = await self.get_player_state(user_id)
+
+        state.speed_rounds_completed += 1
+
+        result = await self._add_xp(state, 20, "speed_round_completed")
+
+        new_badges = await self._process_badges(state)
+        result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        logger.info(f"Speed round completed by {user_id}: +20 XP")
+        return result
+
+    async def update_study_time(self, user_id: str, minutes: int) -> None:
+        """Update study time in background (called periodically)."""
+        state = await self.get_player_state(user_id)
+
+        state.total_study_minutes += minutes
+
+        new_badges = await self._process_badges(state)
+
+        await self._save_player_state(state)
+
+        if new_badges:
+            logger.info(f"Study time badge unlock for {user_id}: {new_badges}")
+
+    async def get_global_leaderboard(self, limit: int = 50) -> LeaderboardResponse:
+        """Get global leaderboard sorted by total XP."""
+        db = get_db()
+
+        docs = (
+            db.collection("player_states")
+            .order_by("xp_total", direction="DESCENDING")
+            .limit(limit)
+            .stream()
+        )
+
+        entries = []
+        for i, doc in enumerate(docs):
+            data = doc.to_dict()
+            entries.append(
+                LeaderboardEntry(
+                    rank=i + 1,
+                    user_id=data.get("user_id", ""),
+                    xp_total=data.get("xp_total", 0),
+                    level=data.get("level", 1),
+                )
+            )
+
+        total = len(entries)
+        return LeaderboardResponse(entries=entries, total_players=total)
+
+    async def get_monthly_leaderboard(self, limit: int = 50) -> LeaderboardResponse:
+        """Get monthly leaderboard sorted by monthly XP."""
+        db = get_db()
+
+        docs = (
+            db.collection("player_states")
+            .order_by("monthly_xp", direction="DESCENDING")
+            .limit(limit)
+            .stream()
+        )
+
+        entries = []
+        for i, doc in enumerate(docs):
+            data = doc.to_dict()
+            entries.append(
+                LeaderboardEntry(
+                    rank=i + 1,
+                    user_id=data.get("user_id", ""),
+                    xp_total=data.get("monthly_xp", 0),
+                    level=data.get("level", 1),
+                )
+            )
+
+        total = len(entries)
+        return LeaderboardResponse(entries=entries, total_players=total)
+
+    async def get_course_leaderboard(
+        self,
+        course_id: str,
+        limit: int = 50,
+    ) -> LeaderboardResponse:
+        """Get course-specific leaderboard sorted by course XP."""
+        db = get_db()
+
+        docs = db.collection("player_states").stream()
+
+        entries = []
+        for doc in docs:
+            data = doc.to_dict()
+            course_xp_map = data.get("course_xp", {})
+            course_xp = course_xp_map.get(course_id, 0)
+
+            if course_xp > 0:
+                entries.append(
+                    LeaderboardEntry(
+                        rank=0,
+                        user_id=data.get("user_id", ""),
+                        xp_total=course_xp,
+                        level=data.get("level", 1),
+                    )
+                )
+
+        entries.sort(key=lambda e: e.xp_total, reverse=True)
+
+        for i, entry in enumerate(entries[:limit]):
+            entry.rank = i + 1
+
+        total = len(entries)
+        return LeaderboardResponse(entries=entries[:limit], total_players=total)
+
+    async def get_user_rank(self, user_id: str) -> int:
+        """Get user's global rank by XP."""
+        state = await self.get_player_state(user_id)
+        user_xp = state.xp_total
+
+        db = get_db()
+
+        docs = (
+            db.collection("player_states")
+            .where("xp_total", ">", user_xp)
+            .stream()
+        )
+
+        count = sum(1 for _ in docs)
+        return count + 1
+
+
+_gamification_service: Optional[GamificationService] = None
+
+
+async def get_gamification_service() -> GamificationService:
+    global _gamification_service
+    if _gamification_service is None:
+        _gamification_service = GamificationService()
+    return _gamification_service

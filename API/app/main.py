@@ -25,15 +25,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-#import routes to register them with the app
+
+# import routes to register them with the app
 from app.api.routes import router
-#reafactor settings and logger to utils for cleaner imports
+# refactor settings and logger to utils for cleaner imports
 from app.affect.affect_router import router as affect_router
+from app.api.gamification_routes import router as gamification_router
 from app.utils.config import settings
 from app.utils.logger import logger
 from app.rag.embeddings import get_embedding_model
-from app.rag.vector_store import VectorStoreManager
-from fastapi import Depends
+from app.rag.vector_store import VectorStoreManager, get_vector_store_manager_with_fallback
+from app.services.redis_client import close_redis, get_redis
 
 
 # ── Lifespan Events ───────────────────────────────────────────────────────────
@@ -57,7 +59,7 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info(f"LLM Model:        {settings.LLM_MODEL_NAME}")
     logger.info(f"Embedding Model:  {settings.EMBEDDING_MODEL_NAME}")
-    logger.info(f"Vector Store:     Qdrant Cloud | {settings.QDRANT_URL}")
+    logger.info(f"Vector Store:     Qdrant primary, FAISS fallback enabled | {settings.QDRANT_URL}")
     logger.info(f"Top-K Retrieval:  {settings.RETRIEVER_TOP_K}")
     logger.info(f"Max Retries:      {settings.MAX_RETRY_ATTEMPTS}")
 
@@ -77,17 +79,22 @@ async def lifespan(app: FastAPI):
     # It will be loaded lazily on the first quiz generation request
     logger.info("LLM will be loaded on first quiz generation request (lazy loading)")
 
-    # Initialize Qdrant VectorStoreManager once at startup
-    # This ensures only ONE Qdrant client connection exists for the entire app lifetime
-    logger.info("Initializing Qdrant VectorStoreManager...")
-    try:
-        vector_store_manager = VectorStoreManager()
-        logger.info(f" VectorStoreManager initialized | client_id={id(vector_store_manager)}")
-        # Store in app state for retrieval via dependency injection
-        app.state.vector_store_manager = vector_store_manager
-    except Exception as e:
-        logger.error(f"❌ Failed to initialize VectorStoreManager: {e}")
-        raise RuntimeError("Cannot start service without Qdrant connection") from e
+    # Initialize the vector store once at startup.
+    # Qdrant is preferred; FAISS is used as a local fallback if Qdrant is unavailable.
+    logger.info("Initializing vector store backend...")
+    vector_store_manager = get_vector_store_manager_with_fallback()
+    logger.info(
+        "Vector store initialized | backend={} | client_id={}",
+        vector_store_manager.backend_name,
+        id(vector_store_manager),
+    )
+    app.state.vector_store_manager = vector_store_manager
+    app.state.vector_store_backend = vector_store_manager.backend_name
+
+    logger.info("Initializing Redis backend...")
+    redis_client = await get_redis()
+    await redis_client.initialize()
+    app.state.redis_client = redis_client
 
     logger.info("Service ready — listening for requests")
     logger.info("=" * 60)
@@ -97,13 +104,19 @@ async def lifespan(app: FastAPI):
     # ── SHUTDOWN ──────────────────────────────────────────────────────────────
     logger.info("RAG Quiz Generation Service — Shutting down")
     
-    # Close the Qdrant client connection
+    # Close the active vector store connection/state
     try:
         if hasattr(app.state, 'vector_store_manager'):
             app.state.vector_store_manager.close()
-            logger.info("✅ VectorStoreManager closed successfully")
+            logger.info("VectorStoreManager closed successfully")
     except Exception as e:
         logger.error(f"Error closing VectorStoreManager: {e}")
+
+    try:
+        await close_redis()
+        logger.info("Redis client closed successfully")
+    except Exception as e:
+        logger.error(f"Error closing Redis client: {e}")
 
 
 # ── FastAPI App Instance ───────────────────────────────────────────────────────
@@ -180,6 +193,7 @@ def get_vector_store_manager() -> VectorStoreManager:
 # They are registered here with no prefix (routes use full paths)
 app.include_router(router)
 app.include_router(affect_router)
+app.include_router(gamification_router)
 
 
 # ── Root Endpoint ──────────────────────────────────────────────────────────────
@@ -191,6 +205,7 @@ async def root():
         "service": "RAG Quiz Generation Service",
         "version": "1.0.0",
         "status": "running",
+        "vector_store_backend": getattr(app.state, "vector_store_backend", "unknown"),
         "docs": "/docs",
         "health": "/health",
     }

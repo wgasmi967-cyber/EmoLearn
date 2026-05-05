@@ -146,74 +146,55 @@ class RuleBasedPolicy:
         delta_confused = lstm_deltas.get("Δconfused", 0.0)
         
         # ── Rule 1: Session complete ──────────────────────────────────────────
-        if q_completed >= 1.0:
-            logger.info("Emergency override: Session complete (q_completed >= 1.0)")
-            return self._bundle(
-                difficulty="same", question_type="radio", trigger_hint=False,
-                give_encouragement=True, end_session=True, with_explanation=False,
-                camera_used=False, _emergency_triggered=True,
-                _emergency_reason="session_complete",
-            )
+        if (
+            q_completed > 0.7
+             and recent_acc < 0.25
+             and delta_confused > 0
+             and mastery < 0.3
+    ):
+             logger.info("Emergency: severe stagnation + confusion spike")
+             return self._bundle(
+            difficulty="easier",
+            question_type="fill_blank",
+            trigger_hint=True,
+            give_encouragement=True,
+            end_session=False,
+            with_explanation=True,
+            camera_used=False,
+            _emergency_triggered=True,
+            _emergency_reason="severe_confusion_stagnation",
+        )
+
         
         # ── Rule 2: High progress + low accuracy ──────────────────────────
-        if q_completed > 0.85 and recent_acc < 0.3:
-            logger.info("Emergency override: High progress but low accuracy")
-            return self._bundle(
-                difficulty="same", question_type="radio", trigger_hint=False,
-                give_encouragement=False, end_session=True, with_explanation=False,
-                camera_used=False, _emergency_triggered=True,
-                _emergency_reason="high_progress_low_accuracy",
-            )
-        
-        # ── Rule 3: High hint rate + low mastery + frustrated ────────────
-        if hint_rate > 0.7 and mastery < 0.3 and delta_frustrated > 0:
-            logger.info("Emergency override: High hint rate + low mastery + frustrated")
-            return self._bundle(
-                difficulty="same", question_type="radio", trigger_hint=False,
-                give_encouragement=False, end_session=True, with_explanation=False,
-                camera_used=False, _emergency_triggered=True,
-                _emergency_reason="frustration_escalation",
-            )
-        
-        # ── Rule 4: High hint rate + low mastery + confused ──────────────
-        if hint_rate > 0.7 and mastery < 0.3 and delta_confused > 0:
-            logger.info("Emergency override: High hint rate + low mastery + confused")
+        if (
+            hint_rate > 0.8
+            and mastery < 0.25
+            and delta_frustrated > 0
+            and recent_acc < 0.3
+            and q_completed > 0.5
+        ):
+            logger.info("Emergency override: High progress + low accuracy")
             return self._bundle(
                 difficulty="easier", question_type="fill_blank", trigger_hint=True,
-                give_encouragement=False, end_session=False, with_explanation=True,
+                give_encouragement=True, end_session=False, with_explanation=True,
                 camera_used=False, _emergency_triggered=True,
-                _emergency_reason="escalating_confusion",
+                _emergency_reason="frustration_collapse",
             )
-        
-        # ── Rule 5: Low accuracy + moderate progress + frustrated ──────────
-        if recent_acc < 0.3 and q_completed > 0.3 and delta_frustrated > 0:
-            logger.info("Emergency override: Low accuracy + moderate progress + frustrated")
+
+        # ── Rule 3: High hint rate + low mastery + frustrated ────────────
+        if (q_completed > 0.85
+        and recent_acc < 0.2
+        and mastery < 0.2):
+            logger.info("Emergency: repeated failure near completion")
             return self._bundle(
-                difficulty="same", question_type="radio", trigger_hint=False,
-                give_encouragement=False, end_session=True, with_explanation=False,
+                difficulty="easier", question_type="multiple_choice", trigger_hint=True,
+                give_encouragement=True, end_session=False, with_explanation=True,
                 camera_used=False, _emergency_triggered=True,
-                _emergency_reason="persistent_low_accuracy",
+                _emergency_reason="repeated_failure_near_completion",
             )
+
         
-        # ── Rule 6: Low accuracy + moderate progress + confused ─────────────
-        if recent_acc < 0.3 and q_completed > 0.3 and delta_confused > 0:
-            logger.info("Emergency override: Low accuracy + moderate progress + confused")
-            return self._bundle(
-                difficulty="easier", question_type="fill_blank", trigger_hint=False,
-                give_encouragement=True, end_session=False, with_explanation=False,
-                camera_used=False, _emergency_triggered=True,
-                _emergency_reason="confusion_with_low_accuracy",
-            )
-        
-        # ── Rule 7: High progress + high mastery ─────────────────────────────
-        if q_completed > 0.85 and mastery > 0.5:
-            logger.info("Emergency override: High progress + high mastery (success)")
-            return self._bundle(
-                difficulty="same", question_type="radio", trigger_hint=False,
-                give_encouragement=True, end_session=True, with_explanation=False,
-                camera_used=False, _emergency_triggered=True,
-                _emergency_reason="successful_completion",
-            )
         
         return None
     

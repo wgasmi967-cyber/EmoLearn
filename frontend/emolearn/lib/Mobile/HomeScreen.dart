@@ -311,14 +311,14 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                   ),
                 ),
                 secondChild: SizedBox(
-                  height: height * 0.28,
+                  height: height * 0.48,
                   child: Stack(
                     children: [
                       Positioned(
                         left: 0,
                         top: 0,
                         right: 0,
-                        height: height * 0.14,
+                        height: 200 * 0.80,
                         child: Container(
                           decoration: BoxDecoration(
                             color: appColors.primaryColor,
@@ -336,7 +336,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
-                                vertical: 6,
+                                vertical: 8,
                               ),
                               child: Row(
                                 children: [
@@ -350,11 +350,11 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                                         ),
                                       );
                                     },
-                                    child: _buildUserAvatar(18),
+                                    child: _buildUserAvatar(20),
                                   ),
                                   const SizedBox(width: 8),
                                   _buildUserName(
-                                    fontSize: 18,
+                                    fontSize: 20,
                                     color: Colors.white,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -363,7 +363,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                                     icon: const Icon(
                                       Icons.notifications,
                                       color: Colors.white,
-                                      size: 24,
+                                      size: 26,
                                     ),
                                     onPressed: () {
                                       Navigator.push(
@@ -382,63 +382,89 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                               color: Colors.transparent,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 24,
-                                vertical: 6,
+                                vertical: 12,
                               ),
                               child: Container(
-                                height: 60,
+                                height: 120,
                                 decoration: BoxDecoration(
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.grey.withOpacity(0.3),
-                                      spreadRadius: 1,
-                                      blurRadius: 3,
-                                      offset: const Offset(0, 1),
+                                      color: Colors.grey.withOpacity(0.5),
+                                      spreadRadius: 2,
+                                      blurRadius: 5,
+                                      offset: const Offset(0, 3),
                                     ),
                                   ],
                                   color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                                 width: width * 0.8,
                                 child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          MyText(
+                                    Row(
+                                      children: [
+                                        const SizedBox(width: 16),
+                                        MyText(
+                                          text: languageProvider.translate(
+                                            'learned_today',
+                                          ),
+                                          size: 14,
+                                        ),
+                                        const Spacer(),
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            padding: EdgeInsets.zero,
+                                            minimumSize: Size(width * 0.25, 30),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (context) =>
+                                                    const Dashboard(),
+                                              ),
+                                            );
+                                          },
+                                          child: MyText(
                                             text: languageProvider.translate(
-                                              'learned_today',
+                                              'my_badges',
                                             ),
-                                            size: 11,
-                                          ),
-                                          const Spacer(),
-                                          _AnimatedCountLabel(
-                                            value: 46,
-                                            suffix: 'm',
                                             size: 14,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.black,
-                                            animate: _animateIn,
+                                            color: appColors.primaryColor,
+                                            fontWeight: FontWeight.w600,
                                           ),
-                                          _AnimatedCountLabel(
-                                            value: 60,
-                                            suffix: 'm',
-                                            prefix: '/',
-                                            fontWeight: FontWeight.w500,
-                                            size: 12,
-                                            color: Colors.grey,
-                                            animate: _animateIn,
-                                          ),
-                                        ],
-                                      ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                      ],
                                     ),
-                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        const SizedBox(width: 16),
+                                        _AnimatedCountLabel(
+                                          value: 46,
+                                          suffix: 'min ',
+                                          size: 25,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.black,
+                                          animate: _animateIn,
+                                        ),
+                                        _AnimatedCountLabel(
+                                          value: 60,
+                                          suffix: 'min',
+                                          prefix: '/ ',
+                                          fontWeight: FontWeight.w500,
+                                          size: 17,
+                                          color: Colors.grey,
+                                          animate: _animateIn,
+                                        ),
+                                      ],
+                                    ),
+                                    const Spacer(),
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
+                                        horizontal: 16,
                                       ),
                                       child: _AnimatedLinearProgressSection(
                                         progress: 46 / 60,
@@ -447,11 +473,12 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                                         animate: _animateIn,
                                       ),
                                     ),
+                                    SizedBox(height: height * 0.02),
                                   ],
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 8),
                             Row(
                               children: [
                                 const Spacer(),

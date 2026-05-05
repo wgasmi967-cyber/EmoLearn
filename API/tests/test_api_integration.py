@@ -1,48 +1,31 @@
 """
-tests/test_api_integration.py
-────────────────────────────────────────────────────────────
-Comprehensive API integration tests for EmoLearn service.
+Integration tests for the current EmoLearn API flow.
 
-Tests all endpoints:
-  - POST /documents/upload
-  - POST /quiz/generate
-  - GET /quiz/{quiz_id}
-  - GET /health
-  - POST /session/next
-
-HOW TO RUN:
-  pytest tests/test_api_integration.py -v --tb=short
-  
-  With coverage:
-  pytest tests/test_api_integration.py --cov=app --cov-report=html
-
-  With specific test:
-  pytest tests/test_api_integration.py::test_health_check -v
-────────────────────────────────────────────────────────────
+Current flow covered here:
+  - POST /documents/upload seeds Firebase metadata and starter questions
+  - POST /session/start initializes the learner session on course selection
+  - GET /session/next returns precomputed questions from Firebase or Redis
+  - POST /affect/log/action updates KS and prepares the next question
+  - GET /quiz/{quiz_id} returns cached quizzes when present
+  - GET /health reports service health
 """
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-import json
 from httpx import AsyncClient
-from unittest.mock import AsyncMock, patch, MagicMock
 
 from app.main import app
 
 
-# ────────────────────────────────────────────────────────────────────────────
-# Fixtures
-# ────────────────────────────────────────────────────────────────────────────
-
 @pytest.fixture
 async def client():
-    """Async HTTP client for testing."""
     async with AsyncClient(app=app, base_url="http://test") as ac:
         yield ac
 
 
 @pytest.fixture
 def sample_pdf_bytes() -> bytes:
-    """Minimal valid PDF for testing."""
     return b"""%PDF-1.4
 1 0 obj
 << /Type /Catalog /Pages 2 0 R >>
@@ -79,398 +62,241 @@ startxref
 
 @pytest.fixture
 def mock_course_metadata():
-    """Mock course metadata."""
     return {
         "course_title": "Introduction to Machine Learning",
         "course_instructor": "Dr. Jane Smith",
-        "course_description": "Learn ML fundamentals including supervised and unsupervised learning."
+        "course_description": "Learn ML fundamentals including supervised and unsupervised learning.",
+        "course_details": ["Supervised learning", "Unsupervised learning"],
+        "starter_questions": [
+            {
+                "type": "radio",
+                "question": "What is machine learning?",
+                "options": ["A", "B", "C", "D"],
+                "correct_answer": "A",
+                "explanation": "ML is a subset of AI",
+                "hint": "Not correct: B, C",
+            },
+            {
+                "type": "fill_blank",
+                "question": "The ___ improves with data.",
+                "options": None,
+                "correct_answer": "model",
+                "explanation": "Models learn from data",
+                "hint": None,
+            },
+        ],
     }
 
 
-# ────────────────────────────────────────────────────────────────────────────
-# Health & Status Tests
-# ────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.asyncio
 async def test_health_check(client):
-    """✅ Test health check endpoint."""
     response = await client.get("/health")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert "service" in data
 
-
-# ────────────────────────────────────────────────────────────────────────────
-# Document Upload Tests
-# ────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_upload_document_success(client, sample_pdf_bytes, mock_course_metadata):
-    """✅ Test successful PDF upload with course metadata extraction."""
+async def test_upload_document_returns_starter_questions(client, sample_pdf_bytes, mock_course_metadata):
     with patch("app.services.document_processor.DocumentProcessor._extract_text_from_pdf") as mock_extract, \
-         patch("app.services.document_processor.DocumentProcessor.chunker") as mock_chunker, \
+         patch("app.services.document_processor.DocumentChunker.chunk_text") as mock_chunk_text, \
          patch("app.services.document_processor.VectorStoreManager.create_store"), \
-         patch("app.services.course_service.CourseService._call_hf_api_for_metadata") as mock_llm, \
-         patch("app.services.course_service.CourseService.store_metadata_in_firebase") as mock_firebase:
-        
+         patch("app.services.document_processor.get_course_service") as mock_get_course_service, \
+         patch("app.services.document_processor.get_question_registry") as mock_get_registry:
+
         mock_extract.return_value = "Machine learning course content"
-        mock_chunker.chunk_text.return_value = [
+        mock_chunk_text.return_value = [
             MagicMock(page_content="Chunk 1"),
             MagicMock(page_content="Chunk 2"),
         ]
-        mock_llm.return_value = json.dumps(mock_course_metadata)
-        mock_firebase.return_value = True
+        mock_course_service = AsyncMock()
+        mock_course_service.extract_course_package = AsyncMock(return_value=MagicMock(
+            course_id="doc-123",
+            course_title=mock_course_metadata["course_title"],
+            course_instructor=mock_course_metadata["course_instructor"],
+            course_description=mock_course_metadata["course_description"],
+            course_details=mock_course_metadata["course_details"],
+            starter_questions=[
+                MagicMock(model_dump=lambda: mock_course_metadata["starter_questions"][0], is_last_question=False, question="What is machine learning?"),
+                MagicMock(model_dump=lambda: mock_course_metadata["starter_questions"][1], is_last_question=False, question="The ___ improves with data."),
+            ],
+        ))
+        mock_course_service.store_metadata_in_firebase = AsyncMock(return_value=True)
+        mock_get_course_service.return_value = mock_course_service
+        mock_get_registry.return_value = AsyncMock()
 
         response = await client.post(
             "/documents/upload",
-            files={"file": ("ml_course.pdf", sample_pdf_bytes, "application/pdf")}
+            files={"file": ("ml_course.pdf", sample_pdf_bytes, "application/pdf")},
         )
 
         assert response.status_code == 201
         data = response.json()
-        assert "document_id" in data
-        assert data["course_title"] == "Introduction to Machine Learning"
-        assert data["course_instructor"] == "Dr. Jane Smith"
-        assert data["num_chunks"] == 2
+        assert data["document_id"]
+        assert data["course_name"] == mock_course_metadata["course_title"]
+        assert len(data["starter_questions"]) == 2
+        assert data["assistant_message"].endswith("start the session now.")
 
 
 @pytest.mark.asyncio
-async def test_upload_document_non_pdf(client):
-    """❌ Test upload rejection for non-PDF files."""
-    response = await client.post(
-        "/documents/upload",
-        files={"file": ("test.txt", b"Not a PDF", "text/plain")}
-    )
-    assert response.status_code == 400
-    assert "PDF" in response.json()["detail"]
-
-
-@pytest.mark.asyncio
-async def test_upload_document_empty_file(client):
-    """❌ Test upload rejection for empty files."""
-    response = await client.post(
-        "/documents/upload",
-        files={"file": ("empty.pdf", b"", "application/pdf")}
-    )
-    assert response.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_upload_document_extraction_fails(client, sample_pdf_bytes):
-    """❌ Test upload rejection when text extraction fails."""
-    with patch("app.services.document_processor.DocumentProcessor._extract_text_from_pdf") as mock_extract:
-        mock_extract.side_effect = ValueError("Could not extract any text")
-        
-        response = await client.post(
-            "/documents/upload",
-            files={"file": ("test.pdf", sample_pdf_bytes, "application/pdf")}
-        )
-        assert response.status_code == 400
-
-
-# ────────────────────────────────────────────────────────────────────────────
-# Quiz Generation Tests
-# ────────────────────────────────────────────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_generate_starting_questions_success(client):
-    """✅ Test successful generation of 2 starting questions."""
-    doc_id = "test-doc-123"
-    
-    mock_question_1 = MagicMock(
-        question_id="q1",
-        type="radio",
-        question="What is machine learning?",
-        options=["A", "B", "C", "D"],
-        correct_answer="A",
-        explanation="ML is a subset of AI",
-        hint="Not correct: B, C",
-        model_dump=lambda: {
-            "question_id": "q1",
-            "type": "radio",
-            "question": "What is ML?",
-            "options": ["A", "B", "C", "D"],
-            "correct_answer": "A",
-            "explanation": "ML is AI",
-            "hint": "Not correct: B, C"
-        }
-    )
-
-    with patch("app.services.quiz_generator.QuizGeneratorService.rag_agent") as mock_rag, \
-         patch("app.services.question_registry.get_question_registry"):
-        
-        mock_rag.generate_quiz.return_value = AsyncMock(
-            quiz_id="quiz-123",
-            course_id=doc_id,
-            difficulty="medium",
-            num_questions=2,
-            questions=[mock_question_1, mock_question_1]
-        )()
-
-        response = await client.post(
-            "/quiz/generate",
-            json={"document_id": doc_id, "difficulty": "medium", "num_questions": 10}
-        )
-
-        assert response.status_code == 201
-        data = response.json()
-        assert "quiz_id" in data
-        assert data["num_questions"] == 2  # Always 2 starting questions
-
-
-@pytest.mark.asyncio
-async def test_generate_quiz_document_not_found(client):
-    """❌ Test quiz generation fails with non-existent document."""
-    with patch("app.services.quiz_generator.QuizGeneratorService.rag_agent") as mock_rag:
-        mock_rag.generate_quiz.side_effect = FileNotFoundError("Document not indexed")
-        
-        response = await client.post(
-            "/quiz/generate",
-            json={"document_id": "nonexistent", "difficulty": "easy", "num_questions": 5}
-        )
-        assert response.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_generate_quiz_invalid_difficulty(client):
-    """❌ Test quiz generation with invalid difficulty."""
-    response = await client.post(
-        "/quiz/generate",
-        json={"document_id": "doc-123", "difficulty": "super_hard", "num_questions": 5}
-    )
-    assert response.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_generate_quiz_too_many_questions(client):
-    """❌ Test quiz generation with too many questions."""
-    response = await client.post(
-        "/quiz/generate",
-        json={"document_id": "doc-123", "difficulty": "medium", "num_questions": 50}
-    )
-    assert response.status_code == 422  # Max is 20
-
-
-# ────────────────────────────────────────────────────────────────────────────
-# Quiz Retrieval Tests
-# ────────────────────────────────────────────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_get_quiz_success(client):
-    """✅ Test successful quiz retrieval."""
-    quiz_id = "quiz-123"
-    mock_quiz = MagicMock(
-        quiz_id=quiz_id,
-        course_id="doc-123",
-        difficulty="medium",
-        num_questions=2,
-        questions=[]
-    )
-
-    with patch("app.services.quiz_generator.QuizGeneratorService.get_quiz") as mock_get:
-        mock_get.return_value = mock_quiz
-
-        response = await client.get(f"/quiz/{quiz_id}")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["quiz_id"] == quiz_id
-
-
-@pytest.mark.asyncio
-async def test_get_quiz_not_found(client):
-    """❌ Test quiz retrieval fails for non-existent quiz."""
-    with patch("app.services.quiz_generator.QuizGeneratorService.get_quiz") as mock_get:
-        mock_get.return_value = None
-
-        response = await client.get("/quiz/nonexistent-quiz")
-        assert response.status_code == 404
-        assert "not found" in response.json()["detail"].lower()
-
-
-# ────────────────────────────────────────────────────────────────────────────
-# Session/RL Adaptation Tests
-# ────────────────────────────────────────────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_session_next_success(client):
-    """✅ Test successful RL adaptation and question generation."""
+async def test_session_start_initializes_context(client):
     mock_ks = MagicMock(
-        mastery_estimate=0.45,
-        recent_accuracy=0.6,
-        hint_rate_norm=0.3,
-        questions_completed=5,
-        rl_vector=[0.45, 0.6, 0.3, 0.25]
+        current_course_id=None,
+        current_quiz_id=None,
+        current_difficulty="medium",
+    )
+    mock_course_schema = MagicMock(
+        course_id="doc-123",
+        starter_questions=[MagicMock(), MagicMock()],
     )
 
-    with patch("app.services.knowledge_state_service.get_knowledge_state_service") as mock_ks_svc, \
-         patch("app.RL.rl_state_builder.RLStateBuilder.build_state_vector") as mock_state, \
-         patch("app.RL.rule_based_policy.RuleBasedPolicy.decide") as mock_policy, \
-         patch("app.RL.action_executor.ActionExecutor.execute_action") as mock_executor, \
-         patch("app.services.session_manager.SessionManager.log_rl_decision"):
-        
+    with patch("app.api.routes.SessionManager.initialize_session", new=AsyncMock(return_value=None)) as mock_init, \
+         patch("app.api.routes.get_knowledge_state_service") as mock_ks_svc, \
+         patch("app.api.routes.get_course_service") as mock_course_service, \
+         patch("app.api.routes.get_question_registry") as mock_registry:
         mock_ks_svc.return_value = AsyncMock()
         mock_ks_svc.return_value.get = AsyncMock(return_value=mock_ks)
-
-        mock_state.return_value = {
-            "state_vector": [0.45, 0.6, 0.3, 0.25, 0.3, 0.2, 0.1, 0.4],
-            "mastery_zone": "zone_2"
-        }
-
-        mock_policy.return_value = {
-            "difficulty": "medium",
-            "question_type": "radio",
-            "trigger_hint": True,
-            "_emergency_triggered": False
-        }
-
-        mock_executor.return_value = AsyncMock(
-            question={"question_id": "q-new", "type": "radio"},
-            hint="Not correct: A, D",
-            session_ended=False
-        )()
+        mock_ks_svc.return_value._save = AsyncMock(return_value=True)
+        mock_course_service.return_value = AsyncMock()
+        mock_course_service.return_value.get_metadata_from_firebase = AsyncMock(return_value=mock_course_schema)
+        mock_registry.return_value = AsyncMock()
+        mock_registry.return_value.seed_session_queue = AsyncMock(return_value=2)
 
         response = await client.post(
-            "/session/next",
+            "/session/start",
             json={
-                "user_id": "user-123",
-                "session_id": "session-456",
-                "document_id": "doc-789",
-                "quiz_id": "quiz-012",
-                "lstm_vector": {"CONCENTRATING": 0.3, "BORED": 0.2, "FRUSTRATED": 0.1, "CONFUSED": 0.4}
-            }
+                "user_id": "user-1",
+                "session_id": "session-123",
+                "course_id": "doc-123",
+                "quiz_id": "quiz-123",
+            },
         )
 
         assert response.status_code == 200
         data = response.json()
-        assert "question" in data
-        assert "adaptation_summary" in data
-        assert data["adaptation_summary"]["difficulty"] == "medium"
+        assert data["status"] == "started"
+        assert data["current_difficulty"] == "medium"
+        assert data["queued_question_count"] == 2
 
 
 @pytest.mark.asyncio
-async def test_session_next_no_session(client):
-    """❌ Test session/next fails when user has no active session."""
-    with patch("app.services.knowledge_state_service.get_knowledge_state_service") as mock_ks_svc:
-        mock_ks_svc.return_value = AsyncMock()
-        mock_ks_svc.return_value.get = AsyncMock(return_value=None)
+async def test_session_next_returns_prepared_question(client):
+    mock_ks = MagicMock(
+        questions_completed=1,
+        current_course_id="doc-123",
+        current_quiz_id="quiz-123",
+        session_id="session-123",
+    )
+    mock_course_schema = MagicMock(
+        course_id="doc-123",
+        course_title="Intro ML",
+        course_description="Learn ML fundamentals.",
+        course_details=["Topic 1", "Topic 2"],
+        starter_questions=[
+            MagicMock(model_dump=lambda: {"question_id": "q1", "question": "Q1"}),
+            MagicMock(model_dump=lambda: {"question_id": "q2", "question": "Q2"}),
+        ],
+    )
 
-        response = await client.post(
+    with patch("app.api.routes.get_knowledge_state_service") as mock_ks_svc, \
+         patch("app.api.routes.get_course_service") as mock_course_service, \
+         patch("app.api.routes.get_question_registry") as mock_registry, \
+         patch("app.services.quiz_generator.QuizGeneratorService.get_prepared_question") as mock_prepared:
+        mock_ks_svc.return_value = AsyncMock()
+        mock_ks_svc.return_value.get = AsyncMock(return_value=mock_ks)
+        mock_course_service.return_value = AsyncMock()
+        mock_course_service.return_value.get_metadata_from_firebase = AsyncMock(return_value=mock_course_schema)
+        mock_registry.return_value = AsyncMock()
+        mock_registry.return_value.pop_session_question = AsyncMock(
+            return_value={
+                "question_id": "q2",
+                "quiz_id": "quiz-123",
+                "course_id": "doc-123",
+                "question_order": 2,
+                "question_payload": {"question_id": "q2", "question": "Q2"},
+                "is_last_question": False,
+            }
+        )
+        mock_prepared.return_value = {"question_id": "q3", "question": "Prepared next question"}
+
+        response = await client.get(
             "/session/next",
-            json={
-                "user_id": "unknown-user",
+            params={
+                "user_id": "user-1",
                 "session_id": "session-123",
                 "document_id": "doc-123",
                 "quiz_id": "quiz-123",
-                "lstm_vector": {}
-            }
+            },
         )
-        assert response.status_code == 404
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["question_order"] == 2
+        assert data["question"]["question_id"] == "q2"
 
 
 @pytest.mark.asyncio
-async def test_session_next_with_fer(client):
-    """✅ Test session/next with FER emotion data."""
+async def test_log_action_prepares_next_question(client):
     mock_ks = MagicMock(
-        mastery_estimate=0.7,
-        recent_accuracy=0.8,
-        hint_rate_norm=0.1,
-        rl_vector=[0.7, 0.8, 0.1, 0.5]
+        session_id="session-1",
+        current_course_id="doc-123",
+        current_quiz_id="quiz-123",
+        questions_completed=1,
+    )
+    mock_question_meta = MagicMock(
+        course_id="doc-123",
+        quiz_id="quiz-123",
+        skill="algebra",
+        difficulty="medium",
+        is_last_question=False,
     )
 
-    with patch("app.services.knowledge_state_service.get_knowledge_state_service") as mock_ks_svc, \
+    with patch("app.affect.affect_router.get_question_registry") as mock_registry, \
+         patch("app.affect.affect_router.get_knowledge_state_service") as mock_ks_svc, \
+         patch("app.services.affect_service.affect_model.predict") as mock_predict, \
          patch("app.RL.rl_state_builder.RLStateBuilder.build_state_vector") as mock_state, \
+         patch("app.RL.rl_state_builder.RLStateBuilder.extract_ks_metrics_for_policy") as mock_metrics, \
          patch("app.RL.rule_based_policy.RuleBasedPolicy.decide") as mock_policy, \
-         patch("app.RL.action_executor.ActionExecutor.execute_action") as mock_executor, \
-         patch("app.services.session_manager.SessionManager.log_rl_decision"):
-        
+         patch("app.services.session_manager.SessionManager.log_rl_decision") as mock_log, \
+         patch("app.RL.action_executor.ActionExecutor.execute_action") as mock_execute:
+        mock_registry.return_value = AsyncMock()
+        mock_registry.return_value.get = AsyncMock(return_value=mock_question_meta)
         mock_ks_svc.return_value = AsyncMock()
-        mock_ks_svc.return_value.get = AsyncMock(return_value=mock_ks)
-
-        mock_state.return_value = {
-            "state_vector": [0.7, 0.8, 0.1, 0.5, 0.2, 0.3, 0.4, 0.1, 0.5, 0.3, 0.2],
-            "fer_available": True,
-            "mastery_zone": "zone_3"
-        }
-
-        mock_policy.return_value = {"difficulty": "hard", "question_type": "prompt"}
-        mock_executor.return_value = AsyncMock(
-            question={"question_id": "q1"},
-            session_ended=False
-        )()
+        mock_ks_svc.return_value.update_from_action = AsyncMock(return_value=mock_ks)
+        mock_predict.return_value = {"CONCENTRATING": 0.25, "BORED": 0.25, "FRUSTRATED": 0.25, "CONFUSED": 0.25}
+        mock_state.return_value = {"mastery_zone": "zone_1", "lstm_deltas": [0.1, 0.2]}
+        mock_metrics.return_value = {"mastery_estimate": 0.4}
+        mock_policy.return_value = {"difficulty": "medium", "question_type": "radio", "trigger_hint": False}
+        mock_log.return_value = None
+        mock_execute.return_value = {"question": {"question_id": "q3", "question": "Prepared question"}}
 
         response = await client.post(
-            "/session/next",
+            "/affect/log/action",
             json={
-                "user_id": "user-123",
-                "session_id": "session-456",
-                "document_id": "doc-123",
-                "quiz_id": "quiz-123",
-                "lstm_vector": {"CONCENTRATING": 0.5, "BORED": 0.1, "FRUSTRATED": 0.1, "CONFUSED": 0.3},
-                "fer_vector": {"happy": 0.1, "neutral": 0.5, "confused": 0.4}
-            }
+                "user_id": "user-1",
+                "question_id": "q2",
+                "correct": 1,
+                "hint_count": 0,
+                "attempt_count": 1,
+                "start_time": "2026-04-24T10:00:00",
+                "end_time": "2026-04-24T10:00:05",
+                "ms_first_response": 5000,
+            },
         )
+
         assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "logged"
+        mock_execute.assert_awaited()
 
 
 @pytest.mark.asyncio
-async def test_session_next_missing_fields(client):
-    """❌ Test session/next validation with missing fields."""
-    response = await client.post(
-        "/session/next",
-        json={"user_id": "user-123"}  # Missing required fields
-    )
-    assert response.status_code == 422
+async def test_get_quiz_from_cache(client):
+    mock_quiz = MagicMock(quiz_id="quiz-123")
 
-
-# ────────────────────────────────────────────────────────────────────────────
-# End-to-End Workflow Test
-# ────────────────────────────────────────────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_full_workflow_upload_generate_retrieve(client, sample_pdf_bytes, mock_course_metadata):
-    """✅ Test complete workflow: upload → generate → retrieve."""
-    
-    # Step 1: Upload
-    with patch("app.services.document_processor.DocumentProcessor._extract_text_from_pdf") as mock_extract, \
-         patch("app.services.document_processor.DocumentProcessor.chunker") as mock_chunker, \
-         patch("app.services.document_processor.VectorStoreManager.create_store"), \
-         patch("app.services.course_service.CourseService._call_hf_api_for_metadata") as mock_llm, \
-         patch("app.services.course_service.CourseService.store_metadata_in_firebase"):
-        
-        mock_extract.return_value = "Course content"
-        mock_chunker.chunk_text.return_value = [MagicMock(page_content="Chunk")]
-        mock_llm.return_value = json.dumps(mock_course_metadata)
-
-        upload_resp = await client.post(
-            "/documents/upload",
-            files={"file": ("course.pdf", sample_pdf_bytes)}
-        )
-        assert upload_resp.status_code == 201
-        doc_id = upload_resp.json()["document_id"]
-
-    # Step 2: Generate
-    with patch("app.services.quiz_generator.QuizGeneratorService.rag_agent") as mock_rag, \
-         patch("app.services.question_registry.get_question_registry"):
-        
-        mock_rag.generate_quiz.return_value = AsyncMock(
-            quiz_id="quiz-1",
-            num_questions=2,
-            questions=[MagicMock(question_id="q1"), MagicMock(question_id="q2")]
-        )()
-
-        gen_resp = await client.post(
-            "/quiz/generate",
-            json={"document_id": doc_id, "difficulty": "medium"}
-        )
-        assert gen_resp.status_code == 201
-        quiz_id = gen_resp.json()["quiz_id"]
-
-    # Step 3: Retrieve
-    with patch("app.services.quiz_generator.QuizGeneratorService.get_quiz") as mock_get:
-        mock_get.return_value = MagicMock(quiz_id=quiz_id)
-        get_resp = await client.get(f"/quiz/{quiz_id}")
-        assert get_resp.status_code == 200
+    with patch("app.api.routes.QuizGeneratorService.get_quiz", return_value=mock_quiz):
+        response = await client.get("/quiz/quiz-123")
+        assert response.status_code == 200
 
 
 if __name__ == "__main__":

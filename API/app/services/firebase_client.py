@@ -17,7 +17,7 @@ def get_db():
             "..",                         # app/
             "..",                         # API/
             "secrets",
-            "emolearn-d5826-firebase-admins.json"  # your exact filename
+            "emolearn-d5826-firebase-admins.json"  # your exact filename hnr 
         )
         cred = credentials.Certificate(os.path.abspath(key_path))
         firebase_admin.initialize_app(cred)

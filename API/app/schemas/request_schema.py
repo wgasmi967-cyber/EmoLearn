@@ -16,7 +16,7 @@ from app.schemas.quiz_schema import DifficultyLevel
 
 class QuizGenerationRequest(BaseModel):
     """
-    Request body for POST /quiz/generate
+    Legacy request body for older quiz-generation flows.
 
     The client specifies:
     - which document to generate from
@@ -64,21 +64,18 @@ class QuizGenerationRequest(BaseModel):
 
 class SessionNextRequest(BaseModel):
     """
-    Request body for POST /session/next
+    Legacy request body for the old POST /session/next flow.
 
-    Triggers the RL adaptation pipeline:
-    1. Build state vector from KS + LSTM + FER
-    2. Run policy to get adaptation decision
-    3. Execute action (generate question + hint)
-    4. Return response
+    The current API uses GET /session/next with query parameters instead.
 
     Args:
         user_id: User identifier
         session_id: Session identifier
-        lstm_vector: Current LSTM affect state
-        lstm_prev: Previous LSTM state (for delta computation)
+        document_id: Course document ID
+        quiz_id: Session quiz ID used to fetch prepared questions
+        lstm_vector: Optional affect vector for compatibility with older clients
+        lstm_prev: Previous LSTM state for delta computation
         fer_vector: Optional FER emotion vector
-        current_quiz_id: Current quiz being taken
     """
 
     user_id: str = Field(
@@ -130,5 +127,32 @@ class SessionNextRequest(BaseModel):
                     "neutral": 0.6,
                     "confused": 0.3
                 }
+            }
+        }
+
+
+class SessionStartRequest(BaseModel):
+    """
+    Request body for POST /session/start.
+
+    This initializes the learner session context when a course is selected.
+    It binds the learner to the selected course and sets up the knowledge state.
+    """
+
+    user_id: str = Field(description="User identifier")
+    session_id: str = Field(description="Session identifier")
+    course_id: str = Field(description="Selected course ID")
+    quiz_id: Optional[str] = Field(
+        default=None,
+        description="Quiz session ID used for prepared-question lookup",
+    )
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "user_id": "user123",
+                "session_id": "session456",
+                "course_id": "doc789",
+                "quiz_id": "quiz-session-2024",
             }
         }

@@ -26,6 +26,7 @@ TTL: 2 hours (7200 seconds) per session
 """
 
 from typing import Optional
+from datetime import datetime, timezone
 
 from app.schemas.Knowledge_state import SessionKnowledgeState
 from app.services.redis_client import RedisClient, get_redis, TTL_SESSION
@@ -88,6 +89,7 @@ class KnowledgeStateService:
         state = SessionKnowledgeState(
             user_id=user_id,
             session_id=session_id,
+            session_start_timestamp=datetime.now(timezone.utc).isoformat(),
             current_course_id=None,
             current_quiz_id=None,
             current_difficulty="medium",
@@ -108,6 +110,11 @@ class KnowledgeStateService:
             total_points_possible=0.0,
             courses_studied=[],
             quizzes_completed=[],
+            session_correct_count=0,
+            session_first_try_correct=0,
+            session_consecutive_correct=0,
+            session_wrong_then_correct=0,
+            last_answer_was_wrong=False,
         )
 
         await self._save(state)
@@ -237,7 +244,26 @@ class KnowledgeStateService:
         if quiz_id and quiz_id not in state.quizzes_completed:
             state.quizzes_completed.append(quiz_id)
 
-        # ── Step 9: rl_vector is computed, not stored ──────────────────────
+        # ── Step 9: gamification tracking ─────────────────────────────────────
+        # Track correct answers
+        if correct:
+            state.session_correct_count += 1
+            state.session_consecutive_correct += 1
+            # First try = no hints, no previous wrong attempts
+            if hint_count == 0 and attempt_count <= 1:
+                state.session_first_try_correct += 1
+            # Check for comeback (wrong then correct)
+            if state.last_answer_was_wrong:
+                state.session_wrong_then_correct += 1
+            state.last_answer_was_wrong = False
+        else:
+            state.session_consecutive_correct = 0
+            state.last_answer_was_wrong = True
+
+        # Track wrong then correct (comeback) - handled in next correct answer
+        # This is tracked at session end by checking if wrong was followed by correct
+
+        # ── Step 10: rl_vector is computed, not stored ──────────────────────
 
         # ── Step 10: save to Redis ──────────────────────────────────────────
         await self._save(state)

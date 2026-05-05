@@ -10,6 +10,8 @@ Question metadata:
   - course_id: which document/course this question is from
   - difficulty: hard | medium | easy
   - skill: topic/skill category (extracted from question text or metadata)
+  - question_order: the position of the question in the session flow
+  - question_payload: the full question dict ready to return from /next
 
 Used by:
   - affect_router.log_action: resolves skill from question_id
@@ -31,15 +33,22 @@ class QuestionMetadata:
     course_id: str
     difficulty: str
     skill: str
+    question_order: int | None = None
+    question_payload: dict | None = None
+    is_last_question: bool = False
 
     def to_dict(self) -> dict:
-        return {
+        payload = {
             "question_id": self.question_id,
             "quiz_id": self.quiz_id,
             "course_id": self.course_id,
             "difficulty": self.difficulty,
             "skill": self.skill,
+            "question_order": self.question_order,
+            "question_payload": self.question_payload,
+            "is_last_question": self.is_last_question,
         }
+        return payload
 
     @classmethod
     def from_dict(cls, data: dict) -> "QuestionMetadata":
@@ -49,6 +58,9 @@ class QuestionMetadata:
             course_id=data["course_id"],
             difficulty=data["difficulty"],
             skill=data["skill"],
+            question_order=data.get("question_order"),
+            question_payload=data.get("question_payload"),
+            is_last_question=data.get("is_last_question", False),
         )
 
 
@@ -84,7 +96,7 @@ class QuestionRegistry:
         return f"qreg:{question_id}"
 
     # ─────────────────────────────────────────────────────────────────────────
-    # Registration (called by quiz_generator)
+    # Registration (called by quiz_generator/session starter seeding)
     # ─────────────────────────────────────────────────────────────────────────
 
     async def register(
@@ -94,6 +106,9 @@ class QuestionRegistry:
         course_id: str,
         difficulty: str,
         skill: str = "UNK",
+        question_order: int | None = None,
+        question_payload: dict | None = None,
+        is_last_question: bool = False,
     ) -> bool:
         """
         Register a question's metadata.
@@ -115,6 +130,9 @@ class QuestionRegistry:
             course_id=course_id,
             difficulty=difficulty,
             skill=skill,
+            question_order=question_order,
+            question_payload=question_payload,
+            is_last_question=is_last_question,
         )
 
         # Store in-memory
@@ -243,6 +261,36 @@ class QuestionRegistry:
     def size(self) -> int:
         """Number of registered questions (in-memory only)."""
         return len(self._local_cache)
+
+
+def infer_skill_from_question_text(text: str) -> str:
+    """Best-effort skill inference used as a fallback for starter questions."""
+    import re
+
+    normalized = (text or "").lower().strip()
+    if not normalized:
+        return "UNK"
+
+    skill_match = re.search(r'\[skill:\s*([^\]]+)\]|\(skill:\s*([^\)]+)\)', normalized)
+    if skill_match:
+        return skill_match.group(1) or skill_match.group(2) or "UNK"
+
+    about_match = re.search(r'(?:about|regarding|concerning)\s+(\w+)', normalized)
+    if about_match:
+        return about_match.group(1)
+
+    words = normalized.split()
+    skip_words = {
+        "what", "which", "who", "where", "when", "why", "how", "explain",
+        "describe", "define", "the", "a", "an"
+    }
+    for word in words:
+        if word not in skip_words and len(word) > 2:
+            clean_word = re.sub(r'[^\w]', '', word)
+            if clean_word:
+                return clean_word
+
+    return "UNK"
 
 
 # Module-level convenience

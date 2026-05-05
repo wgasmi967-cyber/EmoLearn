@@ -35,6 +35,12 @@ class ActionLog(BaseModel):
     start_time:        str   = Field(...,     description="ISO 8601 timestamp — action start")
     end_time:          str   = Field(...,     description="ISO 8601 timestamp — action end")
     ms_first_response: float = Field(5000.0, description="Fallback response time in ms if timestamps unusable")
+    fer_vector:        dict[str, float] | None = Field(
+        default=None,
+        description=(
+            "Optional frontend-provided FER vector. Expected keys: nb_frames, frustrated, happy, neutral."
+        ),
+    )
 
 
 class PredictRequest(BaseModel):

@@ -88,6 +88,10 @@ class Question(BaseModel):
             "For fill_blank: null (too easy)."
         )
     )
+    is_last_question: bool = Field(
+        default=False,
+        description="Marks the final question of a session so the client can end gracefully."
+    )
 
 
 # ── Quiz Schema ─────────────────────────────────────────────────────────────────
@@ -128,4 +132,5 @@ class DocumentUploadResponse(BaseModel):
     course_name: str = Field(description="Extracted course title")
     instructor_name: Optional[str] = Field(description="Extracted course instructor (optional)")
     details: List[str] = Field(description="Extracted course details as a list")
-    assistant_message: str = Field(default="I verified your document. You can generate a quiz now.")
+    pool_size: int = Field(description="Number of questions in the pool")
+    assistant_message: str = Field(default="I verified your document. You can start the session now.")

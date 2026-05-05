@@ -26,6 +26,7 @@ from pypdf import PdfReader
 from app.rag.chunker import DocumentChunker
 from app.rag.vector_store import VectorStoreManager
 from app.services.course_service import get_course_service
+from app.services.question_registry import get_question_registry, infer_skill_from_question_text
 from app.schemas.quiz_schema import DocumentUploadResponse
 from app.utils.config import settings
 from app.utils.logger import logger
@@ -123,7 +124,7 @@ class DocumentProcessor:
         )
         return full_text
 
-    async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUploadResponse:
+async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUploadResponse:
         """
         Full document ingestion pipeline.
 
@@ -132,7 +133,7 @@ class DocumentProcessor:
         and extracts course metadata.
 
         PIPELINE:
-        raw bytes → save to disk → extract text → chunk → embed → index → extract metadata → store in Firebase
+        raw bytes → save to disk → extract text → chunk → embed → index → extract metadata + pool → store in Firebase
 
         Args:
             file_bytes: Raw PDF file bytes from the HTTP request
@@ -165,7 +166,7 @@ class DocumentProcessor:
             document_id=document_id,
         )
 
-        # ── Step 5: Extract course metadata using LLM ──────────────────────────
+        # ── Step 5: Extract course metadata AND generate question pool ─────────────────────
         course_service = await get_course_service()
         metadata = await course_service.extract_metadata(
             document_id=document_id,
@@ -176,9 +177,24 @@ class DocumentProcessor:
         # ── Step 6: Store course metadata in Firebase ──────────────────────────
         await course_service.store_metadata_in_firebase(metadata)
 
+        # Register entire pool in question registry
+        if metadata.question_pool:
+            registry = await get_question_registry()
+            for idx, question in enumerate(metadata.question_pool, start=1):
+                await registry.register(
+                    question_id=question.question_id,
+                    quiz_id=document_id,
+                    course_id=document_id,
+                    difficulty="medium",
+                    skill=infer_skill_from_question_text(question.question),
+                    question_order=idx,
+                    question_payload=question.model_dump(),
+                    is_last_question=question.is_last_question,
+                )
+
         logger.info(
             f"Document processing complete | document_id={document_id} | "
-            f"{len(chunks)} chunks indexed | course_title={metadata.course_title}"
+            f"{len(chunks)} chunks indexed | pool_size={len(metadata.question_pool)}"
         )
 
         return DocumentUploadResponse(
@@ -189,5 +205,6 @@ class DocumentProcessor:
             course_name=metadata.course_title,
             instructor_name=metadata.course_instructor,
             details=metadata.course_details,
-            assistant_message=f"I verified your document '{filename}'. You can generate a quiz now.",
+            pool_size=len(metadata.question_pool),
+            assistant_message=f"I verified your document '{filename}'. Your question pool is ready. You can start the session now.",
         )

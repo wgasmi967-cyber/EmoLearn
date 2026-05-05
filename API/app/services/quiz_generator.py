@@ -1,78 +1,47 @@
 """
 app/services/quiz_generator.py
-────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────
 Quiz generation service.
-
-This service layer sits between the API routes and the RAG agent.
-It handles:
-  - Calling the RAG agent to generate quizzes
-  - In-memory caching of generated quizzes
-  - Quiz retrieval by ID
-
-CACHING STRATEGY:
-Generated quizzes are cached in memory (Python dict).
-This means:
-  ✅ Fast retrieval on GET /quiz/{quiz_id}
-  ❌ Cache is lost on server restart (acceptable for MVP)
-
-For production, replace the in-memory cache with:
-  - Redis for distributed caching
-  - Firestore for persistent storage (matches your tech stack)
-────────────────────────────────────────────────────────────
+Single source of question generation - reuses RAGAgent.
+──────────────────────────────────────────────────────────────────────────
 """
 
-from typing import Optional
+from typing import List, Optional
 
 from app.rag.rag_agent import RAGAgent
 from app.rag.retriever import DocumentRetriever
 from app.rag.vector_store import VectorStoreManager
-from app.schemas.quiz_schema import Quiz, DifficultyLevel, Question
+from app.schemas.quiz_schema import Quiz, Question, QuestionType, DifficultyLevel
 from app.schemas.request_schema import QuizGenerationRequest
 from app.services.question_registry import get_question_registry
+from app.services.question_pool_validator import get_validator
 from app.utils.logger import logger
+
+
+# Required distribution for 30-question pool
+POOL_DISTRIBUTION = {
+    "easy": {"total": 10, "radio": 6, "multiple_choice": 4, "fill_blank": 0, "prompt": 0},
+    "medium": {"total": 12, "radio": 3, "multiple_choice": 5, "fill_blank": 3, "prompt": 1},
+    "hard": {"total": 8, "radio": 1, "multiple_choice": 3, "fill_blank": 0, "prompt": 4},
+}
+
+POOL_TOTAL = 30
 
 
 class QuizGeneratorService:
     """
-    Service that manages quiz generation and caching.
+    Service that manages quiz generation.
     Acts as the bridge between API routes and the RAG agent.
     """
 
     def __init__(self, vector_store_manager: VectorStoreManager):
-        """
-        Initialize with a RAG agent and an empty quiz cache.
-        
-        Args:
-            vector_store_manager: Shared VectorStoreManager instance (injected via DI)
-        """
-        # Create DocumentRetriever with the shared VectorStoreManager
         retriever = DocumentRetriever(vector_store_manager=vector_store_manager)
-        
-        # Create RAGAgent with the retriever
         self.rag_agent = RAGAgent(retriever=retriever)
-
-        # In-memory quiz cache: { quiz_id: Quiz }
-        # In production: replace with Redis or Firestore
-        self._quiz_cache: dict[str, Quiz] = {} # quiz_id (UUID) -> Quiz object
-
         logger.info("QuizGeneratorService initialized")
 
     async def generate_starting_questions(self, request: QuizGenerationRequest) -> Quiz:
         """
         Generate 2 starting questions for a quiz session.
-
-        These are the initial questions shown to the user at session start.
-        Subsequent questions are generated on-demand via generate_next_question().
-
-        Args:
-            request: QuizGenerationRequest with document_id, difficulty, num_questions
-
-        Returns:
-            Quiz object with exactly 2 questions
-
-        Raises:
-            FileNotFoundError: if document_id has not been indexed
-            RuntimeError: if generation fails after all retries
         """
         logger.info(
             f"Generating starting questions | "
@@ -80,25 +49,18 @@ class QuizGeneratorService:
             f"difficulty={request.difficulty}"
         )
 
-        # Override num_questions to 2 for starting questions
         starting_request = QuizGenerationRequest(
             document_id=request.document_id,
             difficulty=request.difficulty,
-            num_questions=2,  # Always 2 starting questions
+            num_questions=2,
         )
 
-        # Delegate to RAG agent
         quiz = await self.rag_agent.generate_quiz(
             document_id=starting_request.document_id,
             difficulty=starting_request.difficulty,
             num_questions=starting_request.num_questions,
         )
 
-        # Cache the quiz
-        self._quiz_cache[quiz.quiz_id] = quiz
-        logger.info(f"Starting quiz created and cached | quiz_id={quiz.quiz_id}")
-
-        # Register questions
         registry = await get_question_registry()
         course_id = starting_request.document_id
         difficulty = starting_request.difficulty
@@ -112,7 +74,7 @@ class QuizGeneratorService:
                 difficulty=difficulty,
                 skill=skill,
             )
-        
+
         logger.info(f"Registered {len(quiz.questions)} starting questions")
         return quiz
 
@@ -120,24 +82,15 @@ class QuizGeneratorService:
         self,
         document_id: str,
         difficulty: str,
+        question_type: str,
         quiz_id: str,
+        question_order: int,
+        is_last_question: bool = False,
+        fallback_difficulty: str = "medium",
     ) -> Optional[dict]:
         """
-        Generate a single next question on-demand (during session progression).
-
-        Called by /session/next after RL adaptation to get the next question.
-
-        Args:
-            document_id: Course document ID
-            difficulty: Desired difficulty level
-            quiz_id: The quiz session ID
-
-        Returns:
-            Question dict or None if generation fails
-
-        Raises:
-            FileNotFoundError: if document_id has not been indexed
-            RuntimeError: if generation fails after all retries
+        Generate a single next question on-demand.
+        Called by /log/action after RL adaptation.
         """
         logger.info(
             f"Generating next question on-demand | "
@@ -145,10 +98,25 @@ class QuizGeneratorService:
         )
 
         try:
-            # Generate 1 question
+            if difficulty not in {"easy", "medium", "hard"}:
+                logger.warning(
+                    f"Received non-absolute difficulty='{difficulty}' in generator | "
+                    f"quiz_id={quiz_id} | falling back={fallback_difficulty}"
+                )
+                effective_difficulty = fallback_difficulty if fallback_difficulty in {"easy", "medium", "hard"} else "medium"
+            else:
+                effective_difficulty = difficulty
+
+            course_id = document_id
+            logger.debug(
+                f"NEXT_QUESTION_DIFFICULTY_RESOLVED | quiz_id={quiz_id} | "
+                f"requested_difficulty={difficulty} | effective_difficulty={effective_difficulty} | "
+                f"course_id={course_id}"
+            )
+
             temp_request = QuizGenerationRequest(
-                document_id=document_id,
-                difficulty=difficulty,
+                document_id=course_id,
+                difficulty=effective_difficulty,
                 num_questions=1,
             )
 
@@ -156,6 +124,7 @@ class QuizGeneratorService:
                 document_id=temp_request.document_id,
                 difficulty=temp_request.difficulty,
                 num_questions=temp_request.num_questions,
+                question_type=question_type,
             )
 
             if not quiz.questions:
@@ -163,8 +132,8 @@ class QuizGeneratorService:
                 return None
 
             question = quiz.questions[0]
+            question.is_last_question = is_last_question
 
-            # Register the question
             registry = await get_question_registry()
             skill = _extract_skill(question)
 
@@ -172,8 +141,11 @@ class QuizGeneratorService:
                 question_id=question.question_id,
                 quiz_id=quiz_id,
                 course_id=document_id,
-                difficulty=difficulty,
+                difficulty=effective_difficulty,
                 skill=skill,
+                question_order=question_order,
+                question_payload=question.model_dump(),
+                is_last_question=is_last_question,
             )
 
             logger.info(f"Next question generated | question_id={question.question_id}")
@@ -183,134 +155,96 @@ class QuizGeneratorService:
             logger.error(f"Failed to generate next question: {e}")
             return None
 
-    async def generate_quiz(self, request: QuizGenerationRequest) -> Quiz:
+    async def generate_question_pool(
+        self,
+        document_id: str,
+    ) -> List[Question]:
         """
-        Generate a full quiz using the RAG agent and cache the result.
-
-        NOTE: For the new architecture, use generate_starting_questions() instead.
-        This method is kept for backward compatibility.
-
-        Args:
-            request: QuizGenerationRequest with document_id, difficulty, num_questions
-
-        Returns:
-            Generated and validated Quiz object
-
-        Raises:
-            FileNotFoundError: if document_id has not been indexed
-            RuntimeError: if generation fails after all retries
+        Generate full 30-question pool with enforced distribution.
+        Uses 3 batch calls with index ranges to avoid redundancy.
         """
-        logger.info(
-            f"QuizGeneratorService: generating full quiz | "
-            f"document_id={request.document_id} | "
-            f"difficulty={request.difficulty} | "
-            f"num_questions={request.num_questions}"
-        )
+        logger.info(f"Generating question pool | document_id={document_id}")
 
-        # Delegate the full RAG pipeline to the agent
-        quiz = await self.rag_agent.generate_quiz(
-            document_id=request.document_id,
-            difficulty=request.difficulty,
-            num_questions=request.num_questions,
-        )
+        all_questions = []
+        batch_ranges = [(0, 10), (10, 20), (20, 30)]
 
-        # Cache the quiz for later retrieval via GET /quiz/{quiz_id}
-        self._quiz_cache[quiz.quiz_id] = quiz
-        logger.info(f"Quiz cached | quiz_id={quiz.quiz_id}")
+        for batch_idx, (start, end) in enumerate(batch_ranges):
+            logger.info(f"Pool batch {batch_idx + 1}/3 | range={start}-{end}")
 
-        # ── Register questions in QuestionRegistry ─────────────────────────
-        # This enables skill lookup when actions are logged later
-        registry = await get_question_registry()
-        course_id = request.document_id  # document_id = course_id
-        difficulty = request.difficulty
+            batch_dist = self._get_batch_distribution(batch_idx)
 
-        for question in quiz.questions:
-            # Extract skill from question text (fallback to "UNK")
-            skill = _extract_skill(question)
+            for difficulty_key, spec in batch_dist.items():
+                if spec["total"] == 0:
+                    continue
 
-            await registry.register(
-                question_id=question.question_id,
-                quiz_id=quiz.quiz_id,
-                course_id=course_id,
-                difficulty=difficulty,
-                skill=skill,
-            )
-        logger.info(f"Registered {len(quiz.questions)} questions in registry | quiz_id={quiz.quiz_id}")
+                difficulty = DifficultyLevel(difficulty_key)
 
-        return quiz
+                for q_type_str, count in spec.items():
+                    if q_type_str == "total" or count == 0:
+                        continue
 
-    def get_quiz(self, quiz_id: str) -> Optional[Quiz]:
-        """
-        Retrieve a previously generated quiz from cache.
+                    q_type = QuestionType(q_type_str)
 
-        Args:
-            quiz_id: The UUID of the quiz to retrieve
+                    quiz = await self.rag_agent.generate_quiz_with_index_range(
+                        document_id=document_id,
+                        difficulty=difficulty,
+                        num_questions=count,
+                        question_type=q_type_str,
+                        start_chunk=start,
+                    )
 
-        Returns:
-            Quiz object if found, None otherwise
-        """
-        quiz = self._quiz_cache.get(quiz_id)
+                    for q in quiz.questions:
+                        q.type = q_type
 
-        if quiz:
-            logger.info(f"Quiz found in cache | quiz_id={quiz_id}")
+                    all_questions.extend(quiz.questions)
+
+        validator = get_validator()
+        validator.validate(all_questions, raise_on_invalid=True)
+
+        logger.info(f"Pool generated | document_id={document_id} | questions={len(all_questions)}")
+        return all_questions
+
+    def _get_batch_distribution(self, batch_index: int) -> dict:
+        """Get distribution spec for each batch."""
+        if batch_index == 0:
+            return {
+                "easy": {"total": 6, "radio": 4, "multiple_choice": 2, "fill_blank": 0, "prompt": 0},
+                "medium": {"total": 4, "radio": 1, "multiple_choice": 2, "fill_blank": 1, "prompt": 0},
+                "hard": {"total": 0, "radio": 0, "multiple_choice": 0, "fill_blank": 0, "prompt": 0},
+            }
+        elif batch_index == 1:
+            return {
+                "easy": {"total": 4, "radio": 2, "multiple_choice": 2, "fill_blank": 0, "prompt": 0},
+                "medium": {"total": 6, "radio": 2, "multiple_choice": 2, "fill_blank": 1, "prompt": 1},
+                "hard": {"total": 0, "radio": 0, "multiple_choice": 0, "fill_blank": 0, "prompt": 0},
+            }
         else:
-            logger.warning(f"Quiz not found in cache | quiz_id={quiz_id}")
+            return {
+                "easy": {"total": 0, "radio": 0, "multiple_choice": 0, "fill_blank": 0, "prompt": 0},
+                "medium": {"total": 2, "radio": 0, "multiple_choice": 1, "fill_blank": 1, "prompt": 0},
+                "hard": {"total": 8, "radio": 1, "multiple_choice": 3, "fill_blank": 0, "prompt": 4},
+            }
 
-        return quiz
-
-    def list_cached_quizzes(self) -> list[str]:
-        """
-        Return all quiz IDs currently in cache.
-        Useful for debugging and admin endpoints.
-        """
-        return list(self._quiz_cache.keys())
-
-    # NOTE: Hint generation has been integrated into the RAG LLM prompt.
-    # Hints are now generated by the LLM during quiz creation and stored with each question.
-    # This eliminates the need for separate hint generation and improves quality through LLM context.
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Helper Functions
-# ─────────────────────────────────────────────────────────────────────────────
 
 def _extract_skill(question: Question) -> str:
-    """
-    Extract skill/topic from a question's text or metadata.
-    
-    Attempts to extract a skill identifier from:
-    1. question.text (first word or bracketed content)
-    2. Falls back to "UNK" if no skill can be determined
-    
-    Args:
-        question: The Question object
-        
-    Returns:
-        Skill identifier string (e.g., "photosynthesis", "multiplication")
-    """
+    """Extract skill/topic from question text."""
     text = getattr(question, "question", "").lower().strip()
 
-    
-    # Try to extract skill from common patterns
-    # Pattern 1: [SKILL: name] or (SKILL: name)
     import re
     skill_match = re.search(r'\[skill:\s*([^\]]+)\]|\(skill:\s*([^\)]+)\)', text)
     if skill_match:
         return skill_match.group(1) or skill_match.group(2)
-    
-    # Pattern 2: "about X" or "regarding X"
+
     about_match = re.search(r'(?:about|regarding|concerning)\s+(\w+)', text)
     if about_match:
         return about_match.group(1)
-    
-    # Pattern 3: First meaningful word (skip common question starters)
+
     words = text.split()
     skip_words = {"what", "which", "who", "where", "when", "why", "how", "explain", "describe", "define", "the", "a", "an"}
     for word in words:
         if word not in skip_words and len(word) > 2:
-            # Clean punctuation
             clean_word = re.sub(r'[^\w]', '', word)
             if clean_word:
                 return clean_word
-    
+
     return "UNK"

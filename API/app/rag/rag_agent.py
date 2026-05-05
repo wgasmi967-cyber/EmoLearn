@@ -15,8 +15,9 @@ WHAT CHANGED:
 import json
 import re
 import uuid
-import time
+import asyncio
 import httpx
+from typing import List
 
 from app.rag.retriever import DocumentRetriever
 from app.schemas.quiz_schema import Quiz, Question, QuestionType, DifficultyLevel
@@ -82,6 +83,7 @@ class RAGAgent:
         async with httpx.AsyncClient(timeout=120.0) as client:
             for attempt in range(1, 4):
                 logger.info(f"API call attempt {attempt}/3")
+                logger.info(f"HUGGINGFACE_TOKEN loaded: '{settings.HUGGINGFACE_TOKEN}'")
 
                 response = await client.post(
                     url=url,
@@ -98,7 +100,7 @@ class RAGAgent:
 
                 elif response.status_code == 503:
                     logger.warning("Model loading on HF servers, waiting 20s...")
-                    time.sleep(20)
+                    await asyncio.sleep(20)
                     continue
 
                 elif response.status_code == 401:
@@ -116,7 +118,7 @@ class RAGAgent:
 
                 elif response.status_code == 429:
                     logger.warning("Rate limit hit. Waiting 60 seconds...")
-                    time.sleep(60)
+                    await asyncio.sleep(60)
                     continue
 
                 else:
@@ -126,7 +128,13 @@ class RAGAgent:
 
         raise RuntimeError("HuggingFace API failed after 3 attempts")
 
-    def _build_prompt(self, context_chunks: list, difficulty: str, num_questions: int) -> str:
+    def _build_prompt(
+        self,
+        context_chunks: list,
+        difficulty: str,
+        num_questions: int,
+        question_type: str | None = None,
+    ) -> str:
         """
         Build the engineered prompt using Mistral instruction format.
 
@@ -146,6 +154,14 @@ class RAGAgent:
         }
         diff_instruction = difficulty_instructions.get(difficulty, difficulty_instructions["medium"])
 
+        question_type_instruction = ""
+        if question_type in {"radio", "multiple_choice", "prompt", "fill_blank"}:
+            question_type_instruction = (
+                f'\nQUESTION TYPE CONSTRAINT:\n'
+                f'- Generate ONLY "{question_type}" questions.\n'
+                f'- Do not mix other question types.\n'
+            )
+
         prompt = f"""[INST] You are an expert educational quiz generator.
 
 Generate exactly {num_questions} quiz questions based ONLY on the DOCUMENT CONTEXT below.
@@ -164,6 +180,7 @@ QUESTION TYPES to mix:
 - "multiple_choice": 4 options, multiple correct (comma-separated in correct_answer)
 - "prompt": open-ended, options must be null
 - "fill_blank": sentence with ___ placeholder, options must be null
+{question_type_instruction}
 
 HINT GENERATION RULES:
 - For "radio" or "multiple_choice": Generate a hint listing 2-3 wrong options to eliminate (format: "Not correct: option1, option2")
@@ -281,7 +298,13 @@ Output ONLY the JSON. [/INST]"""
         logger.info(f"Quiz validated | {len(validated_questions)}/{num_questions} questions | quiz_id={quiz.quiz_id}")
         return quiz
 
-    async def generate_quiz(self, document_id: str, difficulty: DifficultyLevel, num_questions: int) -> Quiz:
+    async def generate_quiz(
+        self,
+        document_id: str,
+        difficulty: DifficultyLevel,
+        num_questions: int,
+        question_type: str | None = None,
+    ) -> Quiz:
         """
         Full RAG pipeline — retrieve → prompt → call API → validate → return quiz.
         Retries up to MAX_RETRY_ATTEMPTS times if output is invalid.
@@ -296,12 +319,50 @@ Output ONLY the JSON. [/INST]"""
         if not context_texts:
             raise ValueError(f"No content retrieved for document_id={document_id}")
 
+        return await self._generate_from_context(document_id, difficulty, num_questions, question_type, context_texts)
+
+    async def generate_quiz_with_index_range(
+        self,
+        document_id: str,
+        difficulty: DifficultyLevel,
+        num_questions: int,
+        question_type: str | None = None,
+        start_chunk: int = 0,
+    ) -> Quiz:
+        """Generate quiz using sequential chunk ranges (for pool generation)."""
+        logger.info(
+            f"Generating quiz via index range | doc={document_id} | "
+            f"diff={difficulty} | n={num_questions} | range={start_chunk}-{start_chunk + 10}"
+        )
+
+        chunks = self.retriever.get_chunks_by_index_range(document_id, start_chunk, start_chunk + 10)
+        context_texts = [c.page_content for c in chunks]
+
+        if not context_texts:
+            raise ValueError(f"No chunks for document_id={document_id} range={start_chunk}-{start_chunk + 10}")
+
+        return await self._generate_from_context(document_id, difficulty, num_questions, question_type, context_texts)
+
+    async def _generate_from_context(
+        self,
+        document_id: str,
+        difficulty: DifficultyLevel,
+        num_questions: int,
+        question_type: str | None,
+        context_texts: List[str],
+    ) -> Quiz:
+        """Internal method to generate from pre-retrieved context."""
         # Step 2: Generation loop with retry
         last_error = None
         for attempt in range(1, settings.MAX_RETRY_ATTEMPTS + 1):
             logger.info(f"Generation attempt {attempt}/{settings.MAX_RETRY_ATTEMPTS}")
             try:
-                prompt = self._build_prompt(context_texts, difficulty.value, num_questions)
+                prompt = self._build_prompt(
+                    context_texts,
+                    difficulty.value,
+                    num_questions,
+                    question_type=question_type,
+                )
                 raw_output = await self._call_hf_api(prompt)
                 raw_json = self._extract_json(raw_output)
                 quiz = self._validate_and_build_quiz(raw_json, document_id, difficulty, num_questions)

@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     #   REDIS_URL=rediss://user:pass@host:port for Redis Cloud with TLS
     # Leave empty to use in-memory fallback (development only)
     REDIS_URL: str = ""
+    # If true, fail fast when Redis is unavailable (recommended in production)
+    REQUIRE_REDIS: bool = False
 
     # ── File Storage ───────────────────────────────────────────────────
     UPLOAD_DIR: str = "./uploads"
