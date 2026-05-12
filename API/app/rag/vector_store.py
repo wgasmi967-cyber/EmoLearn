@@ -1,25 +1,22 @@
 """
 app/rag/vector_store.py
-───────────────────────
-Vector store abstraction for the RAG pipeline.
+────────────────────────────────────────────────────────────
+Vector database management module.
 
-This module now exposes a small interface plus two implementations:
-  - QdrantVectorStoreManager: primary cloud backend
-  - FAISSVectorStoreManager: local in-memory fallback
+SINGLETON PATTERN:
+  get_vector_store_manager_with_fallback() returns one shared
+  VectorStoreManager instance across the entire app.
 
-The rest of the app only depends on the interface methods:
-  - store_exists(document_id)
-  - create_store(documents, document_id)
-  - search(document_id, query_vector, top_k)
-  - close()
+FALLBACK STRATEGY:
+  Qdrant Cloud primary. FAISS fallback if Qdrant unavailable.
 
-The startup factory tries Qdrant first and falls back to FAISS if Qdrant
-cannot be initialized. This keeps the fallback isolated and easy to remove.
+EMBEDDING DIMENSION:
+  all-MiniLM-L6-v2 produces 384-dimensional vectors.
+────────────────────────────────────────────────────────────
 """
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from threading import RLock
 from typing import Dict, List
@@ -46,70 +43,49 @@ from app.utils.logger import logger
 EMBEDDING_DIM = 384
 
 
-class VectorStoreManager(ABC):
+@dataclass
+class _FaissDocumentStore:
+    index: faiss.Index
+    documents: List[Document]
+
+
+class VectorStoreManager:
     """
-    Base vector store interface used across the app.
+    Unified vector store with Qdrant primary and FAISS fallback.
 
-    Downstream services depend on this class, not on the concrete backend.
-    """
-
-    backend_name: str
-
-    @abstractmethod
-    def store_exists(self, document_id: str) -> bool:
-        raise NotImplementedError
-
-    @abstractmethod
-    def create_store(self, documents: List[Document], document_id: str) -> None:
-        raise NotImplementedError
-
-    @abstractmethod
-    def search(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
-        raise NotImplementedError
-
-    @abstractmethod
-    def get_chunks_by_index_range(self, document_id: str, start: int, end: int) -> List[Document]:
-        """Get chunks by sequential index range. Used for pool generation to avoid semantic redundancy."""
-        raise NotImplementedError
-
-    @abstractmethod
-    def close(self) -> None:
-        raise NotImplementedError
-
-
-class QdrantVectorStoreManager(VectorStoreManager):
-    """
-    Qdrant Cloud implementation of the vector store.
+    Single instance shared across app via get_vector_store_manager_with_fallback().
     """
 
-    backend_name = "qdrant"
+    backend_name: str = "unknown"
 
     def __init__(self):
-        if not settings.QDRANT_URL:
-            raise RuntimeError(
-                "QDRANT_URL is not set in .env\n"
-                "Add: QDRANT_URL=https://your-cluster.qdrant.io"
-            )
-        if not settings.QDRANT_API_KEY:
-            raise RuntimeError(
-                "QDRANT_API_KEY is not set in .env\n"
-                "Add: QDRANT_API_KEY=your_api_key"
-            )
+        self._client = None
+        self._faiss_stores: Dict[str, _FaissDocumentStore] = {}
+        self._faiss_lock = RLock()
+        self._backend = None
 
-        try:
-            self._client = QdrantClient(
-                url=settings.QDRANT_URL,
-                api_key=settings.QDRANT_API_KEY,
-                timeout=30.0,
-            )
-            logger.info("Qdrant client connected | url={}", settings.QDRANT_URL)
-        except Exception as exc:
-            raise RuntimeError(
-                f"Cannot connect to Qdrant at {settings.QDRANT_URL}. "
-                "Check that the cluster is running and accessible."
-            ) from exc
+        self._init_primary()
 
-        self._ensure_collection()
+    def _init_primary(self) -> None:
+        """Try Qdrant first, fallback to FAISS on failure."""
+        if settings.QDRANT_URL and settings.QDRANT_API_KEY:
+            try:
+                self._client = QdrantClient(
+                    url=settings.QDRANT_URL,
+                    api_key=settings.QDRANT_API_KEY,
+                    timeout=30.0,
+                )
+                self._ensure_collection()
+                self.backend_name = "qdrant"
+                self._backend = "qdrant"
+                logger.info("Vector store backend: qdrant")
+                return
+            except Exception as exc:
+                logger.warning("Qdrant unavailable, using FAISS fallback: {}", exc)
+
+        self._backend = "faiss"
+        self.backend_name = "faiss"
+        logger.info("Vector store backend: faiss")
 
     def _ensure_collection(self) -> None:
         collection_name = settings.QDRANT_COLLECTION_NAME
@@ -128,8 +104,6 @@ class QdrantVectorStoreManager(VectorStoreManager):
                 collection_name,
                 EMBEDDING_DIM,
             )
-        else:
-            logger.info("Qdrant collection '{}' already exists", collection_name)
 
         self._client.create_payload_index(
             collection_name=collection_name,
@@ -140,56 +114,59 @@ class QdrantVectorStoreManager(VectorStoreManager):
 
     def close(self) -> None:
         try:
-            if getattr(self, "_client", None):
+            if self._client:
                 self._client.close()
-            logger.info("Qdrant client connection closed")
+            with self._faiss_lock:
+                self._faiss_stores.clear()
+            logger.info("Vector store closed")
         except Exception as exc:
-            logger.error("Error closing Qdrant client: {}", exc)
+            logger.error("Error closing vector store: {}", exc)
 
     def store_exists(self, document_id: str) -> bool:
-        result = self._client.count(
-            collection_name=settings.QDRANT_COLLECTION_NAME,
-            count_filter=Filter(
-                must=[
-                    FieldCondition(
-                        key="document_id",
-                        match=MatchValue(value=document_id),
-                    )
-                ]
-            ),
-            exact=True,
-        )
-
-        exists = result.count > 0
-        logger.debug(
-            "store_exists | document_id={} | count={} | exists={}",
-            document_id,
-            result.count,
-            exists,
-        )
-        return exists
+        if self._backend == "qdrant" and self._client:
+            result = self._client.count(
+                collection_name=settings.QDRANT_COLLECTION_NAME,
+                count_filter=Filter(
+                    must=[
+                        FieldCondition(
+                            key="document_id",
+                            match=MatchValue(value=document_id),
+                        )
+                    ]
+                ),
+                exact=True,
+            )
+            return result.count > 0
+        else:
+            with self._faiss_lock:
+                exists = document_id in self._faiss_stores and len(self._faiss_stores[document_id].documents) > 0
+            return exists
 
     def create_store(self, documents: List[Document], document_id: str) -> None:
         logger.info(
-            "Indexing document into Qdrant | document_id={} | chunks={}",
+            "Indexing document | document_id={} | chunks={} | backend={}",
             document_id,
             len(documents),
+            self._backend,
         )
 
         if not documents:
-            logger.warning("No documents received for indexing | document_id={}", document_id)
             return
 
+        if self._backend == "qdrant" and self._client:
+            self._create_store_qdrant(documents, document_id)
+        else:
+            self._create_store_faiss(documents, document_id)
+
+    def _create_store_qdrant(self, documents: List[Document], document_id: str) -> None:
         embedding_model = get_embedding_model()
         texts = [doc.page_content for doc in documents]
 
-        logger.info("Generating embeddings for {} chunks...", len(texts))
         vectors = embedding_model.embed_documents(texts)
-        logger.info("Embeddings generated")
 
         import hashlib
-
         id_offset = int(hashlib.md5(document_id.encode()).hexdigest(), 16) % (10**9)
+
         points = [
             PointStruct(
                 id=id_offset + i,
@@ -206,30 +183,41 @@ class QdrantVectorStoreManager(VectorStoreManager):
 
         batch_size = 100
         for batch_start in range(0, len(points), batch_size):
-            batch = points[batch_start : batch_start + batch_size]
+            batch = points[batch_start: batch_start + batch_size]
             self._client.upsert(
                 collection_name=settings.QDRANT_COLLECTION_NAME,
                 points=batch,
             )
-            logger.debug(
-                "Upserted batch | points {}-{} / {}",
-                batch_start,
-                batch_start + len(batch),
-                len(points),
+
+        logger.info("Document indexed into Qdrant | document_id={} | total_points={}", document_id, len(points))
+
+    def _create_store_faiss(self, documents: List[Document], document_id: str) -> None:
+        embedding_model = get_embedding_model()
+        texts = [doc.page_content for doc in documents]
+
+        vectors = np.asarray(embedding_model.embed_documents(texts), dtype="float32")
+        faiss.normalize_L2(vectors)
+
+        index = faiss.IndexFlatIP(vectors.shape[1])
+        index.add(vectors)
+
+        with self._faiss_lock:
+            self._faiss_stores[document_id] = _FaissDocumentStore(
+                index=index,
+                documents=list(documents),
             )
 
-        logger.info(
-            "Document indexed into Qdrant | document_id={} | total_points={}",
-            document_id,
-            len(points),
-        )
+        logger.info("Document indexed into FAISS | document_id={} | total_points={}", document_id, len(documents))
 
     def search(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
+        if self._backend == "qdrant" and self._client:
+            return self._search_qdrant(document_id, query_vector, top_k)
+        else:
+            return self._search_faiss(document_id, query_vector, top_k)
+
+    def _search_qdrant(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
         if not self.store_exists(document_id):
-            raise FileNotFoundError(
-                f"No indexed chunks found for document_id='{document_id}'. "
-                "Please upload and index the document first."
-            )
+            raise FileNotFoundError(f"No indexed chunks for document_id='{document_id}'")
 
         results = self._client.search(
             collection_name=settings.QDRANT_COLLECTION_NAME,
@@ -259,120 +247,15 @@ class QdrantVectorStoreManager(VectorStoreManager):
             for hit in results
         ]
 
-        logger.info(
-            "Qdrant search complete | document_id={} | results={}",
-            document_id,
-            len(documents),
-        )
+        logger.info("Qdrant search complete | document_id={} | results={}", document_id, len(documents))
         return documents
 
-    def get_chunks_by_index_range(self, document_id: str, start: int, end: int) -> List[Document]:
-        """Get chunks by sequential index range (not semantic). Used for pool generation."""
-        if not self.store_exists(document_id):
-            raise FileNotFoundError(f"No chunks for document_id={document_id}")
-
-        results = []
-        for idx in range(start, min(end, start + 100)):
-            try:
-                hit = self._client.retrieve(
-                    collection_name=settings.QDRANT_COLLECTION_NAME,
-                    ids=[idx],
-                    with_payload=True,
-                )
-                if hit and hit[0].payload.get("document_id") == document_id:
-                    results.append(Document(
-                        page_content=hit[0].payload["text"],
-                        metadata={
-                            "document_id": hit[0].payload["document_id"],
-                            "filename": hit[0].payload.get("filename", ""),
-                            "chunk_index": hit[0].payload["chunk_index"],
-                            "score": 1.0,
-                        },
-                    ))
-            except Exception:
-                continue
-
-        logger.debug(f"Qdrant index range | document_id={document_id} | start={start} | end={end} | found={len(results)}")
-        return results
-
-
-@dataclass
-class _FaissDocumentStore:
-    index: faiss.Index
-    documents: List[Document]
-
-
-class FAISSVectorStoreManager(VectorStoreManager):
-    """
-    Local in-memory FAISS fallback.
-
-    This keeps the app usable if Qdrant is unavailable at startup.
-    """
-
-    backend_name = "faiss"
-
-    def __init__(self):
-        self._stores: Dict[str, _FaissDocumentStore] = {}
-        self._lock = RLock()
-        logger.info("FAISS fallback vector store initialized")
-
-    def close(self) -> None:
-        with self._lock:
-            self._stores.clear()
-        logger.info("FAISS fallback vector store cleared")
-
-    def store_exists(self, document_id: str) -> bool:
-        with self._lock:
-            exists = document_id in self._stores and len(self._stores[document_id].documents) > 0
-        logger.debug("FAISS store_exists | document_id={} | exists={}", document_id, exists)
-        return exists
-
-    def create_store(self, documents: List[Document], document_id: str) -> None:
-        logger.info(
-            "Indexing document into FAISS fallback | document_id={} | chunks={}",
-            document_id,
-            len(documents),
-        )
-
-        embedding_model = get_embedding_model()
-        texts = [doc.page_content for doc in documents]
-
-        if not texts:
-            with self._lock:
-                self._stores[document_id] = _FaissDocumentStore(
-                    index=faiss.IndexFlatIP(EMBEDDING_DIM),
-                    documents=[],
-                )
-            logger.warning("Empty document indexed into FAISS fallback | document_id={}", document_id)
-            return
-
-        vectors = np.asarray(embedding_model.embed_documents(texts), dtype="float32")
-        faiss.normalize_L2(vectors)
-
-        index = faiss.IndexFlatIP(vectors.shape[1])
-        index.add(vectors)
-
-        with self._lock:
-            self._stores[document_id] = _FaissDocumentStore(
-                index=index,
-                documents=list(documents),
-            )
-
-        logger.info(
-            "Document indexed into FAISS fallback | document_id={} | total_points={}",
-            document_id,
-            len(documents),
-        )
-
-    def search(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
-        with self._lock:
-            store = self._stores.get(document_id)
+    def _search_faiss(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
+        with self._faiss_lock:
+            store = self._faiss_stores.get(document_id)
 
         if store is None or not store.documents:
-            raise FileNotFoundError(
-                f"No indexed chunks found for document_id='{document_id}'. "
-                "Please upload and index the document first."
-            )
+            raise FileNotFoundError(f"No indexed chunks for document_id='{document_id}'")
 
         query = np.asarray([query_vector], dtype="float32")
         faiss.normalize_L2(query)
@@ -397,51 +280,123 @@ class FAISSVectorStoreManager(VectorStoreManager):
                 )
             )
 
-        logger.info(
-            "FAISS search complete | document_id={} | results={}",
-            document_id,
-            len(results),
-        )
+        logger.info("FAISS search complete | document_id={} | results={}", document_id, len(results))
         return results
 
-    def get_chunks_by_index_range(self, document_id: str, start: int, end: int) -> List[Document]:
-        """Get chunks by sequential index range (not semantic). Used for pool generation."""
-        with self._lock:
-            store = self._stores.get(document_id)
+    def get_chunks_cyclic(
+        self,
+        document_id: str,
+        start_offset: int,
+        count: int,
+    ) -> List[Document]:
+        """
+        Get chunks cyclically wrapped for short documents.
+        Used for question pool generation to always produce 30 questions.
+
+        Args:
+            document_id: Document identifier
+            start_offset: Starting position in the chunk sequence
+            count: Number of chunks to retrieve
+
+        Returns:
+            List of chunks (wrapping around if needed)
+
+        Raises:
+            FileNotFoundError: If document has no chunks
+        """
+        if self._backend == "qdrant" and self._client:
+            return self._get_chunks_cyclic_qdrant(document_id, start_offset, count)
+        else:
+            return self._get_chunks_cyclic_faiss(document_id, start_offset, count)
+
+    def _get_chunks_cyclic_qdrant(self, document_id: str, start_offset: int, count: int) -> List[Document]:
+        """Cyclic retrieval for Qdrant backend."""
+        total_chunks = self._get_chunk_count_qdrant(document_id)
+        if total_chunks == 0:
+            raise FileNotFoundError(f"No chunks for document_id={document_id}")
+
+        import hashlib
+        id_offset = int(hashlib.md5(document_id.encode()).hexdigest(), 16) % (10**9)
+
+        results = []
+        for i in range(count):
+            idx = (start_offset + i) % total_chunks
+            actual_id = id_offset + idx
+            try:
+                hit = self._client.retrieve(
+                    collection_name=settings.QDRANT_COLLECTION_NAME,
+                    ids=[actual_id],
+                    with_payload=True,
+                )
+                if hit and hit[0].payload.get("document_id") == document_id:
+                    results.append(Document(
+                        page_content=hit[0].payload["text"],
+                        metadata={
+                            "document_id": hit[0].payload["document_id"],
+                            "filename": hit[0].payload.get("filename", ""),
+                            "chunk_index": hit[0].payload["chunk_index"],
+                            "score": 1.0,
+                        },
+                    ))
+            except Exception:
+                continue
+
+        return results
+
+    def _get_chunks_cyclic_faiss(self, document_id: str, start_offset: int, count: int) -> List[Document]:
+        """Cyclic retrieval for FAISS backend."""
+        with self._faiss_lock:
+            store = self._faiss_stores.get(document_id)
 
         if store is None or not store.documents:
             raise FileNotFoundError(f"No chunks for document_id={document_id}")
 
-        results = []
-        for idx in range(start, min(end, len(store.documents))):
-            if idx >= 0 and idx < len(store.documents):
-                source_doc = store.documents[idx]
-                results.append(Document(
-                    page_content=source_doc.page_content,
-                    metadata={
-                        "document_id": document_id,
-                        "filename": source_doc.metadata.get("filename", ""),
-                        "chunk_index": idx,
-                        "score": 1.0,
-                    },
-                ))
+        total_chunks = len(store.documents)
+        if total_chunks == 0:
+            raise FileNotFoundError(f"No chunks for document_id={document_id}")
 
-        logger.debug(f"FAISS index range | document_id={document_id} | start={start} | end={end} | found={len(results)}")
+        results = []
+        for i in range(count):
+            idx = (start_offset + i) % total_chunks
+            source_doc = store.documents[idx]
+            results.append(Document(
+                page_content=source_doc.page_content,
+                metadata={
+                    "document_id": document_id,
+                    "filename": source_doc.metadata.get("filename", ""),
+                    "chunk_index": idx,
+                    "score": 1.0,
+                },
+            ))
+
         return results
+
+    def _get_chunk_count_qdrant(self, document_id: str) -> int:
+        """Get total chunk count for a document in Qdrant."""
+        result = self._client.count(
+            collection_name=settings.QDRANT_COLLECTION_NAME,
+            count_filter=Filter(
+                must=[
+                    FieldCondition(
+                        key="document_id",
+                        match=MatchValue(value=document_id),
+                    )
+                ]
+            ),
+            exact=True,
+        )
+        return result.count
+
+
+_vector_store_instance = None
 
 
 def get_vector_store_manager_with_fallback() -> VectorStoreManager:
     """
-    Instantiate the primary Qdrant backend, falling back to local FAISS if
-    Qdrant cannot be initialized during startup.
+    Returns singleton VectorStoreManager instance.
+    Qdrant primary, FAISS fallback.
     """
-
-    try:
-        manager = QdrantVectorStoreManager()
-        logger.info("Vector store backend selected: qdrant")
-        return manager
-    except Exception as exc:
-        logger.error("Qdrant unavailable at startup; using FAISS fallback: {}", exc)
-        manager = FAISSVectorStoreManager()
-        logger.info("Vector store backend selected: faiss")
-        return manager
+    global _vector_store_instance
+    if _vector_store_instance is None:
+        _vector_store_instance = VectorStoreManager()
+    return _vector_store_instance

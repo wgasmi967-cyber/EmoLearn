@@ -59,14 +59,29 @@ class DocumentRetriever:
 
         return retrieved_chunks
 
-    def get_chunks_by_index_range(
+    def get_chunks_cyclic(
         self,
         document_id: str,
-        start: int,
-        end: int,
+        start_offset: int,
+        count: int,
     ) -> List[Document]:
-        """Get chunks by index range (sequential, not semantic). Used for pool generation."""
-        return self.vector_store_manager.get_chunks_by_index_range(document_id, start, end)
+        """
+        Get chunks cyclically wrapped for short documents.
+        Used for question pool generation to always produce 30 questions.
+
+        Args:
+            document_id: Document identifier
+            start_offset: Starting position in the chunk sequence
+            count: Number of chunks to retrieve
+
+        Returns:
+            List of chunks (wrapping around if needed)
+        """
+        if count == 0:
+            return []
+
+        all_chunks = self.vector_store_manager.get_chunks_cyclic(document_id, start_offset, count)
+        return all_chunks
 
     def build_retrieval_query(self, difficulty: str, num_questions: int) -> str:
         """

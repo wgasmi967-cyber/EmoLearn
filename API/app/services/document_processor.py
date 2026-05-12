@@ -124,7 +124,7 @@ class DocumentProcessor:
         )
         return full_text
 
-async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUploadResponse:
+    async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUploadResponse:
         """
         Full document ingestion pipeline.
 
@@ -177,10 +177,10 @@ async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUp
         # ── Step 6: Store course metadata in Firebase ──────────────────────────
         await course_service.store_metadata_in_firebase(metadata)
 
-        # Register entire pool in question registry
-        if metadata.question_pool:
+        # Register starter questions in question registry
+        if metadata.starter_questions:
             registry = await get_question_registry()
-            for idx, question in enumerate(metadata.question_pool, start=1):
+            for idx, question in enumerate(metadata.starter_questions, start=1):
                 await registry.register(
                     question_id=question.question_id,
                     quiz_id=document_id,
@@ -194,7 +194,7 @@ async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUp
 
         logger.info(
             f"Document processing complete | document_id={document_id} | "
-            f"{len(chunks)} chunks indexed | pool_size={len(metadata.question_pool)}"
+            f"{len(chunks)} chunks indexed | starter_questions={len(metadata.starter_questions)}"
         )
 
         return DocumentUploadResponse(
@@ -205,6 +205,6 @@ async def process_document(self, file_bytes: bytes, filename: str) -> DocumentUp
             course_name=metadata.course_title,
             instructor_name=metadata.course_instructor,
             details=metadata.course_details,
-            pool_size=len(metadata.question_pool),
-            assistant_message=f"I verified your document '{filename}'. Your question pool is ready. You can start the session now.",
+            starter_questions=metadata.starter_questions,
+            assistant_message=f"I verified your document '{filename}'. You can start the session now.",
         )

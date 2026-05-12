@@ -132,5 +132,8 @@ class DocumentUploadResponse(BaseModel):
     course_name: str = Field(description="Extracted course title")
     instructor_name: Optional[str] = Field(description="Extracted course instructor (optional)")
     details: List[str] = Field(description="Extracted course details as a list")
-    pool_size: int = Field(description="Number of questions in the pool")
+    starter_questions: List[Question] = Field(
+        default_factory=list,
+        description="First two starter questions stored in Firebase for the session start."
+    )
     assistant_message: str = Field(default="I verified your document. You can start the session now.")

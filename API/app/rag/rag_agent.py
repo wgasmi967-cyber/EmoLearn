@@ -17,10 +17,11 @@ import re
 import uuid
 import asyncio
 import httpx
-from typing import List
+from typing import List, Optional
 
 from app.rag.retriever import DocumentRetriever
 from app.schemas.quiz_schema import Quiz, Question, QuestionType, DifficultyLevel
+from app.services.generation_memory import GenerationMemory, build_avoidance_constraints
 from app.utils.config import settings
 from app.utils.logger import logger
 
@@ -31,14 +32,16 @@ class RAGAgent:
     Uses HuggingFace router API (OpenAI-compatible format).
     """
 
-    def __init__(self, retriever: DocumentRetriever):
+    def __init__(self, retriever: DocumentRetriever, generation_memory: Optional[GenerationMemory] = None):
         """
         Initialize RAGAgent with an injected DocumentRetriever.
         
         Args:
             retriever: DocumentRetriever instance (typically created with shared VectorStoreManager)
+            generation_memory: Optional session generation memory for diversity enforcement
         """
         self.retriever = retriever
+        self.generation_memory = generation_memory
 
         # Auth header — sent with every request
         self.headers = {
@@ -134,6 +137,7 @@ class RAGAgent:
         difficulty: str,
         num_questions: int,
         question_type: str | None = None,
+        generation_memory: Optional[GenerationMemory] = None,
     ) -> str:
         """
         Build the engineered prompt using Mistral instruction format.
@@ -162,6 +166,8 @@ class RAGAgent:
                 f'- Do not mix other question types.\n'
             )
 
+        avoidance_constraints = build_avoidance_constraints(generation_memory)
+
         prompt = f"""[INST] You are an expert educational quiz generator.
 
 Generate exactly {num_questions} quiz questions based ONLY on the DOCUMENT CONTEXT below.
@@ -171,12 +177,12 @@ RULES:
 - Output ONLY valid JSON. No explanation, no preamble, no markdown backticks.
 
 DIFFICULTY: {difficulty.upper()} — {diff_instruction}
-
+{avoidance_constraints}
 DOCUMENT CONTEXT:
 {context}
 
 QUESTION TYPES to mix:
-- "radio": 4 options, exactly 1 correct answer
+- "radio": 4 options, exactly 1 correct answer or true/false format 
 - "multiple_choice": 4 options, multiple correct (comma-separated in correct_answer)
 - "prompt": open-ended, options must be null
 - "fill_blank": sentence with ___ placeholder, options must be null
@@ -194,13 +200,13 @@ OUTPUT — ONLY this JSON structure, nothing else:
       "type": "radio",
       "question": "Question text?",
       "options": ["A", "B", "C", "D"],
-      "correct_answer": "A",
+      "correct_answer": "A ",
       "explanation": "Why A is correct based on the document.",
       "hint": "Not correct: B, D"
     }}
   ]
 }}
-
+in radio and multiple choice give the correct answer as the full option text (e.g "correct_answer": "Option A text") not just the letter. 
 YOU MUST generate EXACTLY {num_questions} questions. No more, no less.
 If you generate fewer than {num_questions} questions the output is INVALID.
 Output ONLY the JSON. [/INST]"""
@@ -256,9 +262,9 @@ Output ONLY the JSON. [/INST]"""
                 q_type_str = q_data.get("type", "").lower()
                 q_type = QuestionType(q_type_str) if q_type_str in [t.value for t in QuestionType] else QuestionType.PROMPT
 
-                question_text = q_data.get("question", "").strip()
-                correct_answer = q_data.get("correct_answer", "").strip()
-                explanation = q_data.get("explanation", "").strip()
+                question_text = (q_data.get("question") or "").strip()
+                correct_answer = (q_data.get("correct_answer") or "").strip()
+                explanation = (q_data.get("explanation") or "").strip()
 
                 if not question_text or not correct_answer:
                     raise ValueError("Empty question or answer")
@@ -278,7 +284,7 @@ Output ONLY the JSON. [/INST]"""
                     options=q_data.get("options"),
                     correct_answer=correct_answer,
                     explanation=explanation or "No explanation provided.",
-                    hint=hint,
+                    hint=(q_data.get("hint") if q_data.get("hint") else None),
                 ))
 
             except Exception as e:
@@ -304,10 +310,18 @@ Output ONLY the JSON. [/INST]"""
         difficulty: DifficultyLevel,
         num_questions: int,
         question_type: str | None = None,
+        generation_memory: Optional[GenerationMemory] = None,
     ) -> Quiz:
         """
         Full RAG pipeline — retrieve → prompt → call API → validate → return quiz.
         Retries up to MAX_RETRY_ATTEMPTS times if output is invalid.
+        
+        Args:
+            document_id: Course/document identifier
+            difficulty: Difficulty level (easy|medium|hard)
+            num_questions: Number of questions to generate
+            question_type: Optional constraint on question type
+            generation_memory: Optional session generation memory for diversity enforcement
         """
         logger.info(f"Generating quiz | doc={document_id} | diff={difficulty} | n={num_questions}")
 
@@ -319,7 +333,15 @@ Output ONLY the JSON. [/INST]"""
         if not context_texts:
             raise ValueError(f"No content retrieved for document_id={document_id}")
 
-        return await self._generate_from_context(document_id, difficulty, num_questions, question_type, context_texts)
+        # Temporarily inject generation memory if provided
+        original_memory = self.generation_memory
+        if generation_memory is not None:
+            self.generation_memory = generation_memory
+
+        try:
+            return await self._generate_from_context(document_id, difficulty, num_questions, question_type, context_texts)
+        finally:
+            self.generation_memory = original_memory
 
     async def generate_quiz_with_index_range(
         self,
@@ -327,21 +349,29 @@ Output ONLY the JSON. [/INST]"""
         difficulty: DifficultyLevel,
         num_questions: int,
         question_type: str | None = None,
+        generation_memory: Optional[GenerationMemory] = None,
         start_chunk: int = 0,
     ) -> Quiz:
-        """Generate quiz using sequential chunk ranges (for pool generation)."""
+        """Generate quiz using cyclic chunk retrieval (supports short documents)."""
         logger.info(
             f"Generating quiz via index range | doc={document_id} | "
-            f"diff={difficulty} | n={num_questions} | range={start_chunk}-{start_chunk + 10}"
+            f"diff={difficulty} | n={num_questions} | start_offset={start_chunk}"
         )
 
-        chunks = self.retriever.get_chunks_by_index_range(document_id, start_chunk, start_chunk + 10)
+        chunks = self.retriever.get_chunks_cyclic(document_id, start_offset=start_chunk, count=10)
         context_texts = [c.page_content for c in chunks]
 
         if not context_texts:
-            raise ValueError(f"No chunks for document_id={document_id} range={start_chunk}-{start_chunk + 10}")
+            raise ValueError(f"No chunks for document_id={document_id}")
 
-        return await self._generate_from_context(document_id, difficulty, num_questions, question_type, context_texts)
+        original_memory = self.generation_memory
+        if generation_memory is not None:
+            self.generation_memory = generation_memory
+
+        try:
+            return await self._generate_from_context(document_id, difficulty, num_questions, question_type, context_texts)
+        finally:
+            self.generation_memory = original_memory
 
     async def _generate_from_context(
         self,
@@ -362,6 +392,7 @@ Output ONLY the JSON. [/INST]"""
                     difficulty.value,
                     num_questions,
                     question_type=question_type,
+                    generation_memory=self.generation_memory,
                 )
                 raw_output = await self._call_hf_api(prompt)
                 raw_json = self._extract_json(raw_output)

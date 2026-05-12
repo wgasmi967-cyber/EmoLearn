@@ -1,16 +1,21 @@
 """
 app/services/course_service.py
-────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
 Course metadata extraction and storage service.
-Uses QuizGeneratorService for single-source generation.
-────────────────────────────────────────────────────────────────────────────
+
+Handles:
+  1. Extract course metadata from document text using LLM
+  2. Store course metadata in Firebase
+  3. Retrieve course metadata from Firebase
+
+Uses the same RAG agent for LLM calls (HuggingFace router).
+────────────────────────────────────────────────────────────
 """
 
 import json
 import httpx
-
 from app.schemas.course_schema import CourseMetadata
-from app.services.quiz_generator import QuizGeneratorService
+from app.schemas.quiz_schema import Question, QuestionType
 from app.services.firebase_client import get_db
 from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
 from app.rag.vector_store import get_vector_store_manager_with_fallback
@@ -19,28 +24,23 @@ from app.utils.logger import logger
 
 
 class CourseService:
-    """Service for managing course metadata and storage."""
+    """
+    Service for managing course metadata extraction and storage.
+    """
 
     def __init__(self):
         self.headers = {
             "Authorization": f"Bearer {settings.HUGGINGFACE_TOKEN}",
             "Content-Type": "application/json",
         }
-        self._quiz_generator = None
         logger.info("CourseService initialized")
-
-    @property
-    def quiz_generator(self) -> QuizGeneratorService:
-        if self._quiz_generator is None:
-            vs = get_vector_store_manager_with_fallback()
-            self._quiz_generator = QuizGeneratorService(vs)
-        return self._quiz_generator
 
     @staticmethod
     def _cache_key(course_id: str) -> str:
         return f"coursemeta:{course_id}"
 
     async def _call_hf_api(self, prompt: str) -> str:
+        """Call HuggingFace API and return the generated text."""
         if settings.HF_INFERENCE_ENDPOINT:
             url = settings.HF_INFERENCE_ENDPOINT
         else:
@@ -48,51 +48,188 @@ class CourseService:
 
         payload = {
             "model": settings.LLM_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [
+                {"role": "user", "content": prompt}
+            ],
             "max_tokens": settings.LLM_MAX_NEW_TOKENS,
             "temperature": settings.LLM_TEMPERATURE,
         }
 
+        logger.info(f"Calling HF API | url={url}")
+
         async with httpx.AsyncClient(timeout=120.0) as client:
             for attempt in range(1, 4):
+                logger.info(f"HF call attempt {attempt}/3")
+                logger.info(f"HUGGINGFACE_TOKEN loaded: '{settings.HUGGINGFACE_TOKEN}'")
                 response = await client.post(url=url, headers=self.headers, json=payload)
-                if response.status_code == 200:
-                    data = response.json()
-                    return data["choices"][0]["message"]["content"]
+                logger.info(f"HF raw response ({response.status_code}): {response.text[:200]}")
+                data = response.json()
+
+                if "choices" in data:
+                    message = data["choices"][0]["message"]
+                    content = message.get("content")
+                    if isinstance(content, dict):
+                        generated_text = content.get("content", "")
+                    else:
+                        generated_text = content or ""
+                    logger.info(f"HF call successful | length={len(generated_text)} chars")
+                    return generated_text
+
                 elif response.status_code == 503:
                     import asyncio
-                    await asyncio.sleep(20)
+                    await asyncio.sleep(60)
                     continue
+
+                elif response.status_code == 401:
+                    import asyncio
+                    await asyncio.sleep(60)
+                    continue
+
+                elif response.status_code == 429:
+                    import asyncio
+                    await asyncio.sleep(60)
+                    continue
+
                 else:
-                    raise RuntimeError(f"HF API error: {response.status_code}")
+                    raise RuntimeError(f"HF API error: {response.status_code} — {response.text}")
 
         raise RuntimeError("HF call failed after 3 attempts")
 
-    def _build_metadata_prompt(self, text: str, filename: str) -> str:
-        sample = text[:2000]
-        return f"""[INST] Extract course metadata. JSON only:
+    def _build_course_package_prompt(self, text: str, filename: str) -> str:
+        """Build a prompt that extracts metadata and the first two starter questions."""
+        sample_text = text[:2000]
 
+        prompt = f"""[INST] You are an expert at extracting course metadata and starter quiz questions from educational documents.
+
+Analyze this document and return ONLY valid JSON with this exact structure:
+
+DOCUMENT SAMPLE:
+{sample_text}
+
+FILENAME: {filename}
+
+Return ONLY valid JSON, no explanation, no markdown:
 {{
-  "course_title": "Title",
-  "course_instructor": null,
-  "course_description": "Description",
-  "course_details": ["topic1", "topic2", "topic3"]
+  "course_title": "The main title or subject of the course",
+  "course_instructor": "The instructor/author name if mentioned, or null if not found",
+  "course_description": "A 1-2 sentence description of what this course covers",
+  "course_details": ["Key topic 1", "Key topic 2", "Key topic 3"],
+  "starter_questions": [
+    {{
+      "type": "radio",
+      "question": "Question text",
+      "options": ["A", "B", "C", "D"],
+      "correct_answer": "A",
+      "explanation": "Why this answer is correct",
+      "hint": "Optional hint"
+    }},
+    {{
+      "type": "fill_blank",
+      "question": "The ___ is ...",
+      "options": null,
+      "correct_answer": "answer",
+      "explanation": "Why this answer is correct",
+      "hint": null
+    }}
+  ]
 }}
 
-Filename: {filename}
-Sample: {sample}
-[/INST]"""
+Requirements:
+- course_title: Must be a clear, descriptive title. If not found explicitly, infer from content.
+- course_instructor: Can be null if not found in document.
+- course_description: Should summarize the main topics/objectives.
+- course_details: A list of 3-5 main topics or key points covered in the document.
+- starter_questions: Exactly 2 starter questions, grounded in the document content, easy-to-medium difficulty, and suitable for the session start.
+- For radio questions, provide exactly 4 options.
+- For fill_blank or prompt questions, set options to null.
+- Return ONLY the JSON, no other text. [/INST]"""
+
+        return prompt
 
     def _extract_json(self, raw_text: str) -> dict:
+        """Extract JSON from LLM response."""
         import re
-        cleaned = re.sub(r"```(?:json)?|```", "", raw_text).strip()
+
+        if not isinstance(raw_text, str):
+            raise TypeError(f"Expected string LLM output, got {type(raw_text).__name__}")
+
+        cleaned_text = re.sub(r"```(?:json)?|```", "", raw_text).strip()
+
         try:
-            return json.loads(cleaned)
+            parsed = json.loads(cleaned_text)
+            if isinstance(parsed, dict):
+                return parsed
+            raise ValueError("LLM output JSON must be an object")
         except json.JSONDecodeError:
-            match = re.search(r"\{[\s\S]*\}", cleaned)
-            if match:
-                return json.loads(match.group(0))
-        raise ValueError(f"Invalid JSON: {raw_text[:200]}")
+            pass
+
+        match = re.search(r"\{[\s\S]*?\}", cleaned_text)
+        if match:
+            try:
+                parsed = json.loads(match.group(0))
+                if isinstance(parsed, dict):
+                    return parsed
+                raise ValueError("LLM output JSON must be an object")
+            except json.JSONDecodeError:
+                pass
+
+        raise ValueError(f"No valid JSON found in metadata extraction response: {raw_text[:300]}")
+
+    async def extract_course_package(self, document_id: str, text: str, filename: str) -> CourseMetadata:
+        """Extract course metadata and starter questions in one HF call."""
+        logger.info(f"Extracting course package | document_id={document_id}")
+
+        try:
+            prompt = self._build_course_package_prompt(text, filename)
+            raw_output = await self._call_hf_api(prompt)
+
+            raw_json = self._extract_json(raw_output)
+            try:
+                if isinstance(raw_json, str):
+                    raw_json = json.loads(raw_json)
+            except json.JSONDecodeError as e:
+                logger.error(f"Failed to parse JSON string in course package: {str(e)}")
+                raise ValueError("Invalid JSON format in LLM response")
+
+            starter_questions = []
+            for q_data in raw_json.get("starter_questions", [])[:3]:
+                q_type_value = q_data.get("type", "prompt")
+                starter_questions.append(
+                    Question(
+                        type=QuestionType(q_type_value) if q_type_value in {t.value for t in QuestionType} else QuestionType.PROMPT,
+                        question=q_data.get("question", ""),
+                        options=q_data.get("options"),
+                        correct_answer=q_data.get("correct_answer", ""),
+                        explanation=q_data.get("explanation", "No explanation provided."),
+                        hint=q_data.get("hint"),
+                    )
+                )
+
+            metadata = CourseMetadata(
+                course_id=document_id,
+                course_title=raw_json.get("course_title", "Unknown Course"),
+                course_instructor=raw_json.get("course_instructor"),
+                course_description=raw_json.get("course_description", "No description available"),
+                course_details=raw_json.get("course_details", []),
+                starter_questions=starter_questions,
+            )
+
+            logger.info(
+                f"Course package extracted | document_id={document_id} | "
+                f"title={metadata.course_title} | starter_questions={len(starter_questions)}"
+            )
+            return metadata
+
+        except Exception as e:
+            logger.error(f"Course package extraction failed: {str(e)}")
+            return CourseMetadata(
+                course_id=document_id,
+                course_title=filename.replace(".pdf", "").replace("_", " ").strip(),
+                course_instructor=None,
+                course_description="Course content uploaded to EmoLearn platform",
+                course_details=["General course content"],
+                starter_questions=[],
+            )
 
     async def extract_course_package(self, document_id: str, text: str, filename: str) -> CourseMetadata:
         """Extract course metadata and starter questions in one HF call."""
@@ -151,64 +288,100 @@ Sample: {sample}
             )
 
     async def extract_metadata(self, document_id: str, text: str, filename: str) -> CourseMetadata:
-        logger.info(f"Extracting metadata | document_id={document_id}")
+        """
+        Extract course metadata from document text using LLM.
+
+        Args:
+            document_id: The document ID
+            text: Full extracted text from PDF
+            filename: Original filename
+
+        Returns:
+            CourseMetadata object
+        """
+        logger.info(f"Extracting course metadata | document_id={document_id}")
 
         try:
-            prompt = self._build_metadata_prompt(text, filename)
-            raw = await self._call_hf_api(prompt)
-            meta = self._extract_json(raw)
+            return await self.extract_course_package(document_id, text, filename)
 
-            pool = await self.quiz_generator.generate_question_pool(document_id)
-
-            return CourseMetadata(
-                course_id=document_id,
-                course_title=meta.get("course_title", filename),
-                course_instructor=meta.get("course_instructor"),
-                course_description=meta.get("course_description", ""),
-                course_details=meta.get("course_details", []),
-                question_pool=pool,
-            )
         except Exception as e:
-            logger.error(f"Extraction failed: {e}")
+            logger.error(f"Metadata extraction failed: {e}")
             return CourseMetadata(
                 course_id=document_id,
-                course_title=filename.replace(".pdf", ""),
+                course_title=filename.replace(".pdf", "").replace("_", " ").strip(),
                 course_instructor=None,
-                course_description="Course content",
-                course_details=["General"],
-                question_pool=[],
+                course_description="Course content uploaded to EmoLearn platform",
+                course_details=["General course content"],
+                starter_questions=[],
             )
 
     async def store_metadata_in_firebase(self, metadata: CourseMetadata) -> bool:
+        """
+        Store course metadata in Firebase.
+
+        Storage structure:
+          /courses/{course_id}/metadata
+
+        Args:
+            metadata: CourseMetadata object
+
+        Returns:
+            True if storage succeeded
+        """
         try:
             db = get_db()
+            
             db.collection("courses").document(metadata.course_id).set(
                 metadata.to_firestore_dict()
             )
-            redis = await get_redis()
-            await redis.set_json(self._cache_key(metadata.course_id), metadata.to_firestore_dict(), ttl=TTL_QUIZ_REGISTRY)
-            logger.info(f"Stored | course_id={metadata.course_id} | pool_size={len(metadata.question_pool)}")
+            redis_client = await get_redis()
+            await redis_client.set_json(
+                self._cache_key(metadata.course_id),
+                metadata.to_firestore_dict(),
+                ttl=TTL_QUIZ_REGISTRY,
+            )
+
+            logger.info(f"Course metadata stored in Firebase | course_id={metadata.course_id}")
             return True
+
         except Exception as e:
-            logger.error(f"Store failed: {e}")
+            logger.error(f"Failed to store course metadata in Firebase: {e}")
             return False
 
     async def get_metadata_from_firebase(self, course_id: str) -> CourseMetadata | None:
+        """
+        Retrieve course metadata from Firebase.
+
+        Args:
+            course_id: The course ID
+
+        Returns:
+            CourseMetadata if found, None otherwise
+        """
         try:
-            redis = await get_redis()
-            cached = await redis.get_json(self._cache_key(course_id))
+            redis_client = await get_redis()
+            cached = await redis_client.get_json(self._cache_key(course_id))
             if cached:
                 return CourseMetadata.from_firestore_dict(cached)
 
             db = get_db()
             doc = db.collection("courses").document(course_id).get()
+
             if doc.exists:
-                meta = CourseMetadata.from_firestore_dict(doc.to_dict())
-                await redis.set_json(self._cache_key(course_id), meta.to_firestore_dict(), ttl=TTL_QUIZ_REGISTRY)
-                return meta
+                metadata = CourseMetadata.from_firestore_dict(doc.to_dict())
+                await redis_client.set_json(
+                    self._cache_key(course_id),
+                    metadata.to_firestore_dict(),
+                    ttl=TTL_QUIZ_REGISTRY,
+                )
+                logger.info(f"Course metadata retrieved from Firebase | course_id={course_id}")
+                return metadata
+
+            logger.warning(f"Course metadata not found | course_id={course_id}")
             return None
+
         except Exception as e:
-            logger.error(f"Get failed: {e}")
+            logger.error(f"Failed to retrieve course metadata from Firebase: {e}")
             return None
 
 
@@ -216,6 +389,7 @@ _course_service_instance = None
 
 
 async def get_course_service() -> CourseService:
+    """Get or create singleton CourseService instance."""
     global _course_service_instance
     if _course_service_instance is None:
         _course_service_instance = CourseService()

@@ -230,6 +230,20 @@ class QuestionRegistry:
         metadata = await self.get(question_id)
         return metadata.difficulty if metadata else "medium"
 
+    async def get_questions_by_quiz(self, quiz_id: str) -> list[QuestionMetadata]:
+        """
+        Get all questions for a specific quiz.
+        This is a best-effort scan - not indexed, so use sparingly.
+        
+        Returns:
+            List of QuestionMetadata for the quiz
+        """
+        results = []
+        for metadata in self._local_cache.values():
+            if metadata.quiz_id == quiz_id:
+                results.append(metadata)
+        return results
+
     # ─────────────────────────────────────────────────────────────────────────
     # Cleanup
     # ─────────────────────────────────────────────────────────────────────────

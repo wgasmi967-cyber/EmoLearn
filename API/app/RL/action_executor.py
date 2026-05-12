@@ -40,8 +40,8 @@ from app.services.quiz_generator import QuizGeneratorService
 from app.services.session_manager import SessionManager
 from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry
-from app.services.question_delivery_service import get_delivery_service
 from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
+from app.services.generation_memory import get_generation_memory
 from app.utils.logger import logger
 
 
@@ -51,11 +51,17 @@ class ActionExecutor:
     Coordinates between QuizGenerator, SessionManager, and Firestore.
     """
 
-    def __init__(self, quiz_generator: Optional[QuizGeneratorService] = None, session_manager: Optional[SessionManager] = None):
+    def __init__(
+        self,
+        quiz_generator: Optional[QuizGeneratorService] = None,
+        session_manager: Optional[SessionManager] = None,
+    ):
         if quiz_generator is None:
             from app.main import get_vector_store_manager
 
-            quiz_generator = QuizGeneratorService(vector_store_manager=get_vector_store_manager())
+            quiz_generator = QuizGeneratorService(
+                vector_store_manager=get_vector_store_manager(),
+            )
 
         self.quiz_generator = quiz_generator
         self.session_manager = session_manager or SessionManager()
@@ -167,12 +173,23 @@ class ActionExecutor:
             )
 
             if not (current_question_meta and current_question_meta.is_last_question):
-                # NEW FLOW: Select question from pool instead of generating
-                delivery_service = await get_delivery_service()
-                question = await delivery_service.select_question(
-                    session_id=session_id,
+                # Get or create generation memory for session diversity
+                gen_mem = await get_generation_memory(
+                    await get_redis(),
+                    session_id,
+                )
+                # Wire session_id to quiz_generator for memory integration
+                self.quiz_generator.session_id = session_id
+
+                question = await self._generate_next_question(
+                    user_id=user_id,
                     difficulty=resolved_difficulty,
                     question_type=action_bundle.get("question_type", "radio"),
+                    document_id=document_id,
+                    quiz_id=resolved_quiz_id,
+                    question_order=next_question_order,
+                    is_last_question=action_bundle.get("end_session", False),
+                    fallback_difficulty=current_ks.current_difficulty if current_ks else "medium",
                 )
 
                 if question:
@@ -184,23 +201,22 @@ class ActionExecutor:
                     )
                     redis_client = await get_redis()
                     queue_key = f"qsess:{session_id}"
-                    next_question_order = (current_ks.questions_completed if current_ks else 0) + 1
                     queued_question = {
                         "question_id": question.get("question_id"),
                         "quiz_id": resolved_quiz_id,
                         "course_id": resolved_course_id,
                         "question_order": next_question_order,
                         "question_payload": question,
-                        "is_last_question": action_bundle.get("end_session", False),
+                        "is_last_question": question.get("is_last_question", False),
                     }
                     await redis_client.rpush(queue_key, json.dumps(queued_question), ttl=TTL_QUIZ_REGISTRY)
                     logger.info(
                         f"QUESTION_PREFETCHED | user_id={user_id} | quiz_id={resolved_quiz_id} | "
                         f"question_order={next_question_order} | question_id={question.get('question_id')} | "
-                        f"is_last_question={action_bundle.get('end_session', False)}"
+                        f"is_last_question={question.get('is_last_question', False)}"
                     )
 
-                    # Use pre-generated hint from pool question
+                    # Use pre-generated hint from quiz
                     hint = question.get("hint")
                     if hint and action_bundle.get("trigger_hint", False):
                         response["hint"] = hint

@@ -1,31 +1,42 @@
 """
 app/services/quiz_generator.py
-──────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────
 Quiz generation service.
-Single source of question generation - reuses RAGAgent.
-──────────────────────────────────────────────────────────────────────────
+
+This service layer sits between the API routes and the RAG agent.
+It handles:
+  - Calling the RAG agent to generate quizzes
+  - Question generation on-demand for session flow
+  - Generation memory integration for diversity
+
+SESSION FLOW:
+  1. POST /session/start → loads starter_questions from Firestore → Redis queue
+  2. POST /affect/log/action → RL decides → generates next question → Redis queue
+  3. GET /session/next → pops from Redis queue → returns to frontend
+
+NOTE: No caching needed. Questions generated speculatively via /log_action,
+stored in Redis queue, retrieved via /session/next.
+──────────────────────────────────────────────────────────
 """
 
-from typing import List, Optional
+from typing import Optional
 
 from app.rag.rag_agent import RAGAgent
 from app.rag.retriever import DocumentRetriever
 from app.rag.vector_store import VectorStoreManager
-from app.schemas.quiz_schema import Quiz, Question, QuestionType, DifficultyLevel
+from app.schemas.quiz_schema import Quiz, Question
 from app.schemas.request_schema import QuizGenerationRequest
 from app.services.question_registry import get_question_registry
-from app.services.question_pool_validator import get_validator
+from app.services.generation_memory import (
+    get_generation_memory,
+    initialize_generation_memory,
+    append_generation_metadata,
+    extract_formulation_from_question_type,
+    seed_memory_from_question_registry,
+    GenerationMemory,
+)
+from app.services.redis_client import get_redis
 from app.utils.logger import logger
-
-
-# Required distribution for 30-question pool
-POOL_DISTRIBUTION = {
-    "easy": {"total": 10, "radio": 6, "multiple_choice": 4, "fill_blank": 0, "prompt": 0},
-    "medium": {"total": 12, "radio": 3, "multiple_choice": 5, "fill_blank": 3, "prompt": 1},
-    "hard": {"total": 8, "radio": 1, "multiple_choice": 3, "fill_blank": 0, "prompt": 4},
-}
-
-POOL_TOTAL = 30
 
 
 class QuizGeneratorService:
@@ -34,10 +45,46 @@ class QuizGeneratorService:
     Acts as the bridge between API routes and the RAG agent.
     """
 
-    def __init__(self, vector_store_manager: VectorStoreManager):
+    def __init__(
+        self,
+        vector_store_manager: VectorStoreManager,
+        session_id: Optional[str] = None,
+    ):
         retriever = DocumentRetriever(vector_store_manager=vector_store_manager)
+        self.session_id = session_id
         self.rag_agent = RAGAgent(retriever=retriever)
         logger.info("QuizGeneratorService initialized")
+
+    async def _get_generation_memory(self) -> Optional[GenerationMemory]:
+        """Get generation memory for current session."""
+        if not self.session_id:
+            return None
+        redis_client = await get_redis()
+        return await get_generation_memory(redis_client, self.session_id)
+
+    async def _init_generation_memory(self) -> GenerationMemory:
+        """Initialize generation memory for current session."""
+        if not self.session_id:
+            return GenerationMemory()
+        redis_client = await get_redis()
+        return await initialize_generation_memory(redis_client, self.session_id)
+
+    async def _update_generation_memory(
+        self,
+        concept: str,
+        question_type: str,
+    ) -> Optional[GenerationMemory]:
+        """Update generation memory after question generation."""
+        if not self.session_id:
+            return None
+        redis_client = await get_redis()
+        formulation = extract_formulation_from_question_type(question_type)
+        return await append_generation_metadata(
+            redis_client,
+            self.session_id,
+            concept,
+            formulation,
+        )
 
     async def generate_starting_questions(self, request: QuizGenerationRequest) -> Quiz:
         """
@@ -55,10 +102,18 @@ class QuizGeneratorService:
             num_questions=2,
         )
 
+        generation_memory = None
+        if self.session_id:
+            redis_client = await get_redis()
+            generation_memory = await get_generation_memory(redis_client, self.session_id)
+            if generation_memory is None:
+                generation_memory = await initialize_generation_memory(redis_client, self.session_id)
+
         quiz = await self.rag_agent.generate_quiz(
             document_id=starting_request.document_id,
             difficulty=starting_request.difficulty,
             num_questions=starting_request.num_questions,
+            generation_memory=generation_memory,
         )
 
         registry = await get_question_registry()
@@ -74,6 +129,11 @@ class QuizGeneratorService:
                 difficulty=difficulty,
                 skill=skill,
             )
+            if self.session_id:
+                formulation = extract_formulation_from_question_type(
+                    question.type.value if hasattr(question.type, 'value') else str(question.type)
+                )
+                await self._update_generation_memory(skill, formulation)
 
         logger.info(f"Registered {len(quiz.questions)} starting questions")
         return quiz
@@ -114,6 +174,22 @@ class QuizGeneratorService:
                 f"course_id={course_id}"
             )
 
+            generation_memory = None
+            if self.session_id:
+                redis_client = await get_redis()
+                generation_memory = await get_generation_memory(redis_client, self.session_id)
+                if generation_memory is None:
+                    generation_memory = await seed_memory_from_question_registry(
+                        redis_client,
+                        self.session_id,
+                        quiz_id,
+                    )
+                    if generation_memory is None or (
+                        not generation_memory.recent_concepts and 
+                        not generation_memory.recent_formulations
+                    ):
+                        generation_memory = await initialize_generation_memory(redis_client, self.session_id)
+
             temp_request = QuizGenerationRequest(
                 document_id=course_id,
                 difficulty=effective_difficulty,
@@ -125,6 +201,7 @@ class QuizGeneratorService:
                 difficulty=temp_request.difficulty,
                 num_questions=temp_request.num_questions,
                 question_type=question_type,
+                generation_memory=generation_memory,
             )
 
             if not quiz.questions:
@@ -148,82 +225,16 @@ class QuizGeneratorService:
                 is_last_question=is_last_question,
             )
 
+            if self.session_id:
+                formulation = extract_formulation_from_question_type(question_type)
+                await self._update_generation_memory(skill, formulation)
+
             logger.info(f"Next question generated | question_id={question.question_id}")
             return question.model_dump()
 
         except Exception as e:
             logger.error(f"Failed to generate next question: {e}")
             return None
-
-    async def generate_question_pool(
-        self,
-        document_id: str,
-    ) -> List[Question]:
-        """
-        Generate full 30-question pool with enforced distribution.
-        Uses 3 batch calls with index ranges to avoid redundancy.
-        """
-        logger.info(f"Generating question pool | document_id={document_id}")
-
-        all_questions = []
-        batch_ranges = [(0, 10), (10, 20), (20, 30)]
-
-        for batch_idx, (start, end) in enumerate(batch_ranges):
-            logger.info(f"Pool batch {batch_idx + 1}/3 | range={start}-{end}")
-
-            batch_dist = self._get_batch_distribution(batch_idx)
-
-            for difficulty_key, spec in batch_dist.items():
-                if spec["total"] == 0:
-                    continue
-
-                difficulty = DifficultyLevel(difficulty_key)
-
-                for q_type_str, count in spec.items():
-                    if q_type_str == "total" or count == 0:
-                        continue
-
-                    q_type = QuestionType(q_type_str)
-
-                    quiz = await self.rag_agent.generate_quiz_with_index_range(
-                        document_id=document_id,
-                        difficulty=difficulty,
-                        num_questions=count,
-                        question_type=q_type_str,
-                        start_chunk=start,
-                    )
-
-                    for q in quiz.questions:
-                        q.type = q_type
-
-                    all_questions.extend(quiz.questions)
-
-        validator = get_validator()
-        validator.validate(all_questions, raise_on_invalid=True)
-
-        logger.info(f"Pool generated | document_id={document_id} | questions={len(all_questions)}")
-        return all_questions
-
-    def _get_batch_distribution(self, batch_index: int) -> dict:
-        """Get distribution spec for each batch."""
-        if batch_index == 0:
-            return {
-                "easy": {"total": 6, "radio": 4, "multiple_choice": 2, "fill_blank": 0, "prompt": 0},
-                "medium": {"total": 4, "radio": 1, "multiple_choice": 2, "fill_blank": 1, "prompt": 0},
-                "hard": {"total": 0, "radio": 0, "multiple_choice": 0, "fill_blank": 0, "prompt": 0},
-            }
-        elif batch_index == 1:
-            return {
-                "easy": {"total": 4, "radio": 2, "multiple_choice": 2, "fill_blank": 0, "prompt": 0},
-                "medium": {"total": 6, "radio": 2, "multiple_choice": 2, "fill_blank": 1, "prompt": 1},
-                "hard": {"total": 0, "radio": 0, "multiple_choice": 0, "fill_blank": 0, "prompt": 0},
-            }
-        else:
-            return {
-                "easy": {"total": 0, "radio": 0, "multiple_choice": 0, "fill_blank": 0, "prompt": 0},
-                "medium": {"total": 2, "radio": 0, "multiple_choice": 1, "fill_blank": 1, "prompt": 0},
-                "hard": {"total": 8, "radio": 1, "multiple_choice": 3, "fill_blank": 0, "prompt": 4},
-            }
 
 
 def _extract_skill(question: Question) -> str:

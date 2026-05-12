@@ -31,6 +31,7 @@ from app.api.routes import router
 # refactor settings and logger to utils for cleaner imports
 from app.affect.affect_router import router as affect_router
 from app.api.gamification_routes import router as gamification_router
+from app.api.notifications import router as notifications_router
 from app.utils.config import settings
 from app.utils.logger import logger
 from app.rag.embeddings import get_embedding_model
@@ -122,10 +123,10 @@ async def lifespan(app: FastAPI):
 # ── FastAPI App Instance ───────────────────────────────────────────────────────
 
 app = FastAPI(
-    title="RAG Quiz Generation Service",
+    title="EmoLearn : Emotion-Aware Gamified Learning companion",
     description=(
         "A production-ready RAG-based quiz generation system. "
-        "Upload course PDFs and generate intelligent quizzes using "
+        "Upload course PDFs and generate intelligent quizzes using  "
         "Retrieval-Augmented Generation with HuggingFace LLMs."
     ),
     version="1.0.0",
@@ -194,6 +195,7 @@ def get_vector_store_manager() -> VectorStoreManager:
 app.include_router(router)
 app.include_router(affect_router)
 app.include_router(gamification_router)
+app.include_router(notifications_router)
 
 
 # ── Root Endpoint ──────────────────────────────────────────────────────────────

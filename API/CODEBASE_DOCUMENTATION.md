@@ -76,10 +76,6 @@ Important identifiers:
 - `quiz_id`: prepared-question grouping identifier
 
 ## 4. Sequence Diagram
-
-```mermaid
-sequenceDiagram
-    autonumber
     actor Frontend
     participant Upload as POST /documents/upload
     participant Start as POST /session/start
@@ -133,7 +129,11 @@ Responsibilities:
 
 - expose the HTTP endpoints
 - initialize the session when a course is selected
-- seed the queue with starter questions
+- seed th
+
+```mermaid
+sequenceDiagram
+    autonumbere queue with starter questions
 - return already prepared questions from the queue
 
 Current endpoints:
