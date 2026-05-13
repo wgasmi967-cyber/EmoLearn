@@ -35,6 +35,13 @@ from app.utils.logger import logger
 
 router = APIRouter()
 
+# Include chat router (if available)
+try:
+    from app.chat.routes import router as chat_router
+    router.include_router(chat_router)
+except Exception as _e:
+    logger.warning(f"Chat router not loaded: {_e}")
+
 
 def get_vector_store_manager() -> VectorStoreManager:
     """Return the shared vector store manager created in app.main."""
