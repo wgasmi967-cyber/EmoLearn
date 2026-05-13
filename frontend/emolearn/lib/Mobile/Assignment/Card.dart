@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart' hide Radio;
 import 'package:provider/provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import '../../providers/gamification_provider.dart';
 import 'package:emolearn/services/emotion_service.dart';
 import 'dart:async';
@@ -168,24 +167,11 @@ class _CardWidgetState extends State<CardWidget> {
   Future<void> _startEmotionRecordingForQuestion() async {
     await _emotionSub?.cancel();
 
-    // ── Request Camera Permission ──
-    try {
-      final status = await Permission.camera.request();
-      if (status != PermissionStatus.granted) {
-        debugPrint('LIVE_EMOTION[$questionId]: camera permission denied');
-        return;
-      }
-    } catch (e) {
-      debugPrint('LIVE_EMOTION[$questionId]: permission_handler error: $e');
-      debugPrint(
-        '💡 TIP: If you see MissingPluginException, you MUST stop the app and run "flutter run" again.',
-      );
-      // Fallback: try to start anyway if permission check fails (might be handled by native)
-    }
-
     _emotionSub = EmotionService.events.listen((line) {
       debugPrint('LIVE_EMOTION[$questionId]: $line');
     });
+
+    EmotionService.configureSession(sessionId: _resolveEmotionSessionId());
 
     final started = await EmotionService.startRecording();
     if (!started) {
@@ -193,6 +179,24 @@ class _CardWidgetState extends State<CardWidget> {
     } else {
       debugPrint('EMOTION[$questionId]: recording started');
     }
+  }
+
+  String _resolveEmotionSessionId() {
+    final dynamic quizSessionId = widget.quiz['quiz_id'];
+    if (quizSessionId is String && quizSessionId.trim().isNotEmpty) {
+      return quizSessionId.trim();
+    }
+
+    final dynamic sessionId = widget.quiz['session_id'];
+    if (sessionId is String && sessionId.trim().isNotEmpty) {
+      return sessionId.trim();
+    }
+
+    if (questionId.trim().isNotEmpty) {
+      return questionId.trim();
+    }
+
+    return 'quiz_${DateTime.now().millisecondsSinceEpoch}';
   }
 
   void _loadQuestion() {
@@ -530,27 +534,6 @@ class _CardWidgetState extends State<CardWidget> {
     EmotionService.stopRecording();
     _gamificationProvider.stopQuizSession();
     super.dispose();
-  }
-
-  String _getSelectedAnswer() {
-    switch (type) {
-      case 'radio':
-        return selectedRadioOption ?? '';
-      case 'multiple_choice':
-        return selectedMultiOptions.join(',');
-      case 'truefalse':
-        return trueFalseAnswer?.toString() ?? '';
-      case 'prompt':
-        return promptAnswer;
-      default:
-        return '';
-    }
-  }
-
-  void _markFirstInteraction() {
-    if (_firstInteractionRecorded) return;
-    _firstInteractionRecorded = true;
-    widget.onFirstInteraction?.call();
   }
 
   @override

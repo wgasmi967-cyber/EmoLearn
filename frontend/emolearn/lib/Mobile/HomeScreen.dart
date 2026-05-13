@@ -390,7 +390,6 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                                       ),
                                     ],
                                   ),
-                                  onBackgroundImageError: (_, __) {},
                                 ),
                                 Container(
                                   width: double.infinity,

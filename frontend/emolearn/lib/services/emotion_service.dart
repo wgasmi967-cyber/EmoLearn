@@ -1,41 +1,47 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'emotion_detection_service.dart';
 
 class EmotionService {
-  static const MethodChannel _method = MethodChannel('com.emolearn/emotion');
-  static const EventChannel _events = EventChannel('com.emolearn/emotion_stream');
+  static final EmotionDetectionService _detector =
+      EmotionDetectionService.instance;
+  static String? _pendingSessionId;
+  static String? _pendingUserId;
 
-  static Stream<String>? _eventStream;
-
-  /// Starts the emotion recording Python process on the native side.
-  /// Returns true if the native side accepted the start command.
-  static Future<bool> startRecording() async {
-    try {
-      final res = await _method.invokeMethod<bool>('startRecording');
-      return res ?? false;
-    } on PlatformException catch (e) {
-      print('EmotionService.startRecording error: $e');
-      return false;
-    }
+  static void configureSession({required String sessionId, String? userId}) {
+    _pendingSessionId = sessionId;
+    _pendingUserId = userId;
   }
 
-  /// Stops the emotion recording process.
+  static Future<bool> startRecording() async {
+    if (_detector.isSessionRunning) {
+      return false;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    final userId = (_pendingUserId ?? user?.uid ?? '').trim();
+    final sessionId = (_pendingSessionId ?? '').trim();
+
+    if (userId.isEmpty || sessionId.isEmpty) {
+      return false;
+    }
+
+    unawaited(
+      _detector.captureAndSendResult(userId: userId, sessionId: sessionId),
+    );
+    return true;
+  }
+
   static Future<bool> stopRecording() async {
     try {
-      final res = await _method.invokeMethod<bool>('stopRecording');
-      return res ?? false;
-    } on PlatformException catch (e) {
-      print('EmotionService.stopRecording error: $e');
+      await _detector.stopCurrentSession();
+      return true;
+    } catch (_) {
       return false;
     }
   }
 
-  /// Stream of stdout lines (as strings) emitted by the native Python process.
-  static Stream<String> get events {
-    _eventStream ??= _events
-        .receiveBroadcastStream()
-        .map((dynamic event) => event?.toString() ?? '');
-    return _eventStream!;
-  }
+  static Stream<String> get events => _detector.logs;
 }

@@ -19,17 +19,20 @@ needing to know about the other.
 
 import os
 import uuid
-from pathlib import Path
 
-from pypdf import PdfReader
+from pypdf import PdfReader  # pyright: ignore[reportMissingImports]
+from langchain_core.documents import Document
 
-from app.rag.chunker import DocumentChunker
-from app.rag.vector_store import VectorStoreManager
-from app.services.course_service import get_course_service
-from app.services.question_registry import get_question_registry, infer_skill_from_question_text
-from app.schemas.quiz_schema import DocumentUploadResponse
-from app.utils.config import settings
-from app.utils.logger import logger
+from ..rag.chunker import DocumentChunker
+from ..rag.vector_store import VectorStoreManager
+from .course_service import get_course_service
+from .question_registry import (
+    get_question_registry,
+    infer_skill_from_question_text,
+)
+from ..schemas.quiz_schema import DocumentUploadResponse
+from ..utils.config import settings
+from loguru import logger
 
 
 class DocumentProcessor:
@@ -45,8 +48,8 @@ class DocumentProcessor:
         Args:
             vector_store_manager: Shared VectorStoreManager instance (injected via DI)
         """
-        self.chunker = DocumentChunker()
-        self.vector_store_manager = vector_store_manager
+        self.chunker: DocumentChunker = DocumentChunker()
+        self.vector_store_manager: VectorStoreManager = vector_store_manager
 
         # Ensure upload directory exists
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
@@ -70,9 +73,14 @@ class DocumentProcessor:
         file_path = os.path.join(settings.UPLOAD_DIR, safe_filename)
 
         with open(file_path, "wb") as f:
-            f.write(file_bytes)
+            _ = f.write(file_bytes)
 
-        logger.info(f"PDF saved | document_id={document_id} | path={file_path}")
+        logger.info(
+            "PDF saved | document_id={} | filename={} | path={}",
+            document_id,
+            filename,
+            file_path,
+        )
         return document_id, file_path
 
     def _extract_text_from_pdf(self, file_path: str) -> str:
@@ -94,7 +102,7 @@ class DocumentProcessor:
         Raises:
             ValueError: if PDF is empty or unreadable
         """
-        logger.info(f"Extracting text from PDF: {file_path}")
+        logger.info("Extracting text from PDF: {}", file_path)
 
         reader = PdfReader(file_path)
 
@@ -102,25 +110,28 @@ class DocumentProcessor:
             raise ValueError("PDF has no pages")
 
         # Extract text from each page and join with newlines
-        all_text = []
+        all_text: list[str] = []
         for page_num, page in enumerate(reader.pages):
             page_text = page.extract_text()
             if page_text:
                 all_text.append(page_text)
             else:
-                logger.warning(f"Page {page_num + 1} returned no text (may be a scanned image)")
+                logger.warning(
+                    "Page {} returned no text (may be a scanned image)",
+                    page_num + 1,
+                )
 
         full_text = "\n\n".join(all_text)
 
         if not full_text.strip():
             raise ValueError(
-                "Could not extract any text from this PDF. "
-                "If it's a scanned document, OCR processing is required."
+                "Could not extract any text from this PDF. If it's a scanned document, OCR processing is required."
             )
 
         logger.info(
-            f"Text extraction complete | {len(reader.pages)} pages | "
-            f"{len(full_text)} characters extracted"
+            "Text extraction complete | {} pages | {} characters extracted",
+            len(reader.pages),
+            len(full_text),
         )
         return full_text
 
@@ -142,7 +153,11 @@ class DocumentProcessor:
         Returns:
             DocumentUploadResponse with document_id, course metadata, and chunk count
         """
-        logger.info(f"Starting document processing | filename={filename} | size={len(file_bytes)} bytes")
+        logger.info(
+            "Starting document processing | filename={} | size={} bytes",
+            filename,
+            len(file_bytes),
+        )
 
         # ── Step 1: Save PDF to disk ───────────────────────────────────────────
         document_id, file_path = self._save_pdf(file_bytes, filename)
@@ -151,7 +166,7 @@ class DocumentProcessor:
         text = self._extract_text_from_pdf(file_path)
 
         # ── Step 3: Chunk the text ─────────────────────────────────────────────
-        chunks = self.chunker.chunk_text(
+        chunks: list[Document] = self.chunker.chunk_text(
             text=text,
             document_id=document_id,
             filename=filename,
@@ -175,26 +190,28 @@ class DocumentProcessor:
         )
 
         # ── Step 6: Store course metadata in Firebase ──────────────────────────
-        await course_service.store_metadata_in_firebase(metadata)
+        _ = await course_service.store_metadata_in_firebase(metadata)
 
         # Register starter questions in question registry
         if metadata.starter_questions:
             registry = await get_question_registry()
             for idx, question in enumerate(metadata.starter_questions, start=1):
-                await registry.register(
+                _ = await registry.register(
                     question_id=question.question_id,
                     quiz_id=document_id,
                     course_id=document_id,
                     difficulty="medium",
                     skill=infer_skill_from_question_text(question.question),
                     question_order=idx,
-                    question_payload=question.model_dump(),
+                    question_payload=question.model_dump(),  # pyright: ignore[reportUnknownMemberType]
                     is_last_question=question.is_last_question,
                 )
 
         logger.info(
-            f"Document processing complete | document_id={document_id} | "
-            f"{len(chunks)} chunks indexed | starter_questions={len(metadata.starter_questions)}"
+            "Document processing complete | document_id={} | {} chunks indexed | starter_questions={}",
+            document_id,
+            len(chunks),
+            len(metadata.starter_questions),
         )
 
         return DocumentUploadResponse(

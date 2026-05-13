@@ -187,7 +187,7 @@ def main():
         
         # We wrap imshow in a try-except because it fails in headless/mobile environments
         try:
-            cv2.imshow("Emotion Capture", frame)
+            cv2.imshow("Emotion CapSSture", frame)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 print("Recording interrupted by user.")
                 break

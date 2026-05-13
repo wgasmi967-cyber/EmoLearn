@@ -37,6 +37,8 @@ from app.schemas.gamification_schema import (
 )
 from app.services.firebase_client import get_db
 from app.utils.logger import logger
+import os
+import httpx
 
 
 class GamificationService:
@@ -200,6 +202,44 @@ class GamificationService:
             logger.info(f"Badges unlocked for {state.user_id}: {new_badges}")
         return new_badges
 
+    async def _notify_badge_unlocks(self, user_id: str, badge_ids: list[str]) -> None:
+        """Call POST /notifications/send for each unlocked badge.
+
+        Uses `API_BASE_URL` env var if set, otherwise defaults to http://localhost:8000.
+        Failure to send is logged but does not raise (best-effort).
+        """
+        if not badge_ids:
+            return
+
+        base = os.getenv("API_BASE_URL", "http://localhost:8000")
+        url = f"{base.rstrip('/')}/notifications/send"
+
+        async with httpx.AsyncClient() as client:
+            for bid in badge_ids:
+                badge_def = BADGE_DEFINITIONS.get(bid)
+                if not badge_def:
+                    logger.warning(f"Unknown badge id for notification: {bid}")
+                    continue
+
+                title = "Badge Unlocked! 🏅"
+                body = f"{badge_def.name} — {badge_def.description}"
+                payload = {
+                    "userId": user_id,
+                    "title": title,
+                    "body": body,
+                    "type": "badge_unlocked",
+                    "data": {"badgeId": bid, "badgeName": badge_def.name},
+                }
+
+                try:
+                    resp = await client.post(url, json=payload, timeout=5.0)
+                    if resp.status_code >= 400:
+                        logger.warning(
+                            f"Notification POST failed for user={user_id} badge={bid} status={resp.status_code} body={resp.text}"
+                        )
+                except Exception as e:
+                    logger.warning(f"Failed to send badge notification for {user_id} {bid}: {e}")
+
     async def on_answer_submitted(
         self,
         user_id: str,
@@ -238,8 +278,13 @@ class GamificationService:
 
         new_badges = await self._process_badges(state)
         result.new_badges = new_badges
-
         await self._save_player_state(state)
+
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
 
         logger.info(f"Answer submitted for {user_id}: correct={correct}, xp={xp_amount}")
         return result
@@ -324,6 +369,12 @@ class GamificationService:
 
         await self._save_player_state(state)
 
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
+
         logger.info(f"Session completed for {user_id}: +{xp_amount} XP, accuracy={accuracy}, badges={new_badges}")
         return result
 
@@ -374,6 +425,12 @@ class GamificationService:
 
         await self._save_player_state(state)
 
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, result.new_badges if result.new_badges else [])
+        except Exception:
+            pass
+
         logger.info(f"Login for {user_id}: streak={state.current_streak}, +{xp_amount} XP")
         return result
 
@@ -389,6 +446,12 @@ class GamificationService:
         result.new_badges = new_badges
 
         await self._save_player_state(state)
+
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
 
         logger.info(f"Document uploaded by {user_id}: +15 XP")
         return result
@@ -409,6 +472,12 @@ class GamificationService:
 
         await self._save_player_state(state)
 
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
+
         logger.info(f"Course {course_id} completed by {user_id}: +100 XP")
         return result
 
@@ -421,6 +490,12 @@ class GamificationService:
         new_badges = await self._process_badges(state)
 
         await self._save_player_state(state)
+
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
 
         logger.info(f"Course {course_id} joined by {user_id}")
         return XPChange(
@@ -444,6 +519,12 @@ class GamificationService:
 
         await self._save_player_state(state)
 
+        # Notify user about new badges (best-effort)
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
+
         logger.info(f"Speed round completed by {user_id}: +20 XP")
         return result
 
@@ -459,6 +540,10 @@ class GamificationService:
 
         if new_badges:
             logger.info(f"Study time badge unlock for {user_id}: {new_badges}")
+            try:
+                await self._notify_badge_unlocks(user_id, new_badges)
+            except Exception:
+                pass
 
     async def get_global_leaderboard(self, limit: int = 50) -> LeaderboardResponse:
         """Get global leaderboard sorted by total XP."""
@@ -561,6 +646,52 @@ class GamificationService:
 
         count = sum(1 for _ in docs)
         return count + 1
+
+    async def evaluate_emotion_performance(
+        self,
+        user_id: str,
+        vector: dict[str, float],
+        frames_with_face: int,
+        dominant_emotion: str,
+    ) -> list[str]:
+        """Evaluate emotion-session based badge unlocks.
+
+        Current rule:
+        - focus_master: at least 5 detected-face frames, dominant happy,
+          and happy probability >= 0.70.
+        """
+        state = await self.get_player_state(user_id)
+        new_badges: list[str] = []
+
+        happy_score = float(vector.get("happy", 0.0))
+
+        if (
+            frames_with_face >= 5
+            and dominant_emotion == "happy"
+            and happy_score >= 0.70
+            and "focus_master" not in state.unlocked_badges
+        ):
+            new_badges.append("focus_master")
+
+        if not new_badges:
+            return []
+
+        state.unlocked_badges.extend(new_badges)
+        await self._save_player_state(state)
+
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
+
+        logger.info(
+            "Emotion badge unlock for %s: %s | vector=%s | frames=%s",
+            user_id,
+            new_badges,
+            vector,
+            frames_with_face,
+        )
+        return new_badges
 
 
 _gamification_service: Optional[GamificationService] = None

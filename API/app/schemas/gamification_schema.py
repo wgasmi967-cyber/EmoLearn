@@ -267,4 +267,11 @@ BADGE_DEFINITIONS: dict[str, BadgeDefinition] = {
         category="content",
         icon="🎯",
     ),
+    "focus_master": BadgeDefinition(
+        id="focus_master",
+        name="Focus Master",
+        description="Maintain strong positive focus in emotion sessions",
+        category="performance",
+        icon="🧭",
+    ),
 }

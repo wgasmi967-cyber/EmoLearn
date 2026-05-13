@@ -17,9 +17,7 @@ class ClassroomService {
     'email',
     'https://www.googleapis.com/auth/classroom.courses.readonly',
     'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
-    'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
     'https://www.googleapis.com/auth/classroom.announcements.readonly',
-    'https://www.googleapis.com/auth/drive.readonly',
   ];
 
   //  Connect Classroom & save everything to Firestore 
@@ -89,7 +87,6 @@ class ClassroomService {
 
         batch.set(ref, {
           'id': course['id'],
-          'source': 'classroom',
           'name': course['name'] ?? '',
           'section': course['section'] ?? '',
           'description': course['descriptionHeading'] ?? '',
@@ -101,27 +98,6 @@ class ClassroomService {
         });
       }
       await batch.commit();
-
-      // Sync PDF materials for each course into:
-      // users/{uid}/courses/{courseId}/materials/{materialId}
-      for (final course in courses) {
-        final courseId = (course['id'] ?? '').toString();
-        if (courseId.isEmpty) continue;
-
-        try {
-          final materials = await _fetchCoursePdfMaterials(
-            accessToken: accessToken,
-            courseId: courseId,
-          );
-          await _saveCourseMaterials(
-            uid: uid,
-            courseId: courseId,
-            materials: materials,
-          );
-        } catch (_) {
-          // Keep course sync successful even if one course material sync fails.
-        }
-      }
 
       return ClassroomResult.success(courses);
     } catch (e) {
@@ -191,12 +167,11 @@ class ClassroomService {
       'classroom': FieldValue.delete(),
     });
 
-    // Delete only Classroom-synced courses so uploaded chat materials stay intact.
+    // Delete all saved courses
     final courses = await FirebaseFirestore.instance
         .collection('users')
         .doc(uid)
         .collection('courses')
-      .where('source', isEqualTo: 'classroom')
         .get();
 
     final batch = FirebaseFirestore.instance.batch();

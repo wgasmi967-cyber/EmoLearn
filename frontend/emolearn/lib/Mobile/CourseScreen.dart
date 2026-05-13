@@ -172,11 +172,9 @@ class _CourseScreenState extends State<CourseScreen> {
                 ),
               ),
             ),
-          ];
-        },
-        body: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _activeTab(),
+            const SizedBox(height: 8),
+            Expanded(child: _activeTab()),
+          ],
         ),
       ),
     );
