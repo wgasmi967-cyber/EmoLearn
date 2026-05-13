@@ -21,6 +21,13 @@ class MainActivity : FlutterActivity() {
 	@Volatile
 	private var eventSink: EventChannel.EventSink? = null
 
+	private fun emitToFlutter(message: String?) {
+		val sink = eventSink ?: return
+		runOnUiThread {
+			sink.success(message)
+		}
+	}
+
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
 
@@ -60,11 +67,17 @@ class MainActivity : FlutterActivity() {
 			val assetPath = "flutter_assets/assets/emotion_vit_huggingface.py"
 			val input: InputStream = applicationContext.assets.open(assetPath)
 			val outFile = File(applicationContext.filesDir, "emotion_vit_huggingface.py")
+			
+			// FORCE REFRESH: Delete old script if it exists
+			if (outFile.exists()) {
+				outFile.delete()
+			}
+			
 			FileOutputStream(outFile).use { fos ->
 				input.copyTo(fos)
 			}
 
-			// Try to execute using device 'python' binary. If not available, fall back to fake emitter.
+			// Try to execute using device 'python' binary.
 			thread {
 				try {
 					val proc = Runtime.getRuntime().exec(arrayOf("python", outFile.absolutePath))
@@ -74,22 +87,13 @@ class MainActivity : FlutterActivity() {
 					val reader = proc.inputStream.bufferedReader()
 					var line: String?
 					while (reader.readLine().also { line = it } != null) {
-						eventSink?.success(line)
+						emitToFlutter(line)
 					}
 
 					// Wait for process completion
 					proc.waitFor()
 				} catch (e: Exception) {
-					// Fallback: emit simulated emotion outputs so Flutter receives data.
-					try {
-						var i = 0
-						while (i < 20 && eventSink != null) {
-							Thread.sleep(800)
-							eventSink?.success("{'emotion':'neutral','score':0.5}")
-							i++
-						}
-					} catch (_: InterruptedException) {
-					}
+					emitToFlutter("EMOTION_PROCESS_ERROR: ${e.message}")
 				} finally {
 					runningProcess = null
 				}

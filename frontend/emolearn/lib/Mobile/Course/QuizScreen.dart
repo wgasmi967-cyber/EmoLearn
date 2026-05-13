@@ -1,13 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:emolearn/services/backend_config.dart';
 
 import '../Assignment/Card.dart';
 import '../Assignment/Correct.dart';
 import '../Assignment/incorrect.dart';
+import 'package:emolearn/services/session_question_service.dart';
 
 class QuizScreen extends StatefulWidget {
   final Map<String, dynamic> sessionData;
@@ -24,26 +25,21 @@ class QuizScreen extends StatefulWidget {
 }
 
 class _QuizScreenState extends State<QuizScreen> {
+  static const Duration _actionLogTimeout = Duration(seconds: 10);
+  static const Duration _sessionEndTimeout = Duration(seconds: 10);
+  static const int _maxQuestionsPerSession = 20;
+
   late Map<String, dynamic> _currentQuestion;
   int _questionKeyVersion = 0;
+  int _answeredQuestionCount = 0;
   bool _isSubmitting = false;
+  bool _sessionEndRequested = false;
   DateTime _questionShownAt = DateTime.now();
   DateTime? _firstInteractionAt;
   bool _hintUsed = false;
+  final SessionQuestionService _questionService = SessionQuestionService();
 
-  String get _backendBaseUrl {
-    const configuredUrl = String.fromEnvironment('BACKEND_URL');
-    if (configuredUrl.isNotEmpty) {
-      return configuredUrl;
-    }
-    if (kIsWeb) {
-      return 'http://localhost:8000';
-    }
-    if (Platform.isAndroid) {
-      return 'http://10.208.194.116:8000';
-    }
-    return 'http://127.0.0.1:8000';
-  }
+  String get _backendBaseUrl => BackendConfig.baseUrl;
 
   @override
   void initState() {
@@ -267,21 +263,23 @@ class _QuizScreenState extends State<QuizScreen> {
       };
 
       // Step 1: Log the submission using /affect/log/action
-      final actionResponse = await http.post(
-        Uri.parse('$_backendBaseUrl/affect/log/action'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'user_id': userId,
-          'question_id': questionId,
-          'correct': answerData['isCorrect'] == true ? 1 : 0,
-          'hint_count': _hintUsed ? 1 : 0,
-          'attempt_count': 0,
-          'start_time': questionStartTime,
-          'end_time': questionEndTime,
-          'ms_first_response': responseTimeMs,
-          'fer_vector': ferVector,
-        }),
-      );
+      final actionResponse = await http
+          .post(
+            Uri.parse('$_backendBaseUrl/affect/log/action'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'user_id': userId,
+              'question_id': questionId,
+              'correct': answerData['isCorrect'] == true ? 1 : 0,
+              'hint_count': _hintUsed ? 1 : 0,
+              'attempt_count': 0,
+              'start_time': questionStartTime,
+              'end_time': questionEndTime,
+              'ms_first_response': responseTimeMs,
+              'fer_vector': ferVector,
+            }),
+          )
+          .timeout(_actionLogTimeout);
 
       if (!mounted) return;
 
@@ -292,29 +290,28 @@ class _QuizScreenState extends State<QuizScreen> {
         // Usually yes, to not block the user.
       }
 
-      // Step 2: Fetch next question using /session/next
-      final nextResponse = await http.get(
-        Uri.parse(
-          '$_backendBaseUrl/session/next?user_id=$userId&session_id=$sessionId&document_id=${courseId ?? ''}&quiz_id=${quizId ?? ''}',
-        ),
-        headers: {'Content-Type': 'application/json'},
-      );
+      _answeredQuestionCount += 1;
 
-      if (!mounted) return;
+      if (_answeredQuestionCount >= _maxQuestionsPerSession) {
+        await _endSessionAndExit(
+          userId: userId,
+          sessionId: sessionId,
+          reason: 'Question limit reached ($_maxQuestionsPerSession).',
+        );
+        return;
+      }
 
-      if (nextResponse.statusCode == 200) {
-        final nextQuestionData = _safeParseJson(nextResponse.body, {});
+      // Step 2: Wait for /session/next to return next question.
+      try {
+        final nextQuestionData = await _questionService
+            .fetchNextQuestionWithRetry(
+              userId: userId,
+              sessionId: sessionId,
+              documentId: courseId,
+              quizId: quizId,
+            );
 
-        if (nextQuestionData.isEmpty) {
-          // Quiz completed
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('Quiz completed!')));
-            Navigator.pop(context);
-          }
-          return;
-        }
+        if (!mounted) return;
 
         // Replace the current question with the next one so CardWidget remounts cleanly.
         setState(() {
@@ -324,9 +321,13 @@ class _QuizScreenState extends State<QuizScreen> {
           _firstInteractionAt = null;
           _hintUsed = false;
         });
-      } else {
-        _showError(_extractErrorMessage(nextResponse.body));
+      } on SessionQuestionTimeoutException catch (e) {
+        _showError(e.toString());
+      } catch (e) {
+        _showError('Error fetching next question: $e');
       }
+    } on TimeoutException {
+      _showError('Backend timeout while logging answer.');
     } catch (e) {
       _showError('Error: $e');
     } finally {
@@ -341,6 +342,66 @@ class _QuizScreenState extends State<QuizScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<Map<String, dynamic>?> _endSession({
+    required String userId,
+    required String sessionId,
+  }) async {
+    if (_sessionEndRequested) {
+      return null;
+    }
+    _sessionEndRequested = true;
+
+    try {
+      final uri = Uri.parse(
+        '$_backendBaseUrl/session/end',
+      ).replace(queryParameters: {'user_id': userId, 'session_id': sessionId});
+
+      final response = await http.post(uri).timeout(_sessionEndTimeout);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return _safeParseJson(response.body, {});
+      }
+
+      _showError('Session end failed: ${_extractErrorMessage(response.body)}');
+      return null;
+    } on TimeoutException {
+      _showError('Session end timeout.');
+      return null;
+    } catch (e) {
+      _showError('Session end error: $e');
+      return null;
+    }
+  }
+
+  Future<void> _endSessionAndExit({
+    required String userId,
+    required String sessionId,
+    required String reason,
+  }) async {
+    final result = await _endSession(userId: userId, sessionId: sessionId);
+    if (!mounted) return;
+
+    if (result != null && result.isNotEmpty) {
+      final xp = result['xp_earned'] ?? 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Session completed. +$xp XP. $reason')),
+      );
+    }
+
+    Navigator.of(context).pop();
+  }
+
+  Future<bool> _onWillPop() async {
+    final userId = widget.sessionData['user_id'] as String?;
+    final sessionId = widget.sessionData['session_id'] as String?;
+
+    if (userId != null && sessionId != null) {
+      await _endSession(userId: userId, sessionId: sessionId);
+    }
+
+    return true;
   }
 
   void _handleHintPressed() {
@@ -432,14 +493,17 @@ class _QuizScreenState extends State<QuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return CardWidget(
-      key: ValueKey(_questionKeyVersion),
-      quiz: {
-        'questions': [_currentQuestion],
-      },
-      onHintPressed: _handleHintPressed,
-      onFirstInteraction: _handleFirstInteraction,
-      submit: _isSubmitting ? null : _handleSubmit,
+    return WillPopScope(
+      onWillPop: _onWillPop,
+      child: CardWidget(
+        key: ValueKey(_questionKeyVersion),
+        quiz: {
+          'questions': [_currentQuestion],
+        },
+        onHintPressed: _handleHintPressed,
+        onFirstInteraction: _handleFirstInteraction,
+        submit: _isSubmitting ? null : _handleSubmit,
+      ),
     );
   }
 }

@@ -394,10 +394,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     BuildContext context,
     Map<String, dynamic> data,
   ) async {
+    final fileUrl = data['fileUrl'] as String? ?? '';
+    final driveFileId = data['driveFileId'] as String? ?? '';
     final documentId = data['driveFileId'] as String? ?? '';
     final title = data['title'] as String? ?? 'PDF';
 
-    if (documentId.isEmpty) {
+    if (fileUrl.isEmpty && documentId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not identify document for quiz generation.'),
@@ -414,13 +416,45 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
 
     try {
+      final accessToken = await _loadAccessToken();
+      if (accessToken == null || accessToken.isEmpty) {
+        throw Exception('Could not get access token.');
+      }
+
+      final sourceInfo = await _downloadPdfLocally(
+        accessToken: accessToken,
+        fileUrl: fileUrl,
+        title: title,
+        driveFileId: driveFileId,
+      );
+
+      if (sourceInfo.localPath == null || sourceInfo.localPath!.isEmpty) {
+        await _showPdfDebugDialog(context, title, sourceInfo.trace);
+        throw Exception('Could not download the classroom PDF locally.');
+      }
+
+      final uploadResult = await _uploadDocumentForQuiz(
+        filePath: sourceInfo.localPath!,
+        userMessage: 'Classroom quiz generation for $title',
+      );
+
+      if (uploadResult.documentId.isEmpty) {
+        throw Exception('Upload finished but no document id was returned.');
+      }
+
+      final sessionId =
+          'class_session_${widget.uid}_${DateTime.now().millisecondsSinceEpoch}';
+      final quizId =
+          'class_quiz_${uploadResult.documentId}_${DateTime.now().millisecondsSinceEpoch}';
+
       final response = await http.post(
-        Uri.parse('$_backendBaseUrl/quiz/generate'),
+        Uri.parse('$_backendBaseUrl/session/start'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'document_id': documentId,
-          'difficulty': 'medium',
-          'num_questions': 5,
+          'user_id': widget.uid,
+          'session_id': sessionId,
+          'course_id': uploadResult.documentId,
+          'quiz_id': quizId,
         }),
       );
 
@@ -429,22 +463,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       if (response.statusCode == 200 || response.statusCode == 201) {
         try {
           final quiz = jsonDecode(response.body) as Map<String, dynamic>;
-          if (mounted) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => CardWidget(quiz: quiz)),
-            );
-            // start native emotion recording in background and log stdout
-            EmotionService.startRecording().then((started) {
-              if (started) {
-                _emotionSub = EmotionService.events.listen((line) {
-                  debugPrint('EMOTION: $line');
-                });
-              } else {
-                debugPrint('EmotionService failed to start');
-              }
-            });
-          }
+          if (!context.mounted) return;
+
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => CardWidget(quiz: quiz)),
+          );
         } catch (e) {
           ScaffoldMessenger.of(
             context,
@@ -466,6 +490,49 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text('Error: ${e.toString()}')));
     }
+  }
+
+  Future<_UploadAnalysisResult> _uploadDocumentForQuiz({
+    required String filePath,
+    required String userMessage,
+  }) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$_backendBaseUrl/documents/upload'),
+    );
+
+    request.fields['user_message'] = userMessage;
+    request.fields['user_id'] = widget.uid;
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        filePath,
+        filename: filePath.split(Platform.pathSeparator).last,
+      ),
+    );
+
+    final streamedResponse = await request.send();
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw Exception(_extractErrorMessage(response));
+    }
+
+    return _UploadAnalysisResult.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  String _extractErrorMessage(http.Response response) {
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final detail = body['detail'] ?? body['error'];
+      if (detail != null) {
+        return detail.toString();
+      }
+    } catch (_) {}
+
+    return 'Request failed with status ${response.statusCode}.';
   }
 
   @override
@@ -791,13 +858,25 @@ class _PdfDownloadResult {
   const _PdfDownloadResult({required this.localPath, required this.trace});
 }
 
+class _UploadAnalysisResult {
+  final String documentId;
+
+  const _UploadAnalysisResult({required this.documentId});
+
+  factory _UploadAnalysisResult.fromJson(Map<String, dynamic> json) {
+    return _UploadAnalysisResult(
+      documentId: json['document_id'] as String? ?? '',
+    );
+  }
+}
+
 // ─────────────────────────────────────────────────────
 // PDF Card Widget with Read and Quiz buttons
 // ─────────────────────────────────────────────────────
 class _PDFCard extends StatefulWidget {
   final Map<String, dynamic> data;
   final VoidCallback onReadPdf;
-  final VoidCallback onGenerateQuiz;
+  final Future<void> Function() onGenerateQuiz;
 
   const _PDFCard({
     required this.data,
@@ -810,7 +889,7 @@ class _PDFCard extends StatefulWidget {
 }
 
 class _PDFCardState extends State<_PDFCard> {
-  final bool _isGeneratingQuiz = false;
+  bool _isGeneratingQuiz = false;
 
   @override
   Widget build(BuildContext context) {
@@ -910,7 +989,18 @@ class _PDFCardState extends State<_PDFCard> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _isGeneratingQuiz ? null : widget.onGenerateQuiz,
+                    onPressed: _isGeneratingQuiz
+                        ? null
+                        : () async {
+                            setState(() => _isGeneratingQuiz = true);
+                            try {
+                              await widget.onGenerateQuiz();
+                            } finally {
+                              if (mounted) {
+                                setState(() => _isGeneratingQuiz = false);
+                              }
+                            }
+                          },
                     icon: _isGeneratingQuiz
                         ? const SizedBox(
                             width: 18,

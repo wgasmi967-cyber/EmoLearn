@@ -189,6 +189,7 @@ async def session_start(
 )
 async def upload_document(
     file: UploadFile = File(..., description="PDF course document to upload"),
+    user_id: str = Form(..., description="User identifier (required for badge/XP tracking)"),
     user_message: Optional[str] = Form(None, description="User's message accompanying the file"),
     processor: DocumentProcessor = Depends(get_document_processor),
 ) -> DocumentUploadResponse:

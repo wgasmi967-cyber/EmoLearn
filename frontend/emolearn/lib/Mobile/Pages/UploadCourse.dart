@@ -1,6 +1,14 @@
 import 'dart:io';
+import 'dart:io';
+import 'dart:convert';
+import 'package:emolearn/Mobile/Assignment/Card.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:emolearn/services/backend_config.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:path_provider/path_provider.dart';
 
 class UploadCourse extends StatefulWidget {
   const UploadCourse({super.key});
@@ -11,8 +19,78 @@ class UploadCourse extends StatefulWidget {
 
 class _UploadCourseState extends State<UploadCourse> {
   final List<PlatformFile> _uploadedFiles = [];
+  bool _isUploading = false;
 
-  bool get _canUpload => _uploadedFiles.isNotEmpty;
+  String get _currentUserId =>
+      FirebaseAuth.instance.currentUser?.uid ?? 'user_test';
+
+  static const List<String> _classroomScopes = [
+    'https://www.googleapis.com/auth/drive.readonly',
+  ];
+
+  bool get _canUpload => _uploadedFiles.isNotEmpty && !_isUploading;
+
+  // ── Helper to extract Google Drive File ID ──
+  String _extractDriveFileId(String url) {
+    final parsed = Uri.tryParse(url);
+    if (parsed == null) return '';
+
+    final idFromQuery = parsed.queryParameters['id'];
+    if (idFromQuery != null && idFromQuery.isNotEmpty) {
+      return idFromQuery;
+    }
+
+    final segments = parsed.pathSegments;
+    final dIndex = segments.indexOf('d');
+    if (dIndex >= 0 && dIndex + 1 < segments.length) {
+      return segments[dIndex + 1];
+    }
+
+    final fileIndex = segments.indexOf('files');
+    if (fileIndex >= 0 && fileIndex + 1 < segments.length) {
+      return segments[fileIndex + 1];
+    }
+
+    return '';
+  }
+
+  // ── Helper to download from Google Drive ──
+  Future<File?> _downloadDriveFile(String fileId) async {
+    try {
+      final googleSignIn = GoogleSignIn(scopes: _classroomScopes);
+      final account =
+          await googleSignIn.signInSilently() ?? await googleSignIn.signIn();
+      if (account == null) return null;
+
+      final auth = await account.authentication;
+      final accessToken = auth.accessToken;
+      if (accessToken == null) return null;
+
+      final uri = Uri.parse('https://www.googleapis.com/drive/v3/files/$fileId')
+          .replace(
+            queryParameters: {
+              'alt': 'media',
+              'supportsAllDrives': 'true',
+              'acknowledgeAbuse': 'true',
+            },
+          );
+
+      final response = await http.get(
+        uri,
+        headers: {'Authorization': 'Bearer $accessToken'},
+      );
+
+      if (response.statusCode == 200) {
+        final tempDir = await getTemporaryDirectory();
+        final file = File('${tempDir.path}/drive_$fileId.pdf');
+        await file.writeAsBytes(response.bodyBytes);
+        return file;
+      }
+    } catch (e) {
+      debugPrint('Drive download error: $e');
+    }
+    return null;
+  }
 
   Future<void> _pickFiles() async {
     final result = await FilePicker.platform.pickFiles(
@@ -41,11 +119,145 @@ class _UploadCourseState extends State<UploadCourse> {
   }
 
   Future<void> _uploadCourse() async {
-    // TODO: Add your backend request here
-    // Example:
-    // final response = await yourApiService.uploadCourse(files: _uploadedFiles);
+    if (_uploadedFiles.isEmpty) return;
 
-    Navigator.pop(context);
+    setState(() => _isUploading = true);
+
+    try {
+      final baseUrl = BackendConfig.baseUrl;
+      final uploadUrl = Uri.parse('$baseUrl/documents/upload');
+
+      debugPrint(
+        '🚀 Starting upload process for ${_uploadedFiles.length} file(s)',
+      );
+
+      for (final file in _uploadedFiles) {
+        String? actualPath = file.path;
+        List<int>? actualBytes = file.bytes;
+
+        debugPrint('📄 Processing file: ${file.name}');
+        debugPrint('   Initial path: ${actualPath ?? 'null'}');
+
+        if (actualPath != null &&
+            (actualPath.contains('com.google.android.apps.docs') ||
+                actualPath.contains('drive.google.com'))) {
+          final driveId = _extractDriveFileId(actualPath);
+          if (driveId.isNotEmpty) {
+            debugPrint(
+              '🔍 Detected Google Drive file. Attempting download for ID: $driveId',
+            );
+            final downloadedFile = await _downloadDriveFile(driveId);
+            if (downloadedFile != null) {
+              actualPath = downloadedFile.path;
+              actualBytes = null;
+              debugPrint(
+                '✅ Drive file downloaded successfully to: $actualPath',
+              );
+            } else {
+              debugPrint('❌ Failed to download Drive file.');
+            }
+          }
+        }
+
+        final request = http.MultipartRequest('POST', uploadUrl);
+        request.fields['user_id'] = _currentUserId;
+
+        if (actualPath != null) {
+          request.files.add(
+            await http.MultipartFile.fromPath(
+              'file',
+              actualPath,
+              filename: file.name,
+            ),
+          );
+        } else if (actualBytes != null) {
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'file',
+              actualBytes,
+              filename: file.name,
+            ),
+          );
+        } else {
+          debugPrint('⚠️ Skipping ${file.name}: No valid path or bytes found.');
+          continue;
+        }
+
+        debugPrint('📤 Sending POST request to: $uploadUrl');
+        final streamedResponse = await request.send();
+        final response = await http.Response.fromStream(streamedResponse);
+
+        debugPrint('📥 Received Response Code: ${response.statusCode}');
+
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          final data = jsonDecode(response.body);
+          final String documentId = data['document_id'] ?? '';
+          debugPrint('✅ Upload successful. document_id: $documentId');
+
+          if (documentId.isNotEmpty) {
+            debugPrint('🎮 Attempting to start quiz for document: $documentId');
+            await _generateAndStartQuiz(documentId);
+          } else {
+            debugPrint('⚠️ No document_id found in response data.');
+          }
+        } else {
+          debugPrint('❌ Upload failed with body: ${response.body}');
+          throw Exception(
+            'Failed to upload ${file.name}: ${response.statusCode} ${response.body}',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('💥 Critical error in upload flow: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUploading = false);
+      }
+    }
+  }
+
+  Future<void> _generateAndStartQuiz(String documentId) async {
+    try {
+      final baseUrl = BackendConfig.baseUrl;
+      final generateUrl = Uri.parse('$baseUrl/session/start');
+
+      debugPrint('📡 Requesting session start from: $generateUrl');
+
+      final response = await http.post(
+        generateUrl,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'user_id': _currentUserId,
+          'session_id': 'session_${DateTime.now().millisecondsSinceEpoch}',
+          'course_id': documentId,
+        }),
+      );
+
+      debugPrint('📥 Session Start Status: ${response.statusCode}');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final quizData = jsonDecode(response.body);
+        debugPrint('✅ Quiz generated successfully.');
+
+        if (mounted) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => CardWidget(quiz: quizData)),
+          );
+        }
+      } else {
+        debugPrint('❌ Session start failed: ${response.body}');
+        throw Exception('Failed to start quiz session: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('💥 Error generating quiz: $e');
+      rethrow;
+    }
   }
 
   @override
@@ -53,9 +265,7 @@ class _UploadCourseState extends State<UploadCourse> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Upload Course'),
-      ),
+      appBar: AppBar(title: const Text('Upload Course')),
       body: Column(
         children: [
           // ── Top 50% ── Upload drop zone
@@ -67,10 +277,7 @@ class _UploadCourseState extends State<UploadCourse> {
                 margin: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: Colors.transparent,
-                    width: 0,
-                  ),
+                  border: Border.all(color: Colors.transparent, width: 0),
                 ),
                 child: CustomPaint(
                   painter: _DashedBorderPainter(
@@ -130,20 +337,22 @@ class _UploadCourseState extends State<UploadCourse> {
                       : ListView.separated(
                           padding: const EdgeInsets.symmetric(horizontal: 24),
                           itemCount: _uploadedFiles.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final file = _uploadedFiles[index];
-                            final sizeKb =
-                                ((file.size) / 1024).toStringAsFixed(1);
+                            final sizeKb = ((file.size) / 1024).toStringAsFixed(
+                              1,
+                            );
                             return ListTile(
                               tileColor:
                                   theme.colorScheme.surfaceContainerHighest,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              leading: const Icon(Icons.picture_as_pdf,
-                                  color: Colors.redAccent),
+                              leading: const Icon(
+                                Icons.picture_as_pdf,
+                                color: Colors.redAccent,
+                              ),
                               title: Text(
                                 file.name,
                                 maxLines: 1,
@@ -168,11 +377,22 @@ class _UploadCourseState extends State<UploadCourse> {
                     height: 52,
                     child: FilledButton.icon(
                       onPressed: _canUpload ? _uploadCourse : null,
-                      icon: const Icon(Icons.upload_rounded),
-                      label: const Text(
-                        'Upload Course',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600),
+                      icon: _isUploading
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(Icons.upload_rounded),
+                      label: Text(
+                        _isUploading ? 'Uploading...' : 'Upload Course',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),

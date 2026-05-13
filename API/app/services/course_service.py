@@ -13,7 +13,7 @@ from app.schemas.course_schema import CourseMetadata
 from app.services.quiz_generator import QuizGeneratorService
 from app.services.firebase_client import get_db
 from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
-from app.services.vector_store import get_vector_store_manager_with_fallback
+from app.rag.vector_store import get_vector_store_manager_with_fallback
 from app.utils.config import settings
 from app.utils.logger import logger
 

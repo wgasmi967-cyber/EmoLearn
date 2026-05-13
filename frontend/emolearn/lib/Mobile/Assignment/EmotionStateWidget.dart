@@ -1,67 +1,59 @@
 import 'package:flutter/material.dart';
+import '../../character/models/character_model.dart';
+import '../../character/widgets/character_widget.dart';
 
 enum QuizEmotionState { thinking, hint, happy, angry }
 
-class EmotionStateWidget extends StatefulWidget {
+// ── Enhanced Animated Mascot Widget ──────────────────────────────────
+class AnimatedMascotWidget extends StatefulWidget {
   final QuizEmotionState state;
   final double size;
+  final Duration floatingDuration;
+  final double floatingDistance;
 
-  const EmotionStateWidget({super.key, required this.state, this.size = 120});
+  const AnimatedMascotWidget({
+    super.key,
+    required this.state,
+    this.size = 120,
+    this.floatingDuration = const Duration(seconds: 3),
+    this.floatingDistance = 12,
+  });
 
   @override
-  State<EmotionStateWidget> createState() => _EmotionStateWidgetState();
+  State<AnimatedMascotWidget> createState() => _AnimatedMascotWidgetState();
 }
 
-class _EmotionStateWidgetState extends State<EmotionStateWidget> {
-  static const _assetMap = {
-    QuizEmotionState.thinking: 'assets/images/emo/thinkingemo.png',
-    QuizEmotionState.hint: 'assets/images/emo/hintemo.png',
-    QuizEmotionState.happy: 'assets/images/emo/happyemo.png',
-    QuizEmotionState.angry: 'assets/images/emo/angryemo.png',
-  };
-
-  bool _assetsPrecached = false;
+class _AnimatedMascotWidgetState extends State<AnimatedMascotWidget> {
+  CharacterAnimationState _mapState(QuizEmotionState state) {
+    switch (state) {
+      case QuizEmotionState.thinking:
+        return CharacterAnimationState.thinking;
+      case QuizEmotionState.hint:
+        return CharacterAnimationState.greeting;
+      case QuizEmotionState.happy:
+        return CharacterAnimationState.correct;
+      case QuizEmotionState.angry:
+        return CharacterAnimationState.wrong;
+    }
+  }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_assetsPrecached) return;
-
-    for (final asset in _assetMap.values) {
-      precacheImage(AssetImage(asset), context);
-    }
-    _assetsPrecached = true;
+  void initState() {
+    super.initState();
   }
 
   @override
   Widget build(BuildContext context) {
-    final asset = _assetMap[widget.state]!;
-
-    return RepaintBoundary(
-      child: SizedBox(
-        width: widget.size,
-        height: widget.size,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 280),
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          transitionBuilder: (child, animation) {
-            return FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.92, end: 1.0).animate(animation),
-                child: child,
-              ),
-            );
-          },
-          child: Image.asset(
-            asset,
-            key: ValueKey<QuizEmotionState>(widget.state),
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.medium,
-          ),
-        ),
-      ),
+    return CharacterWidget(
+      model: CharacterModel.defaultClassicPro(),
+      state: _mapState(widget.state),
+      size: widget.size,
     );
   }
+}
+
+// Legacy alias for backward compatibility
+@Deprecated('Use AnimatedMascotWidget instead')
+class EmotionStateWidget extends AnimatedMascotWidget {
+  const EmotionStateWidget({super.key, required super.state, super.size = 120});
 }

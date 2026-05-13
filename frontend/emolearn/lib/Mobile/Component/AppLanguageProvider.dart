@@ -30,9 +30,10 @@ class AppLanguageProvider extends ChangeNotifier {
     _loadLanguage();
   }
 
-  AppLanguage get currentLanguage =>
-      supportedLanguages.firstWhere((l) => l.code == _currentLanguageCode,
-          orElse: () => supportedLanguages[0]);
+  AppLanguage get currentLanguage => supportedLanguages.firstWhere(
+    (l) => l.code == _currentLanguageCode,
+    orElse: () => supportedLanguages[0],
+  );
 
   String get currentLanguageCode => _currentLanguageCode;
 
@@ -64,6 +65,10 @@ class AppLanguageProvider extends ChangeNotifier {
       'language': 'Language',
       'theme': 'Theme',
       'help': 'Help',
+      'wardrobe': 'Wardrobe',
+      'wardrobe_subtitle':
+          'Refresh EmoLearn with presets, camera shots, or your own photo.',
+      'open_wardrobe': 'Open wardrobe',
       'sign_out': 'Sign Out',
       'choose_language': 'Choose Language',
       'home': 'Home',
@@ -99,6 +104,10 @@ class AppLanguageProvider extends ChangeNotifier {
       'language': 'Langue',
       'theme': 'Thème',
       'help': 'Aide',
+      'wardrobe': 'Garde-robe',
+      'wardrobe_subtitle':
+          'Rafraîchissez EmoLearn avec des préréglages, la caméra ou votre photo.',
+      'open_wardrobe': 'Ouvrir la garde-robe',
       'sign_out': 'Déconnexion',
       'choose_language': 'Choisir la langue',
       'home': 'Accueil',
@@ -134,6 +143,10 @@ class AppLanguageProvider extends ChangeNotifier {
       'language': 'اللغة',
       'theme': 'المظهر',
       'help': 'المساعدة',
+      'wardrobe': 'الخزانة',
+      'wardrobe_subtitle':
+          'جدّد مظهر EmoLearn عبر القوالب أو الكاميرا أو صورتك الخاصة.',
+      'open_wardrobe': 'افتح الخزانة',
       'sign_out': 'تسجيل الخروج',
       'choose_language': 'اختر اللغة',
       'home': 'الرئيسية',

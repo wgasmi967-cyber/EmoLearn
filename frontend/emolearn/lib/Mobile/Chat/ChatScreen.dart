@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:emolearn/Mobile/Assignment/Card.dart';
 import 'package:emolearn/Mobile/Chat/ChatProvider.dart';
 import 'package:emolearn/Mobile/Chat/ChatInputBar.dart';
-import 'package:emolearn/services/emotion_service.dart';
+import 'package:emolearn/Mobile/Course/QuizScreen.dart';
 import 'package:open_file/open_file.dart';
 import 'dart:io';
 
@@ -273,33 +272,37 @@ class _ChatView extends StatelessWidget {
                                                 ? null
                                                 : () async {
                                                     try {
-                                                      final quiz = await context
-                                                          .read<ChatProvider>()
-                                                          .generateQuizForDocument(
-                                                            msg.documentId ??
-                                                                '',
-                                                          );
+                                                      final quizSession =
+                                                          await context
+                                                              .read<
+                                                                ChatProvider
+                                                              >()
+                                                              .startQuizForDocument(
+                                                                msg.documentId ??
+                                                                    '',
+                                                              );
 
                                                       if (!context.mounted) {
                                                         return;
                                                       }
 
-                                                      EmotionService.startRecording()
-                                                          .then((started) {
-                                                            if (!started) {
-                                                              debugPrint(
-                                                                'EmotionService failed to start',
-                                                              );
-                                                            }
-                                                          });
-
                                                       Navigator.push(
                                                         context,
                                                         MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              CardWidget(
-                                                                quiz: quiz,
-                                                              ),
+                                                          builder: (_) => QuizScreen(
+                                                            sessionData:
+                                                                quizSession['sessionData']
+                                                                    as Map<
+                                                                      String,
+                                                                      dynamic
+                                                                    >,
+                                                            questionData:
+                                                                quizSession['questionData']
+                                                                    as Map<
+                                                                      String,
+                                                                      dynamic
+                                                                    >,
+                                                          ),
                                                         ),
                                                       );
                                                     } catch (error) {
@@ -461,7 +464,6 @@ class _ChatView extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                       ],*/
-
                       const Text(
                         'Recent sessions',
                         style: TextStyle(

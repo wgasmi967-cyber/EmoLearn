@@ -3,13 +3,15 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../providers/gamification_provider.dart';
+import '../models/player_state_model.dart';
 import 'Component/Component.dart';
 import 'Component/AppThemeProvider.dart';
 import 'Chat/ChatScreen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'Settings/Dashboard.dart';
-import 'Pages/Notifications.dart';
-import 'Course/FirebaseCourseDetailScreen.dart';
+import 'Pages/NotificationsScreen.dart';
+import 'Course/FirebaseCourseScreen.dart';
 import 'CourseScreen.dart';
 import 'Settings/Profile.dart';
 import 'Component/AppLanguageProvider.dart';
@@ -157,7 +159,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
           radius: radius,
           backgroundColor: appColors.primaryColor,
           backgroundImage: imageProvider,
-          onBackgroundImageError: (_, _) {},
+          onBackgroundImageError: imageProvider != null ? (_, _) {} : null,
           child: imageProvider == null
               ? Icon(Icons.person, color: Colors.white, size: radius * 0.6)
               : null,
@@ -297,7 +299,8 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (context) => Notifications(),
+                                builder: (context) =>
+                                    const NotificationsScreen(),
                               ),
                             );
                           },
@@ -310,206 +313,232 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                     ),
                   ),
                 ),
-                secondChild: SizedBox(
-                  height: height * 0.48,
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        right: 0,
-                        height: 200 * 0.80,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: appColors.primaryColor,
-                            borderRadius: const BorderRadius.only(
-                              bottomLeft: Radius.circular(24),
-                              bottomRight: Radius.circular(24),
+                secondChild: Consumer<GamificationProvider>(
+                  builder: (context, gamProvider, _) {
+                    final stats =
+                        gamProvider.state ?? PlayerStateModel(userId: '');
+                    final progress = (stats.total_study_minutes / 60).clamp(
+                      0.0,
+                      1.0,
+                    );
+
+                    return SizedBox(
+                      height: height * 0.48,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            right: 0,
+                            height: 200 * 0.80,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: appColors.primaryColor,
+                                borderRadius: const BorderRadius.only(
+                                  bottomLeft: Radius.circular(24),
+                                  bottomRight: Radius.circular(24),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      SafeArea(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 6),
-                                  GestureDetector(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => const Profile(),
+                          SafeArea(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const SizedBox(width: 6),
+                                      GestureDetector(
+                                        onTap: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  const Profile(),
+                                            ),
+                                          );
+                                        },
+                                        child: _buildUserAvatar(20),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildUserName(
+                                        fontSize: 20,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      const Spacer(),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.notifications,
+                                          color: Colors.white,
+                                          size: 26,
                                         ),
-                                      );
-                                    },
-                                    child: _buildUserAvatar(20),
+                                        onPressed: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  const NotificationsScreen(),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 8),
-                                  _buildUserName(
-                                    fontSize: 20,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  const Spacer(),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.notifications,
-                                      color: Colors.white,
-                                      size: 26,
-                                    ),
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => Notifications(),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              width: double.infinity,
-                              color: Colors.transparent,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 12,
-                              ),
-                              child: Container(
-                                height: 120,
-                                decoration: BoxDecoration(
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.grey.withOpacity(0.5),
-                                      spreadRadius: 2,
-                                      blurRadius: 5,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ],
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                width: width * 0.8,
-                                child: Column(
-                                  children: [
-                                    Row(
+                                Container(
+                                  width: double.infinity,
+                                  color: Colors.transparent,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                    vertical: 12,
+                                  ),
+                                  child: Container(
+                                    height: 120,
+                                    decoration: BoxDecoration(
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.grey.withOpacity(0.5),
+                                          spreadRadius: 2,
+                                          blurRadius: 5,
+                                          offset: const Offset(0, 3),
+                                        ),
+                                      ],
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    width: width * 0.8,
+                                    child: Column(
                                       children: [
-                                        const SizedBox(width: 16),
-                                        MyText(
-                                          text: languageProvider.translate(
-                                            'learned_today',
-                                          ),
-                                          size: 14,
+                                        Row(
+                                          children: [
+                                            const SizedBox(width: 16),
+                                            MyText(
+                                              text: languageProvider.translate(
+                                                'learned_today',
+                                              ),
+                                              size: 14,
+                                            ),
+                                            const Spacer(),
+                                            TextButton(
+                                              style: TextButton.styleFrom(
+                                                padding: EdgeInsets.zero,
+                                                minimumSize: Size(
+                                                  width * 0.25,
+                                                  30,
+                                                ),
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                              ),
+                                              onPressed: () {
+                                                Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (context) =>
+                                                        const Dashboard(),
+                                                  ),
+                                                );
+                                              },
+                                              child: MyText(
+                                                text: languageProvider
+                                                    .translate('my_badges'),
+                                                size: 14,
+                                                color: appColors.primaryColor,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                          ],
+                                        ),
+                                        Row(
+                                          children: [
+                                            const SizedBox(width: 16),
+                                            _AnimatedCountLabel(
+                                              value: stats.total_study_minutes,
+                                              suffix: 'min ',
+                                              size: 25,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.black,
+                                              animate: _animateIn,
+                                            ),
+                                            _AnimatedCountLabel(
+                                              value: 60,
+                                              suffix: 'min',
+                                              prefix: '/ ',
+                                              fontWeight: FontWeight.w500,
+                                              size: 17,
+                                              color: Colors.grey,
+                                              animate: _animateIn,
+                                            ),
+                                          ],
                                         ),
                                         const Spacer(),
-                                        TextButton(
-                                          style: TextButton.styleFrom(
-                                            padding: EdgeInsets.zero,
-                                            minimumSize: Size(width * 0.25, 30),
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
                                           ),
-                                          onPressed: () {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (context) =>
-                                                    const Dashboard(),
-                                              ),
-                                            );
-                                          },
-                                          child: MyText(
-                                            text: languageProvider.translate(
-                                              'my_badges',
-                                            ),
-                                            size: 14,
+                                          child: _AnimatedLinearProgressSection(
+                                            progress: progress,
                                             color: appColors.primaryColor,
-                                            fontWeight: FontWeight.w600,
+                                            bgColor:
+                                                appColors.primaryColorLight,
+                                            animate: _animateIn,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
+                                        SizedBox(height: height * 0.02),
                                       ],
                                     ),
-                                    Row(
-                                      children: [
-                                        const SizedBox(width: 16),
-                                        _AnimatedCountLabel(
-                                          value: 46,
-                                          suffix: 'min ',
-                                          size: 25,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.black,
-                                          animate: _animateIn,
-                                        ),
-                                        _AnimatedCountLabel(
-                                          value: 60,
-                                          suffix: 'min',
-                                          prefix: '/ ',
-                                          fontWeight: FontWeight.w500,
-                                          size: 17,
-                                          color: Colors.grey,
-                                          animate: _animateIn,
-                                        ),
-                                      ],
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const Spacer(),
+                                    _AnimatedProgressor(
+                                      label: languageProvider.translate(
+                                        'streaks',
+                                      ),
+                                      value: (stats.currentStreak / 7).clamp(
+                                        0.0,
+                                        1.0,
+                                      ),
+                                      description:
+                                          '${stats.currentStreak} days',
+                                      animate: _animateIn,
                                     ),
                                     const Spacer(),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
+                                    _AnimatedProgressor(
+                                      label: languageProvider.translate(
+                                        'accuracy',
                                       ),
-                                      child: _AnimatedLinearProgressSection(
-                                        progress: 46 / 60,
-                                        color: appColors.primaryColor,
-                                        bgColor: appColors.primaryColorLight,
-                                        animate: _animateIn,
-                                      ),
+                                      value: stats.accuracy,
+                                      description:
+                                          '${(stats.accuracy * 100).toInt()}%',
+                                      animate: _animateIn,
                                     ),
-                                    SizedBox(height: height * 0.02),
+                                    const Spacer(),
+                                    _AnimatedProgressor(
+                                      label: 'XP',
+                                      value: (stats.xpTotal % 500) / 500,
+                                      description: stats.xpTotal.toString(),
+                                      animate: _animateIn,
+                                    ),
+                                    const Spacer(),
                                   ],
                                 ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Spacer(),
-                                _AnimatedProgressor(
-                                  label: languageProvider.translate('streaks'),
-                                  value: 6 / 7,
-                                  description: '6 days',
-                                  animate: _animateIn,
-                                ),
-                                const Spacer(),
-                                _AnimatedProgressor(
-                                  label: languageProvider.translate('accuracy'),
-                                  value: 223 / 363,
-                                  description: '223/363',
-                                  animate: _animateIn,
-                                ),
-                                const Spacer(),
-                                _AnimatedProgressor(
-                                  label: 'XP',
-                                  value: 6 / 7,
-                                  description: '1223 ',
-                                  animate: _animateIn,
-                                ),
-                                const Spacer(),
                               ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -679,7 +708,6 @@ class _RecentCourseSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     if (currentUserId == null) {
       return Container(
         width: double.infinity,

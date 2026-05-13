@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import 'Course/FirebaseCourseDetailScreen.dart';
+import 'Course/FirebaseCourseScreen.dart';
 import 'Course/course_search.dart';
 
 class _CourseSearchItem {
@@ -125,7 +125,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return Container(
       height: 54,
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(

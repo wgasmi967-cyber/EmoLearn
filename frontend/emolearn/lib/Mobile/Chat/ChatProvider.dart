@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:emolearn/services/backend_config.dart';
+import 'package:emolearn/services/session_question_service.dart';
 
 enum PendingFileType { pdf, image }
 
@@ -111,6 +115,8 @@ class DocumentAnalysisResult {
 }
 
 class ChatProvider extends ChangeNotifier {
+  static const Duration _startSessionTimeout = Duration(seconds: 15);
+
   final String userId;
   final List<ChatMessage> _messages = [];
   // Session / version control support
@@ -139,21 +145,7 @@ class ChatProvider extends ChangeNotifier {
   List<Map<String, dynamic>> get sessions => List.unmodifiable(_sessions);
 
   String get _backendBaseUrl {
-    const configuredUrl = String.fromEnvironment('BACKEND_URL');
-    if (configuredUrl.isNotEmpty) {
-      return configuredUrl;
-    }
-    if (kIsWeb) {
-      return 'http://localhost:8000';
-    }
-    if (Platform.isAndroid) {
-      // 10.0.2.2 is the special alias for your host machine in the Android emulator.
-      // If you are using a REAL DEVICE, you MUST use your machine's actual IP address.
-      // Based on your logs, it seems your teammate's computer IP is 10.208.194.116.
-      return 'http://10.208.194.116:8000';
-      //return 'http://10.0.2.2:8000';
-    }
-    return 'http://127.0.0.1:8000';
+    return BackendConfig.baseUrl;
   }
 
   Future<void> addPendingFile(
@@ -287,7 +279,7 @@ class ChatProvider extends ChangeNotifier {
 
     try {
       final response = await http.post(
-        Uri.parse('$_backendBaseUrl/quiz/generate'),
+        Uri.parse('$_backendBaseUrl/session/start'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'document_id': documentId,
@@ -301,6 +293,64 @@ class ChatProvider extends ChangeNotifier {
       }
 
       return jsonDecode(response.body) as Map<String, dynamic>;
+    } finally {
+      _isGeneratingQuiz = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> startQuizForDocument(String documentId) async {
+    _isGeneratingQuiz = true;
+    notifyListeners();
+
+    try {
+      final sessionId =
+          'chat_session_${userId}_${DateTime.now().millisecondsSinceEpoch}';
+      final quizId =
+          'chat_quiz_${documentId}_${DateTime.now().millisecondsSinceEpoch}';
+
+      final startResponse = await http
+          .post(
+            Uri.parse('$_backendBaseUrl/session/start'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'user_id': userId,
+              'session_id': sessionId,
+              'course_id': documentId,
+              'quiz_id': quizId,
+            }),
+          )
+          .timeout(_startSessionTimeout);
+
+      if (startResponse.statusCode != 200 && startResponse.statusCode != 201) {
+        throw Exception(_extractErrorMessage(startResponse));
+      }
+
+      final sessionData = <String, dynamic>{
+        'user_id': userId,
+        'session_id': sessionId,
+        'course_id': documentId,
+        'quiz_id': quizId,
+      };
+
+      try {
+        final startData = jsonDecode(startResponse.body);
+        if (startData is Map<String, dynamic>) {
+          sessionData.addAll(startData);
+        }
+      } catch (_) {
+        // Keep fallback session data.
+      }
+
+      final questionData = await SessionQuestionService()
+          .fetchNextQuestionWithRetry(
+            userId: userId,
+            sessionId: sessionId,
+            documentId: documentId,
+            quizId: quizId,
+          );
+
+      return {'sessionData': sessionData, 'questionData': questionData};
     } finally {
       _isGeneratingQuiz = false;
       notifyListeners();
@@ -432,6 +482,7 @@ class ChatProvider extends ChangeNotifier {
     );
 
     request.fields['user_message'] = userMessage;
+    request.fields['user_id'] = userId;
     request.files.add(
       await http.MultipartFile.fromPath(
         'file',

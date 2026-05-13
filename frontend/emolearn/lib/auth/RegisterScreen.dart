@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../services/fcm_token_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -112,6 +112,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       'email': user.email ?? _emailController.text.trim(),
       'uid': user.uid,
       'provider': provider,
+      'fcmTokens': <String>[],
       'createdAt': FieldValue.serverTimestamp(),
     });
   }
@@ -196,6 +197,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: () async {
+                  // Remove FCM token before sign out
+                  await FCMTokenService().removeTokenOnLogout();
+
                   // Sign out so the user is forced to sign in manually
                   await FirebaseAuth.instance.signOut();
                   if (context.mounted) {

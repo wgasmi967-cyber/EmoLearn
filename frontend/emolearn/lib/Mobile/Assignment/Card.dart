@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart' hide Radio;
 import 'package:provider/provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import '../../providers/gamification_provider.dart';
 import 'package:emolearn/services/emotion_service.dart';
 import 'dart:async';
 import '../Component/Component.dart';
@@ -52,7 +54,10 @@ class _CardWidgetState extends State<CardWidget> {
   bool isLastQuestion = false;
   bool _firstInteractionRecorded = false;
   QuizEmotionState _emotion = QuizEmotionState.thinking;
+  QuizEmotionState? _queuedFeedbackEmotion;
   Timer? _idleTimer;
+  Timer? _feedbackTimer;
+  StreamSubscription<String>? _emotionSub;
 
   String _stringValue(dynamic value, {String fallback = ''}) {
     if (value == null) return fallback;
@@ -151,6 +156,43 @@ class _CardWidgetState extends State<CardWidget> {
   void initState() {
     super.initState();
     _loadQuestion();
+    // Start session time tracking
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<GamificationProvider>(
+        context,
+        listen: false,
+      ).startQuizSession();
+    });
+  }
+
+  Future<void> _startEmotionRecordingForQuestion() async {
+    await _emotionSub?.cancel();
+
+    // ── Request Camera Permission ──
+    try {
+      final status = await Permission.camera.request();
+      if (status != PermissionStatus.granted) {
+        debugPrint('LIVE_EMOTION[$questionId]: camera permission denied');
+        return;
+      }
+    } catch (e) {
+      debugPrint('LIVE_EMOTION[$questionId]: permission_handler error: $e');
+      debugPrint(
+        '💡 TIP: If you see MissingPluginException, you MUST stop the app and run "flutter run" again.',
+      );
+      // Fallback: try to start anyway if permission check fails (might be handled by native)
+    }
+
+    _emotionSub = EmotionService.events.listen((line) {
+      debugPrint('LIVE_EMOTION[$questionId]: $line');
+    });
+
+    final started = await EmotionService.startRecording();
+    if (!started) {
+      debugPrint('EMOTION[$questionId]: start failed');
+    } else {
+      debugPrint('EMOTION[$questionId]: recording started');
+    }
   }
 
   void _loadQuestion() {
@@ -166,6 +208,10 @@ class _CardWidgetState extends State<CardWidget> {
       }
 
       final q = questions[currentQuestionIndex];
+      final queuedEmotion = _queuedFeedbackEmotion;
+      _queuedFeedbackEmotion = null;
+
+      _feedbackTimer?.cancel();
 
       setState(() {
         question = _stringValue(
@@ -198,14 +244,46 @@ class _CardWidgetState extends State<CardWidget> {
         trueFalseAnswer = null;
         promptAnswer = '';
         _firstInteractionRecorded = false;
-        _emotion = QuizEmotionState.thinking;
+        _emotion = queuedEmotion ?? QuizEmotionState.thinking;
       });
+
+      // ── DEBUG: Print question details for testing ──
+      debugPrint('═' * 80);
+      debugPrint('📝 QUESTION LOADED [Index: $currentQuestionIndex]');
+      debugPrint('═' * 80);
+      debugPrint('Question ID: $questionId');
+      debugPrint('Question Type: $type');
+      debugPrint('Question Text: $question');
+      debugPrint('─' * 80);
+      debugPrint('✅ CORRECT ANSWER (Raw): $correctAnswer');
+      debugPrint('✅ CORRECT ANSWER (Type): ${correctAnswer.runtimeType}');
+      debugPrint(
+        '✅ CORRECT ANSWER (Normalized): ${correctAnswer.toString().trim().toLowerCase()}',
+      );
+      debugPrint('─' * 80);
+      if (options.isNotEmpty) {
+        debugPrint('Options (${options.length}):');
+        for (int i = 0; i < options.length; i++) {
+          debugPrint('  [$i] ${options[i]}');
+        }
+      }
+      debugPrint('─' * 80);
+      debugPrint('Explanation: $explanation');
+      debugPrint('Hint: $hint');
+      debugPrint('Is Last Question: $isLastQuestion');
+      debugPrint('═' * 80);
+
+      if (queuedEmotion != null) {
+        _startFeedbackTimer();
+      }
+
       _startIdleTimer();
     } catch (e) {
       setState(() {
         errorMsg = 'Failed to load question: $e';
         isLoading = false;
       });
+      debugPrint('❌ ERROR loading question: $e');
       _idleTimer?.cancel();
     }
   }
@@ -255,57 +333,161 @@ class _CardWidgetState extends State<CardWidget> {
 
   Future<void> _showFeedbackThenNext({required bool isCorrect}) async {
     _idleTimer?.cancel();
-    if (mounted) {
-      setState(() {
-        _emotion = isCorrect ? QuizEmotionState.happy : QuizEmotionState.angry;
-      });
-    }
-
-    await Future.delayed(const Duration(milliseconds: 850));
-    if (!mounted) return;
+    _feedbackTimer?.cancel();
+    _queuedFeedbackEmotion = isCorrect
+        ? QuizEmotionState.happy
+        : QuizEmotionState.angry;
     _nextQuestion();
   }
 
+  void _startFeedbackTimer() {
+    _feedbackTimer?.cancel();
+    _feedbackTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      setState(() {
+        _emotion = QuizEmotionState.thinking;
+      });
+    });
+  }
+
   bool checkAnswer() {
-    if (correctAnswer == null) return false;
-    final String correctStr = correctAnswer.toString().trim().toLowerCase();
+    if (correctAnswer == null) {
+      debugPrint('❌ VALIDATION FAILED: correctAnswer is null');
+      return false;
+    }
+
+    final String correctStr = correctAnswer.toString().trim().toUpperCase();
+    final String userAnswer = _getSelectedAnswer();
+
+    // Helper to map index to A, B, C, D...
+    String getLabel(int index) {
+      if (index < 0) return '';
+      return String.fromCharCode(65 + index); // 65 is 'A'
+    }
+
+    debugPrint('');
+    debugPrint('═' * 80);
+    debugPrint('🔍 ANSWER VALIDATION [Question ID: $questionId]');
+    debugPrint('═' * 80);
+    debugPrint('Question Type: $type');
+    debugPrint('Correct Answer (normalized): $correctStr');
+    debugPrint('User Answer (raw): $userAnswer');
+    debugPrint('─' * 80);
+
+    bool isCorrect = false;
 
     switch (type) {
       case 'radio':
-        if (selectedRadioOption == null) return false;
-        return selectedRadioOption!.trim().toLowerCase() == correctStr;
+        if (selectedRadioOption == null) {
+          debugPrint('❌ Radio: No option selected');
+          return false;
+        }
+        final index = options.indexOf(selectedRadioOption!);
+        final userLabel = getLabel(index);
+        final userSelection = selectedRadioOption!.trim().toLowerCase();
+        final userSelectionUpper = selectedRadioOption!.trim().toUpperCase();
+
+        isCorrect =
+            (userLabel == correctStr) ||
+            (userSelection == correctStr.toLowerCase()) ||
+            (userSelectionUpper == correctStr);
+
+        debugPrint(
+          'Radio Option Selected: $selectedRadioOption (Index: $index, Label: $userLabel)',
+        );
+        debugPrint('Expected: $correctStr');
+        debugPrint('Match: ${isCorrect ? '✅ YES' : '❌ NO'}');
+        break;
 
       case 'multiple_choice':
-        if (selectedMultiOptions.isEmpty) return false;
-        // Handle comma-separated string or list from backend
-        final Set<String> correctSet =
-            (correctAnswer is List
-                    ? List<String>.from(correctAnswer)
-                    : correctAnswer.toString().split(','))
-                .map((e) => e.trim().toLowerCase())
-                .toSet();
+        if (selectedMultiOptions.isEmpty) {
+          debugPrint('❌ Multiple Choice: No options selected');
+          return false;
+        }
 
-        final Set<String> selectedSet = selectedMultiOptions
+        final Set<String> userLabels = selectedMultiOptions
+            .map((opt) => getLabel(options.indexOf(opt)))
+            .where((label) => label.isNotEmpty)
+            .toSet();
+
+        final Set<String> userSelections = selectedMultiOptions
             .map((e) => e.trim().toLowerCase())
             .toSet();
 
-        return selectedSet.length == correctSet.length &&
-            selectedSet.difference(correctSet).isEmpty;
+        final Set<String> userSelectionsUpper = selectedMultiOptions
+            .map((e) => e.trim().toUpperCase())
+            .toSet();
+
+        // Handle comma-separated string or list from backend
+        final List<String> correctItems =
+            (correctAnswer is List
+                    ? List<String>.from(correctAnswer)
+                    : correctAnswer.toString().split(','))
+                .map((e) => e.trim().toUpperCase())
+                .toList();
+
+        final Set<String> correctLabels = correctItems.toSet();
+        final Set<String> correctTextsLower = correctItems
+            .map((e) => e.toLowerCase())
+            .toSet();
+        final Set<String> correctTextsUpper = correctItems.toSet();
+
+        debugPrint('User Selected Labels: $userLabels');
+        debugPrint('Expected Labels: $correctLabels');
+
+        bool labelsMatch =
+            userLabels.length == correctLabels.length &&
+            userLabels.difference(correctLabels).isEmpty;
+
+        bool textsMatch =
+            (userSelections.length == correctTextsLower.length &&
+                userSelections.difference(correctTextsLower).isEmpty) ||
+            (userSelectionsUpper.length == correctTextsUpper.length &&
+                userSelectionsUpper.difference(correctTextsUpper).isEmpty);
+
+        isCorrect = labelsMatch || textsMatch;
+
+        debugPrint('Match: ${isCorrect ? '✅ YES' : '❌ NO'}');
+        break;
+
       case 'truefalse':
-        if (trueFalseAnswer == null) return false;
-        final bool isCorrectTrue = correctStr == 'true';
-        return trueFalseAnswer == isCorrectTrue;
+        if (trueFalseAnswer == null) {
+          debugPrint('❌ True/False: No answer selected');
+          return false;
+        }
+        final bool isCorrectTrue = correctStr == 'TRUE';
+        isCorrect = trueFalseAnswer == isCorrectTrue;
+        debugPrint('Expected: ${isCorrectTrue ? 'TRUE' : 'FALSE'}');
+        debugPrint('User Selected: ${trueFalseAnswer! ? 'TRUE' : 'FALSE'}');
+        debugPrint('Match: ${isCorrect ? '✅ YES' : '❌ NO'}');
+        break;
 
       case 'prompt':
-        if (promptAnswer.trim().isEmpty) return false;
-        // Prompt answers are open-ended.
-        // A better approach would be semantic similarity, but this is a starting point.
-        return promptAnswer.trim().toLowerCase().contains(correctStr) ||
-            correctStr.contains(promptAnswer.trim().toLowerCase());
+        if (promptAnswer.trim().isEmpty) {
+          debugPrint('❌ Prompt: No text entered');
+          return false;
+        }
+        final userText = promptAnswer.trim().toLowerCase();
+        final targetText = correctStr.toLowerCase();
+        // Prompt answers are open-ended (substring match)
+        isCorrect =
+            userText.contains(targetText) || targetText.contains(userText);
+        debugPrint('Expected (normalized): $targetText');
+        debugPrint('User Answer (normalized): $userText');
+        debugPrint('Match: ${isCorrect ? '✅ YES' : '❌ NO'}');
+        break;
 
       default:
+        debugPrint('❌ Unknown question type: $type');
         return false;
     }
+
+    debugPrint('─' * 80);
+    debugPrint('📊 RESULT: ${isCorrect ? '✅ CORRECT' : '❌ INCORRECT'}');
+    debugPrint('═' * 80);
+    debugPrint('');
+
+    return isCorrect;
   }
 
   String _getSelectedAnswer() {
@@ -329,10 +511,24 @@ class _CardWidgetState extends State<CardWidget> {
     widget.onFirstInteraction?.call();
   }
 
+  late GamificationProvider _gamificationProvider;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _gamificationProvider = Provider.of<GamificationProvider>(
+      context,
+      listen: false,
+    );
+  }
+
   @override
   void dispose() {
     _idleTimer?.cancel();
+    _feedbackTimer?.cancel();
+    _emotionSub?.cancel();
     EmotionService.stopRecording();
+    _gamificationProvider.stopQuizSession();
     super.dispose();
   }
 
@@ -341,7 +537,6 @@ class _CardWidgetState extends State<CardWidget> {
     final size = MediaQuery.of(context).size;
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
 
-    // Show submit button only when something is selected
     final showSubmit =
         selectedRadioOption != null ||
         selectedMultiOptions.isNotEmpty ||
@@ -374,14 +569,11 @@ class _CardWidgetState extends State<CardWidget> {
         height: size.height,
         child: Stack(
           children: [
-            // ── Theme primary background ──
             Container(
               width: size.width,
               height: size.height,
               color: appColors.primary,
             ),
-
-            // ── White wave section ──
             Positioned.fill(
               child: ClipPath(
                 clipper: TopWaveClipper(),
@@ -395,8 +587,6 @@ class _CardWidgetState extends State<CardWidget> {
                 ),
               ),
             ),
-
-            // ── Content ──
             Positioned.fill(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -424,10 +614,14 @@ class _CardWidgetState extends State<CardWidget> {
                                 fontWeight: FontWeight.bold,
                               ),
                               const SizedBox(height: 24),
-                              EmotionStateWidget(state: _emotion, size: 120),
+                              AnimatedMascotWidget(
+                                state: _emotion,
+                                size: 120,
+                                floatingDuration: const Duration(seconds: 3),
+                                floatingDistance: 12,
+                              ),
                               const SizedBox(height: 24),
 
-                              // ── Radio ──
                               if (type == 'radio')
                                 Radio(
                                   options: options,
@@ -440,7 +634,6 @@ class _CardWidgetState extends State<CardWidget> {
                                   },
                                 ),
 
-                              // ── Multiple choice ──
                               if (type == 'multiple_choice')
                                 MultiChoice(
                                   options: options,
@@ -453,7 +646,6 @@ class _CardWidgetState extends State<CardWidget> {
                                   },
                                 ),
 
-                              // ── True / False ──
                               if (type == 'truefalse')
                                 TrueFalse(
                                   hint: hint,
@@ -465,7 +657,6 @@ class _CardWidgetState extends State<CardWidget> {
                                   },
                                 ),
 
-                              // ── Prompt (Open-ended) ──
                               if (type == 'prompt' || type == 'fill_blank')
                                 Prompt(
                                   hint: hint,
@@ -479,52 +670,70 @@ class _CardWidgetState extends State<CardWidget> {
 
                               const SizedBox(height: 30),
 
-                              // ── Submit button ──
                               if (showSubmit)
                                 ElevatedButton(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.grey,
+                                    backgroundColor: appColors.primary,
                                     foregroundColor: Colors.white,
                                     maximumSize: Size(size.width * 0.45, 50),
                                     minimumSize: Size(size.width * 0.45, 50),
                                   ),
-                                  onPressed: () {
+                                  onPressed: () async {
                                     final isCorrect = checkAnswer();
 
-                                    // Call submit callback if provided (for backend integration)
+                                    // ── Start Emotion Recording in Parallel ──
+                                    // We don't 'await' it here so it runs while the
+                                    // submit logic and popups are showing.
+                                    _startEmotionRecordingForQuestion();
+
                                     if (widget.submit != null) {
                                       final answerData = {
                                         'answer': _getSelectedAnswer(),
                                         'isCorrect': isCorrect,
                                         'explanation': explanation,
                                       };
-                                      widget.submit?.call(answerData);
+                                      widget.submit!(answerData);
                                       return;
                                     }
 
-                                    // Default local behavior
+                                    // Update gamification stats
+                                    Provider.of<GamificationProvider>(
+                                      context,
+                                      listen: false,
+                                    ).updatePostQuizStats(
+                                      correctCount: isCorrect ? 1 : 0,
+                                      totalQuestions: 1,
+                                      xpEarned: isCorrect ? 10 : 0,
+                                    );
+
+                                    // Local feedback UI
                                     showDialog(
                                       context: context,
                                       barrierDismissible: false,
                                       builder: (_) => isCorrect
                                           ? CorrectPopup(
                                               onContinue: () async {
-                                                // Dialog closes first. Transition runs on quiz screen.
+                                                Navigator.of(context).pop();
                                               },
                                             )
                                           : IncorrectPopup(
                                               onSkip: () async {
-                                                // Dialog closes first. Transition runs on quiz screen.
+                                                Navigator.of(context).pop();
                                               },
                                             ),
-                                    ).then((_) async {
-                                      if (!mounted) return;
-                                      await _showFeedbackThenNext(
+                                    ).then((_) {
+                                      _showFeedbackThenNext(
                                         isCorrect: isCorrect,
                                       );
                                     });
                                   },
-                                  child: MyText(text: 'Submit'),
+                                  child: const Text(
+                                    'Submit',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
                                 )
                               else
                                 const SizedBox(height: 50),
@@ -541,7 +750,6 @@ class _CardWidgetState extends State<CardWidget> {
   }
 }
 
-// ── TOP wave clipper ──
 class TopWaveClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
@@ -578,7 +786,6 @@ class TopWaveClipper extends CustomClipper<Path> {
   bool shouldReclip(oldClipper) => false;
 }
 
-// ── BOTTOM wave clipper ──
 class BottomWaveClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {

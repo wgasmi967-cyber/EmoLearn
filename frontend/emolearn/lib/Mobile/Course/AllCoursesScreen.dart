@@ -2,7 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../Component/Component.dart';
-import 'FirebaseCourseDetailScreen.dart';
+import 'FirebaseCourseScreen.dart';
 import 'course_search.dart';
 
 // ─────────────────────────────────────────────────────

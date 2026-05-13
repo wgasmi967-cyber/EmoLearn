@@ -9,7 +9,7 @@ import 'Component/AppThemeProvider.dart';
 import 'Settings/Profile.dart';
 import 'dart:convert';
 import 'Settings/Dashboard.dart';
-
+import '../services/fcm_token_service.dart';
 import 'Component/AppLanguageProvider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -34,8 +34,6 @@ class SettingsScreen extends StatelessWidget {
       }
     }
   }
-
-  
 
   void _showHelpSheet(
     BuildContext context,
@@ -196,7 +194,6 @@ class SettingsScreen extends StatelessWidget {
                       'You can switch language and theme from Settings anytime.',
                 ),
                 const SizedBox(height: 14),
-                
               ],
             ),
           ),
@@ -555,6 +552,9 @@ class SettingsScreen extends StatelessWidget {
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: () async {
+                  // Remove FCM token before logout
+                  await FCMTokenService().removeTokenOnLogout();
+
                   await FirebaseAuth.instance.signOut();
                   final googleSignIn = GoogleSignIn(scopes: const ['email']);
                   try {

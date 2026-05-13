@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +10,8 @@ import 'package:http/http.dart' as http;
 import '../Component/AppThemeProvider.dart';
 import 'QuizScreen.dart';
 import 'package:emolearn/services/emotion_service.dart';
+import 'package:emolearn/services/session_question_service.dart';
+import 'package:emolearn/services/backend_config.dart';
 
 class FirebaseCourseDetailScreen extends StatefulWidget {
   final String docId;
@@ -30,10 +30,12 @@ class FirebaseCourseDetailScreen extends StatefulWidget {
 
 class _FirebaseCourseDetailScreenState
     extends State<FirebaseCourseDetailScreen> {
+  static const Duration _startSessionTimeout = Duration(seconds: 15);
+
   bool _startingSession = false;
   bool _favoriteBusy = false;
   Map<String, dynamic>? _sessionData;
-  StreamSubscription<String>? _emotionSub;
+  final SessionQuestionService _questionService = SessionQuestionService();
 
   String get _courseKey {
     final courseId = _value('course_id', fallback: '');
@@ -43,7 +45,6 @@ class _FirebaseCourseDetailScreenState
 
   @override
   void dispose() {
-    _emotionSub?.cancel();
     // best-effort stop; non-blocking
     EmotionService.stopRecording();
     super.dispose();
@@ -105,19 +106,7 @@ class _FirebaseCourseDetailScreenState
     }
   }
 
-  String get _backendBaseUrl {
-    const configuredUrl = String.fromEnvironment('BACKEND_URL');
-    if (configuredUrl.isNotEmpty) {
-      return configuredUrl;
-    }
-    if (kIsWeb) {
-      return 'http://localhost:8000';
-    }
-    if (Platform.isAndroid) {
-      return 'http://10.208.194.116:8000';
-    }
-    return 'http://127.0.0.1:8000';
-  }
+  String get _backendBaseUrl => BackendConfig.baseUrl;
 
   String _value(String key, {String fallback = ''}) {
     final v = widget.courseData[key];
@@ -209,16 +198,18 @@ class _FirebaseCourseDetailScreenState
 
     try {
       // Step 1: Call /session/start
-      final startResponse = await http.post(
-        Uri.parse('$_backendBaseUrl/session/start'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'user_id': userId,
-          'session_id': sessionId,
-          'course_id': courseId,
-          'quiz_id': quizId,
-        }),
-      );
+      final startResponse = await http
+          .post(
+            Uri.parse('$_backendBaseUrl/session/start'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'user_id': userId,
+              'session_id': sessionId,
+              'course_id': courseId,
+              'quiz_id': quizId,
+            }),
+          )
+          .timeout(_startSessionTimeout);
 
       if (!mounted) return;
 
@@ -258,64 +249,46 @@ class _FirebaseCourseDetailScreenState
         // Non-blocking: quiz flow should continue even if visitors update fails.
       }
 
-      // Step 2: Call /session/next to get first question
-      final nextResponse = await http.get(
-        Uri.parse(
-          '$_backendBaseUrl/session/next?user_id=$userId&session_id=$sessionId&document_id=$courseId&quiz_id=$quizId',
-        ),
-        headers: {'Content-Type': 'application/json'},
-      );
-
-      if (!mounted) return;
-
-      if (nextResponse.statusCode == 200) {
-        try {
-          final questionData = _safeParseJson(nextResponse.body, {});
-
-          if (questionData.isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Invalid question data received.')),
-            );
-            return;
-          }
-
-          // Navigate to quiz screen with question and session data
-          if (mounted) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => QuizScreen(
-                  sessionData: _sessionData!,
-                  questionData: questionData,
-                ),
-              ),
-            );
-
-            // Start the native Python emotion recording in background (non-blocking)
-            // and subscribe to its stdout stream for logs.
-            EmotionService.startRecording().then((started) {
-              if (started) {
-                _emotionSub = EmotionService.events.listen((line) {
-                  debugPrint('EMOTION: $line');
-                });
-              } else {
-                debugPrint('EmotionService failed to start');
-              }
-            });
-          }
-        } catch (e) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Error parsing question: $e')));
-        }
-      } else {
-        String details =
-            'Failed to fetch first question (${nextResponse.statusCode}).';
-        details = _extractErrorMessage(nextResponse.body);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading question: $details')),
+      // Step 2: Wait for /session/next to return first question.
+      try {
+        final questionData = await _questionService.fetchNextQuestionWithRetry(
+          userId: userId,
+          sessionId: sessionId,
+          documentId: courseId,
+          quizId: quizId,
         );
+
+        if (!mounted) return;
+
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => QuizScreen(
+              sessionData: _sessionData!,
+              questionData: questionData,
+            ),
+          ),
+        );
+      } on SessionQuestionTimeoutException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error loading question: $e')));
       }
+    } on TimeoutException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not reach backend at $_backendBaseUrl. Check server and phone network.',
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
