@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -59,7 +60,7 @@ class EmotionDetectionService {
   static const int _modelInputSize = 224;
   static const double _confidenceThreshold = 0.4;
   static const double _minimumFaceSizePx = 80.0;
-  static const String _modelAssetPath = 'assets/models/emotion_model.tflite';
+  static const String _modelAssetPath = 'assets/models/emotion_vit_int8.tflite';
   static const String _labelsAssetPath = 'assets/models/emotion_labels.txt';
   static const String triggerQuestionShown = 'question_shown';
   static const String triggerAnswerSubmitted = 'answer_submitted';
@@ -73,11 +74,17 @@ class EmotionDetectionService {
   List<String> _labels = const [];
   CameraController? _cameraController;
   FaceDetector? _faceDetector;
+  bool _modelLoaded = false;
+  Completer<void>? _completer;
+  int _consecutiveNoFaceCount = 0;
 
   bool _sessionRunning = false;
   bool _processingFrame = false;
+  bool _isStopping = false;
+  EmotionSessionResult? _lastResult;
 
   bool get isSessionRunning => _sessionRunning;
+  EmotionSessionResult? get lastResult => _lastResult;
 
   void startSession({
     required String userId,
@@ -85,6 +92,25 @@ class EmotionDetectionService {
     required String questionId,
     required String trigger,
   }) {
+    unawaited(
+      _startSessionAsync(
+        userId: userId,
+        sessionId: sessionId,
+        questionId: questionId,
+        trigger: trigger,
+      ),
+    );
+  }
+
+  Future<void> _startSessionAsync({
+    required String userId,
+    required String sessionId,
+    required String questionId,
+    required String trigger,
+  }) async {
+    // Stop any existing session first
+    await stopCurrentSession();
+
     unawaited(
       captureAndSendResult(
         userId: userId,
@@ -98,26 +124,40 @@ class EmotionDetectionService {
   Future<void> _ensureInitialized() async {
     _faceDetector ??= FaceDetector(
       options: FaceDetectorOptions(
-        performanceMode: FaceDetectorMode.fast,
-        enableContours: false,
-        enableClassification: false,
-        enableLandmarks: false,
+        performanceMode: FaceDetectorMode.accurate,
+        enableLandmarks: true,
+        enableClassification: true,
+        minFaceSize: 0.1,
       ),
     );
 
-    if (_interpreter == null) {
-      _interpreter = await Interpreter.fromAsset(_modelAssetPath);
-      _log('TFLite model loaded from $_modelAssetPath');
+    if (_interpreter == null && !_modelLoaded) {
+      try {
+        _interpreter = await Interpreter.fromAsset(_modelAssetPath);
+        _modelLoaded = true;
+        _log('TFLite model loaded from $_modelAssetPath');
+      } catch (e) {
+        _log(
+          'Warning: Could not load TFLite model ($_modelAssetPath). Using fallback neutral emotion.',
+        );
+        _modelLoaded = false;
+        _interpreter = null;
+      }
     }
 
     if (_labels.isEmpty) {
-      final labelsRaw = await _readAssetAsString(_labelsAssetPath);
-      _labels = labelsRaw
-          .split('\n')
-          .map((line) => line.trim())
-          .where((line) => line.isNotEmpty)
-          .toList(growable: false);
-      _log('Loaded ${_labels.length} emotion labels.');
+      try {
+        final labelsRaw = await _readAssetAsString(_labelsAssetPath);
+        _labels = labelsRaw
+            .split('\n')
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .toList(growable: false);
+        _log('Loaded ${_labels.length} emotion labels.');
+      } catch (e) {
+        _log('Warning: Could not load labels ($_labelsAssetPath).');
+        _labels = [];
+      }
     }
   }
 
@@ -133,28 +173,11 @@ class EmotionDetectionService {
     required String trigger,
     Duration duration = const Duration(seconds: _sessionDurationSeconds),
   }) async {
-    if (_sessionRunning) {
-      _log('Emotion session already running. Skipping new request.');
-      final result = EmotionSessionResult(
-        vector: const {'happy': 0.0, 'neutral': 0.0, 'frustrated': 0.0},
-        dominantEmotion: 'neutral',
-        framesWithFace: 0,
-        totalFramesProcessed: 0,
-        noFaceDetected: true,
-        durationSeconds: duration.inSeconds,
-      );
-      await _postEmotionResult(
-        result,
-        userId: userId,
-        sessionId: sessionId,
-        questionId: questionId,
-        trigger: trigger,
-      );
-      return result;
-    }
-
+    _lastResult = null; // Reset last result for new session
     _sessionRunning = true;
     _processingFrame = false;
+    _isStopping = false;
+    _consecutiveNoFaceCount = 0;
 
     final counts = <String, int>{'happy': 0, 'neutral': 0, 'frustrated': 0};
     int framesWithFace = 0;
@@ -172,6 +195,7 @@ class EmotionDetectionService {
           noFaceDetected: true,
           durationSeconds: duration.inSeconds,
         );
+        _lastResult = result;
         await _postEmotionResult(
           result,
           userId: userId,
@@ -195,6 +219,7 @@ class EmotionDetectionService {
           noFaceDetected: true,
           durationSeconds: duration.inSeconds,
         );
+        _lastResult = result;
         await _postEmotionResult(
           result,
           userId: userId,
@@ -210,28 +235,32 @@ class EmotionDetectionService {
         selectedCamera,
         ResolutionPreset.medium,
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.yuv420,
+        imageFormatGroup: Platform.isAndroid
+            ? ImageFormatGroup.yuv420
+            : ImageFormatGroup.bgra8888,
       );
 
       await _cameraController!.initialize();
+      if (!_sessionRunning) return _emptyResult(duration.inSeconds);
+
       _log('Camera initialized for silent capture.');
 
-      final completer = Completer<void>();
+      _completer = Completer<void>();
       final endAt = DateTime.now().add(duration);
 
       await _cameraController!.startImageStream((CameraImage image) async {
+        if (!_sessionRunning || _isStopping) return;
+
         totalFramesProcessed += 1;
 
         if (DateTime.now().isAfter(endAt)) {
-          if (!completer.isCompleted) {
-            completer.complete();
+          if (_completer != null && !_completer!.isCompleted) {
+            _completer!.complete();
           }
           return;
         }
 
-        if (_processingFrame || !_sessionRunning) {
-          return;
-        }
+        if (_processingFrame) return;
 
         _processingFrame = true;
         try {
@@ -239,14 +268,22 @@ class EmotionDetectionService {
             image,
             selectedCamera.sensorOrientation,
           );
+
+          if (!_sessionRunning || _isStopping) return;
+
           if (faces.isEmpty) {
+            _consecutiveNoFaceCount++;
+            if (_consecutiveNoFaceCount % 10 == 0) {
+              _log(
+                'DEBUG_FACE: No face detected for $_consecutiveNoFaceCount frames',
+              );
+            }
             return;
           }
 
+          _consecutiveNoFaceCount = 0;
           final Face? targetFace = _pickLargestFace(faces);
-          if (targetFace == null) {
-            return;
-          }
+          if (targetFace == null) return;
 
           final faceBox = targetFace.boundingBox;
           if (faceBox.width < _minimumFaceSizePx ||
@@ -255,9 +292,7 @@ class EmotionDetectionService {
           }
 
           final emotion = _runEmotionInference(image, faceBox);
-          if (emotion == null) {
-            return;
-          }
+          if (emotion == null) return;
 
           counts[emotion] = (counts[emotion] ?? 0) + 1;
           framesWithFace += 1;
@@ -268,7 +303,7 @@ class EmotionDetectionService {
         }
       });
 
-      await completer.future;
+      await _completer!.future;
 
       final result = _buildResult(
         counts: counts,
@@ -276,6 +311,7 @@ class EmotionDetectionService {
         totalFramesProcessed: totalFramesProcessed,
         durationSeconds: duration.inSeconds,
       );
+      _lastResult = result;
 
       await _postEmotionResult(
         result,
@@ -287,14 +323,11 @@ class EmotionDetectionService {
       return result;
     } catch (e) {
       _log('Emotion capture failed: $e');
-      final result = EmotionSessionResult(
-        vector: const {'happy': 0.0, 'neutral': 0.0, 'frustrated': 0.0},
-        dominantEmotion: 'neutral',
-        framesWithFace: 0,
-        totalFramesProcessed: totalFramesProcessed,
-        noFaceDetected: true,
-        durationSeconds: duration.inSeconds,
+      final result = _emptyResult(
+        duration.inSeconds,
+        total: totalFramesProcessed,
       );
+      _lastResult = result;
       await _postEmotionResult(
         result,
         userId: userId,
@@ -308,21 +341,54 @@ class EmotionDetectionService {
     }
   }
 
+  EmotionSessionResult _emptyResult(int durationSeconds, {int total = 0}) {
+    return EmotionSessionResult(
+      vector: const {'happy': 0.0, 'neutral': 0.0, 'frustrated': 0.0},
+      dominantEmotion: 'neutral',
+      framesWithFace: 0,
+      totalFramesProcessed: total,
+      noFaceDetected: true,
+      durationSeconds: durationSeconds,
+    );
+  }
+
+  Future<EmotionSessionResult?> stopAndGetResult() async {
+    if (!_sessionRunning) return _lastResult;
+
+    await stopCurrentSession();
+    return _lastResult;
+  }
+
   Future<void> stopCurrentSession() async {
+    if (_isStopping) return;
+    _isStopping = true;
     _sessionRunning = false;
+
+    // Trigger completion if waiting
+    if (_completer != null && !_completer!.isCompleted) {
+      _completer!.complete();
+    }
 
     try {
       if (_cameraController != null &&
           _cameraController!.value.isStreamingImages) {
         await _cameraController!.stopImageStream();
+        // Delay to ensure the native buffer is released
+        await Future.delayed(const Duration(milliseconds: 250));
       }
     } catch (_) {}
 
     try {
-      await _cameraController?.dispose();
+      if (_cameraController != null) {
+        await _cameraController!.dispose();
+        // Extra breath after dispose
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
     } catch (_) {}
 
     _cameraController = null;
+    _completer = null;
+    _isStopping = false;
   }
 
   CameraDescription _pickCamera(List<CameraDescription> cameras) {
@@ -338,14 +404,43 @@ class EmotionDetectionService {
     CameraImage image,
     int sensorOrientation,
   ) async {
-    final inputImage = _toInputImage(image, sensorOrientation);
-    if (inputImage == null || _faceDetector == null) {
+    if (!_sessionRunning || _isStopping || _faceDetector == null) {
       return const [];
     }
-    return _faceDetector!.processImage(inputImage);
+    try {
+      final inputImage = _toInputImage(image, sensorOrientation);
+      if (inputImage == null) {
+        _log('DEBUG_FACE: InputImage conversion failed');
+        return const [];
+      }
+      final faces = await _faceDetector!.processImage(inputImage);
+      _log('DEBUG_FACE: Detected ${faces.length} faces');
+      return faces;
+    } catch (e) {
+      _log('DEBUG_FACE: processImage error: $e');
+      return const [];
+    }
   }
 
   InputImage? _toInputImage(CameraImage image, int sensorOrientation) {
+    if (_cameraController == null || !_cameraController!.value.isInitialized) {
+      return null;
+    }
+
+    if (Platform.isAndroid) {
+      final nv21Bytes = _convertYUV420ToNV21(image);
+      return InputImage.fromBytes(
+        bytes: nv21Bytes,
+        metadata: InputImageMetadata(
+          size: Size(image.width.toDouble(), image.height.toDouble()),
+          rotation: _rotationFromDegrees(sensorOrientation),
+          format: InputImageFormat.nv21,
+          bytesPerRow: image.width,
+        ),
+      );
+    }
+
+    // iOS (BGRA8888)
     final format = InputImageFormatValue.fromRawValue(image.format.raw);
     if (format == null) {
       return null;
@@ -369,6 +464,53 @@ class EmotionDetectionService {
     );
 
     return InputImage.fromBytes(bytes: bytes, metadata: metadata);
+  }
+
+  Uint8List _convertYUV420ToNV21(CameraImage image) {
+    final width = image.width;
+    final height = image.height;
+    final yPlane = image.planes[0];
+    final uPlane = image.planes[1];
+    final vPlane = image.planes[2];
+
+    final yBuffer = yPlane.bytes;
+    final uBuffer = uPlane.bytes;
+    final vBuffer = vPlane.bytes;
+
+    final numPixels = width * height;
+    final nv21 = Uint8List(numPixels + (numPixels ~/ 2));
+
+    _log(
+      'DEBUG_CONVERT: Width=$width, Height=$height, YStride=${yPlane.bytesPerRow}, UVStride=${uPlane.bytesPerRow}',
+    );
+
+    // Y plane
+    int pos = 0;
+    if (yPlane.bytesPerRow == width) {
+      nv21.setRange(0, numPixels, yBuffer);
+      pos = numPixels;
+    } else {
+      for (int row = 0; row < height; row++) {
+        nv21.setRange(pos, pos + width, yBuffer, row * yPlane.bytesPerRow);
+        pos += width;
+      }
+    }
+
+    // UV plane (NV21: V, U, V, U...)
+    final uvWidth = width ~/ 2;
+    final uvHeight = height ~/ 2;
+
+    for (int row = 0; row < uvHeight; row++) {
+      for (int col = 0; col < uvWidth; col++) {
+        final uIndex = row * uPlane.bytesPerRow + col * uPlane.bytesPerPixel!;
+        final vIndex = row * vPlane.bytesPerRow + col * vPlane.bytesPerPixel!;
+
+        nv21[pos++] = vBuffer[vIndex];
+        nv21[pos++] = uBuffer[uIndex];
+      }
+    }
+
+    return nv21;
   }
 
   InputImageRotation _rotationFromDegrees(int degrees) {
@@ -402,8 +544,8 @@ class EmotionDetectionService {
   }
 
   String? _runEmotionInference(CameraImage image, Rect faceBox) {
-    if (_interpreter == null) {
-      return null;
+    if (_interpreter == null || !_modelLoaded) {
+      return 'neutral';
     }
 
     final tensorValues = _extractNormalizedFaceTensor(image, faceBox);

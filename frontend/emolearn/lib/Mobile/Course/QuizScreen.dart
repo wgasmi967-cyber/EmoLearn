@@ -10,6 +10,8 @@ import '../Assignment/Correct.dart';
 import '../Assignment/incorrect.dart';
 import 'package:emolearn/services/session_question_service.dart';
 
+import 'package:emolearn/services/emotion_detection_service.dart';
+
 class QuizScreen extends StatefulWidget {
   final Map<String, dynamic> sessionData;
   final Map<String, dynamic> questionData;
@@ -255,11 +257,14 @@ class _QuizScreenState extends State<QuizScreen> {
           ? _firstInteractionAt!.difference(_questionShownAt).inMilliseconds
           : endTime.difference(_questionShownAt).inMilliseconds;
 
+      // Stop recording and get the final result
+      final lastEmotion = await EmotionDetectionService.instance.stopAndGetResult();
+      
       final ferVector = {
-        'nb_frames': 0,
-        'frustrated': 0.0,
-        'happy': 0.0,
-        'neutral': 0.0,
+        'nb_frames': lastEmotion?.framesWithFace ?? 0,
+        'frustrated': lastEmotion?.vector['frustrated'] ?? 0.0,
+        'happy': lastEmotion?.vector['happy'] ?? 0.0,
+        'neutral': lastEmotion?.vector['neutral'] ?? 0.0,
       };
 
       // Step 1: Log the submission using /affect/log/action

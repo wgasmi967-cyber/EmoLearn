@@ -112,117 +112,119 @@ class _PopupCardState extends State<_PopupCard> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(24),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ── Shining green icon ──
-            AnimatedBuilder(
-              animation: widget.glowAnim,
-              builder: (_, _) => Container(
-                width: 110,
-                height: 110,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0xFF16A34A).withOpacity(0.12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(
-                        0xFF22C55E,
-                      ).withOpacity(widget.glowAnim.value * 0.8),
-                      blurRadius: 40 * widget.glowAnim.value,
-                      spreadRadius: 8 * widget.glowAnim.value,
-                    ),
-                    BoxShadow(
-                      color: const Color(
-                        0xFF86EFAC,
-                      ).withOpacity(widget.glowAnim.value * 0.5),
-                      blurRadius: 20,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.check_circle_rounded,
-                  color: Color(0xFF22C55E),
-                  size: 72,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // ── Title ──
-            const Text(
-              'Correct!',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF15803D),
-                letterSpacing: 0.5,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // ── Subtitle ──
-            Text(
-              'Great job! You answered\nthe question correctly.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: Colors.grey.shade700,
-              ),
-            ),
-
-            const SizedBox(height: 36),
-
-            // ── Next button ──
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton(
-                onPressed: _isWaiting
-                    ? null
-                    : () async {
-                        setState(() => _isWaiting = true);
-                        try {
-                          await widget.onContinue();
-                        } finally {
-                          if (mounted) {
-                            setState(() => _isWaiting = false);
-                          }
-                        }
-                      },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF16A34A),
-                  foregroundColor: Colors.white,
-                  elevation: 4,
-                  shadowColor: const Color(0xFF16A34A).withOpacity(0.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── Shining green icon ──
+              AnimatedBuilder(
+                animation: widget.glowAnim,
+                builder: (_, _) => Container(
+                  width: 110,
+                  height: 110,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFF16A34A).withOpacity(0.12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(
+                          0xFF22C55E,
+                        ).withOpacity(widget.glowAnim.value * 0.8),
+                        blurRadius: 40 * widget.glowAnim.value,
+                        spreadRadius: 8 * widget.glowAnim.value,
+                      ),
+                      BoxShadow(
+                        color: const Color(
+                          0xFF86EFAC,
+                        ).withOpacity(widget.glowAnim.value * 0.5),
+                        blurRadius: 20,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.check_circle_rounded,
+                    color: Color(0xFF22C55E),
+                    size: 72,
                   ),
                 ),
-                child: _isWaiting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text(
-                        'Next',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
               ),
-            ),
-          ],
+
+              const SizedBox(height: 28),
+
+              // ── Title ──
+              const Text(
+                'Correct!',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF15803D),
+                  letterSpacing: 0.5,
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // ── Subtitle ──
+              Text(
+                'Great job! You answered\nthe question correctly.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+
+              const SizedBox(height: 36),
+
+              // ── Next button ──
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: _isWaiting
+                      ? null
+                      : () async {
+                          setState(() => _isWaiting = true);
+                          try {
+                            await widget.onContinue();
+                          } finally {
+                            if (mounted) {
+                              setState(() => _isWaiting = false);
+                            }
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    elevation: 4,
+                    shadowColor: const Color(0xFF16A34A).withOpacity(0.5),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: _isWaiting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Next',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

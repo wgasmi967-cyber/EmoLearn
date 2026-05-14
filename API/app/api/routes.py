@@ -27,6 +27,7 @@ from app.services.course_service import get_course_service
 from app.services.document_processor import DocumentProcessor
 from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry
+from app.services.question_delivery_service import get_delivery_service
 from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
 from app.services.session_manager import SessionManager
 from app.services.gamification_service import get_gamification_service
@@ -34,15 +35,6 @@ from app.utils.logger import logger
 
 
 router = APIRouter()
-
-# Include chat router (if available)
-try:
-    from app.chat.routes import router as chat_router
-    router.include_router(chat_router)
-except Exception as _e:
-    # Log full exception with stacktrace to help diagnose why chat routes
-    # are missing from the OpenAPI docs (Swagger UI).
-    logger.exception("Chat router not loaded during app.api.routes import")
 
 
 def get_vector_store_manager() -> VectorStoreManager:
@@ -76,9 +68,9 @@ async def health_check():
     tags=["Session"],
     summary="Initialize a learner session for a selected course",
     description=(
-        "Called when the learner selects a course. It binds the user to the "
-        "selected course, initializes the knowledge state, and prepares the "
-        "session context. It does not generate a new question."
+        "Called when the learner selects a course. It loads the full question pool "
+        "into session context, initializes the knowledge state, and pre-seeds the queue "
+        "with 2 calibration questions (medium multiple_choice)."
     ),
 )
 async def session_start(
@@ -127,20 +119,34 @@ async def session_start(
     redis_client = await get_redis()
     queue_key = f"qsess:{request.session_id}"
     await redis_client.delete(queue_key)
-    queued_questions = []
-    for idx, question in enumerate(course_schema.starter_questions, start=1):
+    
+    delivery_service = await get_delivery_service()
+    
+    pool_loaded = await delivery_service.load_pool_for_session(
+        session_id=request.session_id,
+        course_id=request.course_id,
+    )
+    
+    if not pool_loaded:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to load question pool for course_id={request.course_id}.",
+        )
+    
+    queue_initialized = await delivery_service.initialize_queue(
+        session_id=request.session_id,
+        user_id=request.user_id,
+    )
+    
+    if not queue_initialized:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to initialize question queue.",
+        )
+    
+    # Register all pool questions in registry
+    for idx, question in enumerate(course_schema.question_pool, start=1):
         question_payload = question.model_dump()
-        queued_question = {
-            "question_id": question.question_id,
-            "quiz_id": ks.current_quiz_id,
-            "course_id": course_schema.course_id,
-            "question_order": idx,
-            "question_payload": question_payload,
-            "is_last_question": question.is_last_question,
-        }
-        queued_questions.append(queued_question)
-        await redis_client.rpush(queue_key, json.dumps(queued_question), ttl=TTL_QUIZ_REGISTRY)
-
         await registry.register(
             question_id=question.question_id,
             quiz_id=ks.current_quiz_id,
@@ -150,7 +156,10 @@ async def session_start(
             question_payload=question_payload,
             is_last_question=question.is_last_question,
         )
-    queued_count = len(queued_questions)
+    
+    queued_count = 2  # Calibration questions pre-seeded
+    
+    pool_status = await delivery_service.get_pool_status(request.session_id)
 
     return {
         "status": "started",
@@ -159,8 +168,10 @@ async def session_start(
         "course_id": course_schema.course_id,
         "quiz_id": ks.current_quiz_id,
         "current_difficulty": ks.current_difficulty,
-        "starter_question_count": len(course_schema.starter_questions),
+        "question_pool_size": len(course_schema.question_pool),
         "queued_question_count": queued_count,
+        "pool_loaded": pool_loaded,
+        "pool_status": pool_status,
     }
 
 
@@ -178,7 +189,6 @@ async def session_start(
 )
 async def upload_document(
     file: UploadFile = File(..., description="PDF course document to upload"),
-    user_id: str = Form(..., description="User identifier (required for badge/XP tracking)"),
     user_message: Optional[str] = Form(None, description="User's message accompanying the file"),
     processor: DocumentProcessor = Depends(get_document_processor),
 ) -> DocumentUploadResponse:
@@ -191,7 +201,7 @@ async def upload_document(
     if file.content_type not in ["application/pdf", "application/octet-stream"]:
         logger.warning(f"Unexpected content type: {file.content_type}")
 
-    logger.info(f"Received upload request | filename={file.filename} | user_id={user_id}")
+    logger.info(f"Received upload request | filename={file.filename}")
 
     try:
         file_bytes = await file.read()
@@ -208,18 +218,10 @@ async def upload_document(
         )
 
     try:
-        result = await processor.process_document(
+        return await processor.process_document(
             file_bytes=file_bytes,
             filename=file.filename,
         )
-        
-        try:
-            gam_service = await get_gamification_service()
-            await gam_service.on_document_uploaded(user_id)
-        except Exception as gam_err:
-            logger.warning(f"Gamification update failed (non-critical): {gam_err}")
-        
-        return result
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -322,10 +324,10 @@ async def session_next(
     if question_payload is None:
         logger.warning(
             f"SESSION_QUEUE_EMPTY | user_id={user_id} | session_id={session_id} | "
-            "falling back to starter questions only"
+            "queue empty, checking pool"
         )
-        if question_order <= len(course_schema.starter_questions):
-            question_payload = course_schema.starter_questions[question_order - 1].model_dump()
+        if question_order <= len(course_schema.question_pool):
+            question_payload = course_schema.question_pool[question_order - 1].model_dump()
 
     if question_payload is None:
         raise HTTPException(
@@ -340,6 +342,10 @@ async def session_next(
     if question_payload.get("is_last_question"):
         encouragement = "Great effort! You've completed this session."
 
+    # Get pool status
+    delivery_service = await get_delivery_service()
+    pool_status = await delivery_service.get_pool_status(session_id)
+
     return {
         "user_id": user_id,
         "session_id": session_id,
@@ -353,7 +359,8 @@ async def session_next(
         "course_title": course_schema.course_title,
         "course_description": course_schema.course_description,
         "course_details": course_schema.course_details,
-        "starter_question_count": len(course_schema.starter_questions),
+        "question_pool_size": len(course_schema.question_pool),
+        "pool_status": pool_status,
     }
 
 

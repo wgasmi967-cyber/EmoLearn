@@ -18,6 +18,16 @@ router = APIRouter(prefix="/emotion", tags=["Emotion"])
     summary="Store on-device emotion session result",
 )
 async def post_emotion_result(payload: EmotionResultRequest) -> EmotionResultResponse:
+    logger.info(
+        "EMOTION_RESULT_RECEIVED | user_id=%s | session_id=%s | question_id=%s | trigger=%s | no_face=%s | frames=%d/%d",
+        payload.userId,
+        payload.sessionId,
+        getattr(payload, 'questionId', 'N/A'),
+        getattr(payload, 'trigger', 'N/A'),
+        payload.noFaceDetected,
+        payload.framesWithFace,
+        payload.totalFramesProcessed,
+    )
     vector = payload.vector.to_dict()
 
     server_dominant = max(vector, key=vector.get)

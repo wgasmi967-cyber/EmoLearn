@@ -442,19 +442,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         throw Exception('Upload finished but no document id was returned.');
       }
 
-      final sessionId =
-          'class_session_${widget.uid}_${DateTime.now().millisecondsSinceEpoch}';
-      final quizId =
-          'class_quiz_${uploadResult.documentId}_${DateTime.now().millisecondsSinceEpoch}';
-
       final response = await http.post(
-        Uri.parse('$_backendBaseUrl/session/start'),
+        Uri.parse('$_backendBaseUrl/quiz/generate'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'user_id': widget.uid,
-          'session_id': sessionId,
-          'course_id': uploadResult.documentId,
-          'quiz_id': quizId,
+          'document_id': uploadResult.documentId,
+          'difficulty': 'medium',
+          'num_questions': 5,
         }),
       );
 
@@ -502,7 +496,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
 
     request.fields['user_message'] = userMessage;
-    request.fields['user_id'] = widget.uid;
     request.files.add(
       await http.MultipartFile.fromPath(
         'file',
