@@ -81,14 +81,30 @@ class ChatOrchestratorService:
         if state is None:
             raise ValueError(f"Conversation not found: {conversation_id}")
 
-        # STEP 2: Classify intent (use pre-existing state, before adding this message)
-        intent = self._router.classify(message_text, state)
-        mode = intent.get("mode", "general")
+        logger.info(
+            f"process_message called | conversation_id={conversation_id} | user_id={user_id} | "
+            f"turn_count={state.turn_count} | message_preview='{(message_text or '')[:120]}'"
+        )
 
-        # STEP 3: Route by mode and generate response
+        # STEP 2: Retrieval-first flow (embed & search before deciding)
         assistant_text = ""
         try:
-            if mode == "general":
+            # Determine document context (prefer conversation state)
+            document_id = None
+            if state.last_document_context and isinstance(state.last_document_context, dict):
+                document_id = state.last_document_context.get("document_id")
+
+            if not document_id:
+                import re
+
+                m = re.search(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", message_text)
+                if m:
+                    document_id = m.group(0)
+
+            if not document_id:
+                # No document to search — treat as smalltalk / general LLM path
+                logger.info("No document_id found — skipping retrieval; routing to LLM smalltalk path")
+                mode = "smalltalk"
                 prompt_parts = []
                 if state.conversation_summary:
                     prompt_parts.append(f"Conversation summary: {state.conversation_summary}")
@@ -98,69 +114,83 @@ class ChatOrchestratorService:
                 prompt_parts.append(f"User: {message_text}")
                 prompt = "\n\n".join(prompt_parts)
                 assistant_text = await self._call_hf_api(prompt)
+            else:
+                # Run retrieval for the detected document_id
+                vector_manager = get_vector_store_manager_with_fallback()
+                retriever = DocumentRetriever(vector_manager)
 
-            elif mode == "memory":
-                prompt_parts = ["You are a helpful assistant continuing a previous conversation. Be concise and reference prior messages when helpful."]
-                if state.conversation_summary:
-                    prompt_parts.append(f"Conversation summary: {state.conversation_summary}")
-                if state.recent_messages:
-                    recent = "\n".join([f"{m.role}: {m.content}" for m in state.recent_messages])
-                    prompt_parts.append(f"Recent messages:\n{recent}")
-                prompt_parts.append(f"User: {message_text}")
-                prompt = "\n\n".join(prompt_parts)
-                assistant_text = await self._call_hf_api(prompt)
+                pre_context, is_follow_up = await self._memory.prepare_context_for_query(conversation_id, message_text)
+                logger.debug(f"Pre-retrieval context | is_follow_up={is_follow_up} | pre_context_len={len(pre_context or '')}")
 
-            elif mode == "rag":
-                # Determine document id from conversation context or user message
-                document_id = None
-                if state.last_document_context and isinstance(state.last_document_context, dict):
-                    document_id = state.last_document_context.get("document_id")
+                query = (pre_context or "") + " " + message_text
+                logger.info(f"Running retriever | document_id={document_id} | query_preview='{query[:160]}' | top_k={settings.RETRIEVER_TOP_K}")
 
-                # Try to detect a UUID in the message as a fallback
-                if not document_id:
-                    import re
+                chunks = retriever.retrieve(document_id=document_id, query=query, top_k=settings.RETRIEVER_TOP_K)
+                logger.info(f"Retriever returned {len(chunks)} chunks for document_id={document_id}")
 
-                    m = re.search(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", message_text)
-                    if m:
-                        document_id = m.group(0)
-
-                if not document_id:
-                    assistant_text = "I couldn't find any uploaded document or course to ground this answer. Please specify which course or upload you'd like me to use."  # explicit non-hallucination
+                if not chunks:
+                    assistant_text = "No relevant document content was found for the referenced document. I can't answer from the document without context."
+                    logger.info("Retriever returned no chunks")
                 else:
+                    top_score = chunks[0].metadata.get("score", 0)
                     try:
-                        vector_manager = get_vector_store_manager_with_fallback()
-                        retriever = DocumentRetriever(vector_manager)
-                        query = (state.conversation_summary or "") + " " + message_text
-                        chunks = retriever.retrieve(document_id=document_id, query=query, top_k=settings.RETRIEVER_TOP_K)
-                        if not chunks:
-                            assistant_text = "No relevant document content was found for the referenced document. I can't answer from the document without context."
-                        else:
-                            # Build augmented prompt
-                            retrieved = "\n\n---\n\n".join([c.page_content for c in chunks])
-                            recent_msgs = "\n".join([f"{m.role}: {m.content}" for m in state.recent_messages])
-                            prompt = (
+                        top_score = float(top_score)
+                    except Exception:
+                        top_score = 0.0
+
+                    # Ask router whether we should use retrieval, based on score
+                    intent = self._router.classify(top_score)
+                    needs_retrieval = intent.get("needs_retrieval", False)
+                    mode = intent.get("mode", "smalltalk")
+                    logger.info(f"Intent by score | top_score={top_score:.4f} | needs_retrieval={needs_retrieval} | mode={mode}")
+
+                    # Near-zero handling: very low scores should result in explicit 'unknown'
+                    near_zero = getattr(settings, "RETRIEVER_NEAR_ZERO_THRESHOLD", 0.02)
+                    if top_score <= near_zero:
+                        assistant_text = "I don't have enough information to answer that from the available documents."
+                        logger.info("Top score near zero — withholding answer to avoid hallucination")
+                    elif needs_retrieval:
+                        # Use grouped parent contexts for LLM prompt
+                        parent_contexts = retriever.group_small_to_big(chunks, parent_size=settings.PARENT_CHUNK_SIZE)
+                        logger.debug(f"Grouped into {len(parent_contexts)} parent contexts")
+
+                        recent_msgs = "\n".join([f"{m.role}: {m.content}" for m in state.recent_messages])
+
+                        grouped_text = "\n\n---\n\n".join(parent_contexts)
+                        logger.info("Calling LLM with grouped contexts")
+                        assistant_text = await self._call_hf_api(
+                            (
                                 "Answer the user using ONLY the retrieved context below. If the context doesn't contain the answer, say you don't know.\n\n"
-                                f"Retrieved Context:\n{retrieved}\n\n"
+                                f"Retrieved Contexts (grouped):\n{grouped_text}\n\n"
                                 f"Conversation summary: {state.conversation_summary or 'none'}\n\n"
                                 f"Recent messages:\n{recent_msgs}\n\n"
                                 f"User: {message_text}\n\n"
                                 "Instructions: Answer using the retrieved context and do not hallucinate."
                             )
-                            assistant_text = await self._call_hf_api(prompt)
-                            # store last retrieved chunk previews
-                            state.last_retrieved_chunks = [c.page_content[:300] for c in chunks]
-                            state.last_document_context = {"document_id": document_id}
-
-                    except FileNotFoundError:
-                        assistant_text = "No indexed document found for the referenced document id."
-                    except Exception as e:
-                        logger.error(f"RAG retrieval error: {e}")
-                        assistant_text = "An error occurred while retrieving document context."
-
-            else:
-                # default fallback
-                assistant_text = "Sorry, I couldn't determine how to answer that."
-
+                        )
+                        logger.info(f"LLM returned response len={len(assistant_text or '')} chars")
+                        # store last retrieved chunk previews and doc context
+                        state.last_retrieved_chunks = [c.page_content[:300] for c in chunks]
+                        state.last_document_context = {"document_id": document_id}
+                        logger.debug(f"Stored last_retrieved_chunks (count={len(state.last_retrieved_chunks)}) and last_document_context")
+                    else:
+                        # Score below retrieval threshold but not near-zero — answer without chunks
+                        logger.info("Score below retrieval threshold — routing to LLM smalltalk path without retrieved context")
+                        prompt_parts = []
+                        if state.conversation_summary:
+                            prompt_parts.append(f"Conversation summary: {state.conversation_summary}")
+                        if state.recent_messages:
+                            recent = "\n".join([f"{m.role}: {m.content}" for m in state.recent_messages])
+                            prompt_parts.append(f"Recent messages:\n{recent}")
+                        prompt_parts.append(f"User: {message_text}")
+                        prompt = "\n\n".join(prompt_parts)
+                        assistant_text = await self._call_hf_api(prompt)
+        except FileNotFoundError:
+            assistant_text = "No indexed document found for the referenced document id."
+            logger.info("Vector store has no index for requested document")
+        except Exception as e:
+            logger.error(f"RAG retrieval error: {e}")
+            assistant_text = "An error occurred while retrieving document context."
         except Exception as e:
             logger.error(f"Failed to generate assistant response for {conversation_id}: {e}")
             assistant_text = "An internal error occurred while generating a response."
@@ -171,8 +201,9 @@ class ChatOrchestratorService:
         assistant_msg = ChatMessage(role="assistant", content=assistant_text, timestamp=datetime.utcnow().isoformat())
 
         try:
-            await self._history.save_message(user_id, conversation_id, user_msg)
-            await self._history.save_message(user_id, conversation_id, assistant_msg)
+            user_msg_id = await self._history.save_message(user_id, conversation_id, user_msg)
+            assistant_msg_id = await self._history.save_message(user_id, conversation_id, assistant_msg)
+            logger.debug(f"Saved history messages | user_msg_id={user_msg_id} | assistant_msg_id={assistant_msg_id}")
         except Exception as e:
             logger.warning(f"Failed to persist chat history for {conversation_id}: {e}")
 
@@ -184,6 +215,12 @@ class ChatOrchestratorService:
                 # update current_mode and persist
                 updated_state.current_mode = mode
                 await self._session.update(updated_state)
+                logger.debug(
+                    f"Memory updated | conversation_id={conversation_id} | turn_count={updated_state.turn_count} | "
+                    f"summary_len={len(updated_state.conversation_summary or '')}"
+                )
+            else:
+                logger.debug(f"Memory append returned no state for conversation {conversation_id}")
         except Exception as e:
             logger.warning(f"Failed to update memory for {conversation_id}: {e}")
 

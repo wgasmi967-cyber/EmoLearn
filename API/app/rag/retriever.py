@@ -7,7 +7,8 @@ The retriever is backend-agnostic: it embeds the query string and delegates
 the actual similarity search to the injected vector store manager.
 """
 
-from typing import List
+
+from typing import List, Tuple
 
 from langchain.schema import Document
 
@@ -15,7 +16,6 @@ from app.rag.embeddings import get_embedding_model
 from app.rag.vector_store import VectorStoreManager
 from app.utils.config import settings
 from app.utils.logger import logger
-
 
 class DocumentRetriever:
     """Retrieves relevant document chunks based on a semantic query string."""
@@ -41,7 +41,7 @@ class DocumentRetriever:
         embedding_model = get_embedding_model()
         query_vector = embedding_model.embed_query(query)
 
-        retrieved_chunks = self.vector_store_manager.search(
+        retrieved_chunks = self.vector_store_manager.search_with_scores(
             document_id=document_id,
             query_vector=query_vector,
             top_k=top_k,
@@ -58,6 +58,38 @@ class DocumentRetriever:
             )
 
         return retrieved_chunks
+
+    def group_small_to_big(self, chunks: List[Document], parent_size: int = None) -> List[str]:
+        """Group contiguous small chunks into larger parent contexts.
+
+        Returns list of merged page_content strings for LLM consumption.
+        """
+        if parent_size is None:
+            parent_size = settings.PARENT_CHUNK_SIZE
+
+        logger.debug(f"group_small_to_big | input_chunk_count={len(chunks)} | parent_size={parent_size}")
+
+        if not chunks:
+            return []
+
+        # Sort by chunk_index
+        try:
+            sorted_chunks = sorted(chunks, key=lambda c: int(c.metadata.get("chunk_index", 0)))
+        except Exception:
+            sorted_chunks = chunks
+
+        parents: List[str] = []
+        cur_group: List[str] = []
+        for i, c in enumerate(sorted_chunks):
+            cur_group.append(c.page_content)
+            # If reached parent_size or last, flush
+            if len(cur_group) >= parent_size or i == len(sorted_chunks) - 1:
+                parents.append("\n\n---\n\n".join(cur_group))
+                cur_group = []
+
+        logger.debug(f"group_small_to_big -> parent_count={len(parents)}")
+
+        return parents
 
     def get_chunks_cyclic(
         self,

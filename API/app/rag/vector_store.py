@@ -215,6 +215,13 @@ class VectorStoreManager:
         else:
             return self._search_faiss(document_id, query_vector, top_k)
 
+    def search_with_scores(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
+        """Return results preserving score metadata (alias for backward compatibility).
+
+        Some callers expect 'score' in metadata; ensure float score is present.
+        """
+        return self.search(document_id, query_vector, top_k)
+
     def _search_qdrant(self, document_id: str, query_vector: List[float], top_k: int) -> List[Document]:
         if not self.store_exists(document_id):
             raise FileNotFoundError(f"No indexed chunks for document_id='{document_id}'")

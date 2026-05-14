@@ -40,7 +40,9 @@ try:
     from app.chat.routes import router as chat_router
     router.include_router(chat_router)
 except Exception as _e:
-    logger.warning(f"Chat router not loaded: {_e}")
+    # Log full exception with stacktrace to help diagnose why chat routes
+    # are missing from the OpenAPI docs (Swagger UI).
+    logger.exception("Chat router not loaded during app.api.routes import")
 
 
 def get_vector_store_manager() -> VectorStoreManager:

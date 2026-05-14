@@ -1,68 +1,52 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Union
 from app.chat.schemas import ChatConversationState
+from app.utils.logger import logger
+from app.utils.config import settings
 
 
 class ChatIntentRouter:
     """Lightweight, rule-based intent classifier for the chat subsystem.
+        Repurposed as a lightweight pre-retrieval classifier.
 
-    Returns a dict: {"mode": "general"|"memory"|"rag"}
+        Returns a dict with keys:
+            - `mode`: "knowledge" | "smalltalk" (keeps semantic meaning for callers)
+            - `needs_retrieval`: bool indicating whether to run the vector retriever
     """
 
-    RAG_KEYWORDS = [
-        "my course",
-        "my document",
-        "uploaded file",
-        "uploaded notes",
-        "chapter",
-        "based on my notes",
-        "from my pdf",
-        "pdf",
-        "my pdf",
-    ]
+    def classify(self, similarity_score_or_message: Union[float, str], state: Optional[ChatConversationState] = None) -> dict:
+        """Classify whether retrieval should be used based on a similarity score.
 
-    MEMORY_KEYWORDS = [
-        "that",
-        "this",
-        "clarify",
-        "simplify",
-        "another example",
-        "what do you mean",
-        "explain that",
-        "explain this",
-    ]
+        New behaviour: callers should pass a numeric `similarity_score` (float).
+        The router compares the score against a single configurable threshold
+        (`settings.RETRIEVER_CONFIDENCE_THRESHOLD`), defaulting to 0.45 when
+        not set. For backward compatibility, if a string message is passed,
+        the method logs a deprecation warning and returns a safe default
+        indicating no retrieval.
 
-    GENERAL_KEYWORDS = [
-        "hi",
-        "hello",
-        "what is",
-        "explain",
-        "help",
-        "how do i",
-    ]
+        Returns a dict: {"mode": "knowledge"|"smalltalk", "needs_retrieval": bool}
+        """
 
-    def classify(self, message: str, state: Optional[ChatConversationState] = None) -> dict:
-        m = (message or "").lower()
+        # Try to coerce numeric input (score)
+        try:
+            similarity_score = float(similarity_score_or_message)
+        except Exception:
+            # Backwards compatibility: called with message string
+            logger.warning(
+                "IntentRouter.classify called with a message string — router now expects a similarity score."
+            )
+            return {"mode": "smalltalk", "needs_retrieval": False}
 
-        # RAG indicators (highest priority)
-        for kw in self.RAG_KEYWORDS:
-            if kw in m:
-                return {"mode": "rag"}
+        threshold = getattr(settings, "RETRIEVER_CONFIDENCE_THRESHOLD", 0.45)
+        needs_retrieval = similarity_score >= threshold
+        mode = "knowledge" if needs_retrieval else "smalltalk"
 
-        # Memory follow-up — requires prior context (turns or summary)
-        has_context = bool(state and (state.recent_messages or state.conversation_summary))
-        for kw in self.MEMORY_KEYWORDS:
-            if kw in m and has_context:
-                return {"mode": "memory"}
+        logger.info(
+            f"IntentRouter.classify_by_score | score={similarity_score:.4f} | threshold={threshold} | needs_retrieval={needs_retrieval}"
+        )
 
-        # General conversational triggers
-        for kw in self.GENERAL_KEYWORDS:
-            if kw in m:
-                return {"mode": "general"}
-
-        # Default to general
-        return {"mode": "general"}
+        return {"mode": mode, "needs_retrieval": needs_retrieval}
 
 
 async def get_chat_intent_router() -> ChatIntentRouter:

@@ -55,6 +55,10 @@ class Settings(BaseSettings):
 
     # ── RAG Configuration ──────────────────────────────────────────────
     RETRIEVER_TOP_K: int = 5       # Number of chunks to retrieve per query
+    PARENT_CHUNK_SIZE: int = 3     # Number of contiguous small chunks to group for LLM context
+    # Minimum similarity score (cosine/ip) required to accept retrieval results
+    # Default suggested value: 0.45
+    RETRIEVER_CONFIDENCE_THRESHOLD: float = 0.45
     CHUNK_SIZE:      int = 600     # Target tokens per chunk
     CHUNK_OVERLAP:   int = 100     # Overlap tokens between adjacent chunks
 

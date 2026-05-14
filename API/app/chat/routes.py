@@ -31,6 +31,7 @@ async def chat_start(request: ChatStartRequest):
 @router.post("/chat/message", status_code=status.HTTP_200_OK, tags=["Chat"])
 async def chat_message(request: ChatMessageRequest):
     try:
+        logger.info(f"CHAT_MESSAGE endpoint hit | conversation_id={request.conversation_id} | user_id={request.user_id} | message_preview='{(request.message or '')[:140]}'")
         session_svc = ChatSessionService()
         state = await session_svc.get(request.conversation_id)
         if state is None:
