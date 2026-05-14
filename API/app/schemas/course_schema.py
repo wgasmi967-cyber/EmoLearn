@@ -50,6 +50,10 @@ class CourseMetadata(BaseModel):
         default_factory=list,
         description="The first two starter questions stored with the course record."
     )
+    question_pool: List[Question] = Field(
+        default_factory=list,
+        description="Full generated question pool (30 questions). May be empty until generation completes."
+    )
     extracted_at: datetime = Field(
         default_factory=datetime.utcnow,
         description="Timestamp when metadata was extracted"
@@ -63,24 +67,28 @@ class CourseMetadata(BaseModel):
             "course_instructor": self.course_instructor,
             "course_description": self.course_description,
             "course_details": self.course_details,
-            "starter_questions": [
-                question.model_dump() for question in self.starter_questions
-            ],
+            "starter_questions": [question.model_dump() for question in self.starter_questions],
+            "question_pool": [question.model_dump() for question in self.question_pool],
             "extracted_at": self.extracted_at.isoformat(),
         }
     
     @classmethod
     def from_firestore_dict(cls, data: dict) -> "CourseMetadata":
         """Deserialize from Firestore dict."""
+        starter_qs = [Question(**question) for question in data.get("starter_questions", [])]
+        pool_qs = [Question(**question) for question in data.get("question_pool", [])]
+
+        # If question_pool is missing or empty, fallback to starter_questions
+        if not pool_qs:
+            pool_qs = list(starter_qs)
+
         return cls(
             course_id=data.get("course_id", ""),
             course_title=data.get("course_title", ""),
             course_instructor=data.get("course_instructor"),
             course_description=data.get("course_description", ""),
             course_details=data.get("course_details", []),
-            starter_questions=[
-                Question(**question)
-                for question in data.get("starter_questions", [])
-            ],
+            starter_questions=starter_qs,
+            question_pool=pool_qs,
             extracted_at=datetime.fromisoformat(data.get("extracted_at", datetime.utcnow().isoformat())),
         )
