@@ -7,6 +7,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:http/http.dart' as http;
+import 'package:permission_handler/permission_handler.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
 
 import 'backend_config.dart';
@@ -31,10 +32,14 @@ class EmotionSessionResult {
   Map<String, dynamic> toPayload({
     required String userId,
     required String sessionId,
+    required String questionId,
+    required String trigger,
   }) {
     return {
       'userId': userId,
       'sessionId': sessionId,
+      'questionId': questionId,
+      'trigger': trigger,
       'vector': vector,
       'dominantEmotion': dominantEmotion,
       'framesWithFace': framesWithFace,
@@ -54,6 +59,10 @@ class EmotionDetectionService {
   static const int _modelInputSize = 224;
   static const double _confidenceThreshold = 0.4;
   static const double _minimumFaceSizePx = 80.0;
+  static const String _modelAssetPath = 'assets/models/emotion_model.tflite';
+  static const String _labelsAssetPath = 'assets/models/emotion_labels.txt';
+  static const String triggerQuestionShown = 'question_shown';
+  static const String triggerAnswerSubmitted = 'answer_submitted';
 
   final StreamController<String> _logController =
       StreamController<String>.broadcast();
@@ -70,6 +79,22 @@ class EmotionDetectionService {
 
   bool get isSessionRunning => _sessionRunning;
 
+  void startSession({
+    required String userId,
+    required String sessionId,
+    required String questionId,
+    required String trigger,
+  }) {
+    unawaited(
+      captureAndSendResult(
+        userId: userId,
+        sessionId: sessionId,
+        questionId: questionId,
+        trigger: trigger,
+      ),
+    );
+  }
+
   Future<void> _ensureInitialized() async {
     _faceDetector ??= FaceDetector(
       options: FaceDetectorOptions(
@@ -81,16 +106,12 @@ class EmotionDetectionService {
     );
 
     if (_interpreter == null) {
-      _interpreter = await Interpreter.fromAsset(
-        'assets/models/emotion_vit_int8.tflite',
-      );
-      _log('TFLite model loaded from assets/models/emotion_vit_int8.tflite');
+      _interpreter = await Interpreter.fromAsset(_modelAssetPath);
+      _log('TFLite model loaded from $_modelAssetPath');
     }
 
     if (_labels.isEmpty) {
-      final labelsRaw = await _readAssetAsString(
-        'assets/models/emotion_labels.txt',
-      );
+      final labelsRaw = await _readAssetAsString(_labelsAssetPath);
       _labels = labelsRaw
           .split('\n')
           .map((line) => line.trim())
@@ -108,11 +129,13 @@ class EmotionDetectionService {
   Future<EmotionSessionResult> captureAndSendResult({
     required String userId,
     required String sessionId,
+    required String questionId,
+    required String trigger,
     Duration duration = const Duration(seconds: _sessionDurationSeconds),
   }) async {
     if (_sessionRunning) {
       _log('Emotion session already running. Skipping new request.');
-      return EmotionSessionResult(
+      final result = EmotionSessionResult(
         vector: const {'happy': 0.0, 'neutral': 0.0, 'frustrated': 0.0},
         dominantEmotion: 'neutral',
         framesWithFace: 0,
@@ -120,6 +143,14 @@ class EmotionDetectionService {
         noFaceDetected: true,
         durationSeconds: duration.inSeconds,
       );
+      await _postEmotionResult(
+        result,
+        userId: userId,
+        sessionId: sessionId,
+        questionId: questionId,
+        trigger: trigger,
+      );
+      return result;
     }
 
     _sessionRunning = true;
@@ -130,6 +161,27 @@ class EmotionDetectionService {
     int totalFramesProcessed = 0;
 
     try {
+      final permission = await Permission.camera.status;
+      if (!permission.isGranted) {
+        _log('Camera permission not granted; sending noFaceDetected result.');
+        final result = EmotionSessionResult(
+          vector: const {'happy': 0.0, 'neutral': 0.0, 'frustrated': 0.0},
+          dominantEmotion: 'neutral',
+          framesWithFace: 0,
+          totalFramesProcessed: 0,
+          noFaceDetected: true,
+          durationSeconds: duration.inSeconds,
+        );
+        await _postEmotionResult(
+          result,
+          userId: userId,
+          sessionId: sessionId,
+          questionId: questionId,
+          trigger: trigger,
+        );
+        return result;
+      }
+
       await _ensureInitialized();
 
       final cameras = await availableCameras();
@@ -143,7 +195,13 @@ class EmotionDetectionService {
           noFaceDetected: true,
           durationSeconds: duration.inSeconds,
         );
-        await _postEmotionResult(result, userId: userId, sessionId: sessionId);
+        await _postEmotionResult(
+          result,
+          userId: userId,
+          sessionId: sessionId,
+          questionId: questionId,
+          trigger: trigger,
+        );
         return result;
       }
 
@@ -219,7 +277,13 @@ class EmotionDetectionService {
         durationSeconds: duration.inSeconds,
       );
 
-      await _postEmotionResult(result, userId: userId, sessionId: sessionId);
+      await _postEmotionResult(
+        result,
+        userId: userId,
+        sessionId: sessionId,
+        questionId: questionId,
+        trigger: trigger,
+      );
       return result;
     } catch (e) {
       _log('Emotion capture failed: $e');
@@ -231,7 +295,13 @@ class EmotionDetectionService {
         noFaceDetected: true,
         durationSeconds: duration.inSeconds,
       );
-      await _postEmotionResult(result, userId: userId, sessionId: sessionId);
+      await _postEmotionResult(
+        result,
+        userId: userId,
+        sessionId: sessionId,
+        questionId: questionId,
+        trigger: trigger,
+      );
       return result;
     } finally {
       await stopCurrentSession();
@@ -578,10 +648,17 @@ class EmotionDetectionService {
     EmotionSessionResult result, {
     required String userId,
     required String sessionId,
+    required String questionId,
+    required String trigger,
   }) async {
     try {
       final uri = Uri.parse('${BackendConfig.baseUrl}/emotion/result');
-      final payload = result.toPayload(userId: userId, sessionId: sessionId);
+      final payload = result.toPayload(
+        userId: userId,
+        sessionId: sessionId,
+        questionId: questionId,
+        trigger: trigger,
+      );
       final response = await http.post(
         uri,
         headers: const {'Content-Type': 'application/json'},
@@ -595,7 +672,9 @@ class EmotionDetectionService {
         return;
       }
 
-      _log('POST /emotion/result success for session $sessionId.');
+      _log(
+        'POST /emotion/result success | session=$sessionId | question=$questionId | trigger=$trigger',
+      );
     } catch (e) {
       _log('Failed posting /emotion/result: $e');
     }

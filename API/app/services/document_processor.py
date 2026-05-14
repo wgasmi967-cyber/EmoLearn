@@ -17,11 +17,11 @@ needing to know about the other.
 ────────────────────────────────────────────────────────────
 """
 
+# pyright: reportMissingImports=false, reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportAny=false
+
 import os
 import uuid
-
-from pypdf import PdfReader  # pyright: ignore[reportMissingImports]
-from langchain_core.documents import Document
+from importlib import import_module
 
 from ..rag.chunker import DocumentChunker
 from ..rag.vector_store import VectorStoreManager
@@ -32,7 +32,9 @@ from .question_registry import (
 )
 from ..schemas.quiz_schema import DocumentUploadResponse
 from ..utils.config import settings
-from loguru import logger
+
+PdfReader = import_module("pypdf").PdfReader  # type: ignore[attr-defined]
+logger = import_module("loguru").logger  # type: ignore[attr-defined]
 
 
 class DocumentProcessor:
@@ -166,7 +168,7 @@ class DocumentProcessor:
         text = self._extract_text_from_pdf(file_path)
 
         # ── Step 3: Chunk the text ─────────────────────────────────────────────
-        chunks: list[Document] = self.chunker.chunk_text(
+        chunks = self.chunker.chunk_text(
             text=text,
             document_id=document_id,
             filename=filename,
@@ -203,7 +205,7 @@ class DocumentProcessor:
                     difficulty="medium",
                     skill=infer_skill_from_question_text(question.question),
                     question_order=idx,
-                    question_payload=question.model_dump(),  # pyright: ignore[reportUnknownMemberType]
+                    question_payload=question.model_dump(),
                     is_last_question=question.is_last_question,
                 )
 

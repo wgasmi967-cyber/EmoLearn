@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' hide Radio;
 import 'package:provider/provider.dart';
 import '../../providers/gamification_provider.dart';
 import 'package:emolearn/services/emotion_service.dart';
+import 'package:emolearn/services/emotion_detection_service.dart';
 import 'dart:async';
 import '../Component/Component.dart';
 import 'MultiChoice.dart';
@@ -57,6 +58,7 @@ class _CardWidgetState extends State<CardWidget> {
   Timer? _idleTimer;
   Timer? _feedbackTimer;
   StreamSubscription<String>? _emotionSub;
+  String? _lastQuestionShownTriggerKey;
 
   String _stringValue(dynamic value, {String fallback = ''}) {
     if (value == null) return fallback;
@@ -164,21 +166,30 @@ class _CardWidgetState extends State<CardWidget> {
     });
   }
 
-  Future<void> _startEmotionRecordingForQuestion() async {
+  Future<void> _startEmotionRecordingForQuestion({
+    required String trigger,
+  }) async {
     await _emotionSub?.cancel();
 
     _emotionSub = EmotionService.events.listen((line) {
       debugPrint('LIVE_EMOTION[$questionId]: $line');
     });
 
-    EmotionService.configureSession(sessionId: _resolveEmotionSessionId());
+    EmotionService.startSession(
+      sessionId: _resolveEmotionSessionId(),
+      questionId: questionId,
+      trigger: trigger,
+      userId: _resolveEmotionUserId(),
+    );
+    debugPrint('EMOTION[$questionId]: trigger=$trigger fired');
+  }
 
-    final started = await EmotionService.startRecording();
-    if (!started) {
-      debugPrint('EMOTION[$questionId]: start failed');
-    } else {
-      debugPrint('EMOTION[$questionId]: recording started');
+  String _resolveEmotionUserId() {
+    final dynamic userId = widget.quiz['user_id'];
+    if (userId is String && userId.trim().isNotEmpty) {
+      return userId.trim();
     }
+    return '';
   }
 
   String _resolveEmotionSessionId() {
@@ -282,6 +293,18 @@ class _CardWidgetState extends State<CardWidget> {
       }
 
       _startIdleTimer();
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final key = '${currentQuestionIndex}_$questionId';
+        if (_lastQuestionShownTriggerKey == key) return;
+        _lastQuestionShownTriggerKey = key;
+        unawaited(
+          _startEmotionRecordingForQuestion(
+            trigger: EmotionDetectionService.triggerQuestionShown,
+          ),
+        );
+      });
     } catch (e) {
       setState(() {
         errorMsg = 'Failed to load question: $e';
@@ -531,7 +554,7 @@ class _CardWidgetState extends State<CardWidget> {
     _idleTimer?.cancel();
     _feedbackTimer?.cancel();
     _emotionSub?.cancel();
-    EmotionService.stopRecording();
+    unawaited(EmotionService.stopRecording());
     _gamificationProvider.stopQuizSession();
     super.dispose();
   }
@@ -685,10 +708,12 @@ class _CardWidgetState extends State<CardWidget> {
                                   onPressed: () async {
                                     final isCorrect = checkAnswer();
 
-                                    // ── Start Emotion Recording in Parallel ──
-                                    // We don't 'await' it here so it runs while the
-                                    // submit logic and popups are showing.
-                                    _startEmotionRecordingForQuestion();
+                                    unawaited(
+                                      _startEmotionRecordingForQuestion(
+                                        trigger: EmotionDetectionService
+                                            .triggerAnswerSubmitted,
+                                      ),
+                                    );
 
                                     if (widget.submit != null) {
                                       final answerData = {

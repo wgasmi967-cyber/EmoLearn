@@ -4,11 +4,27 @@ import 'package:flutter/material.dart';
 import '../Mobile/MobileLayout.dart';
 import '../Web/WebLayout.dart';
 import 'LoginPage.dart';
-// change the main call *********************** 
-class AuthGate extends StatelessWidget { 
+import 'camera_permission_manager.dart';
+
+// change the main call ***********************
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  final Map<String, Future<void>> _permissionFutures = {};
+
   static const double kMobileBreakpoint = 600;
+
+  Future<void> _ensureCameraPermissionOnce(String userId) {
+    return _permissionFutures.putIfAbsent(
+      userId,
+      () => CameraPermissionManager.ensureAskedForUser(userId),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,12 +62,25 @@ class AuthGate extends StatelessWidget {
 
             // If user document exists, show the app
             if (userSnapshot.hasData && userSnapshot.data!.exists) {
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth >= kMobileBreakpoint) {
-                    return WebLayout();
+              final uid = snapshot.data!.uid;
+              return FutureBuilder<void>(
+                future: _ensureCameraPermissionOnce(uid),
+                builder: (context, permissionSnapshot) {
+                  if (permissionSnapshot.connectionState ==
+                      ConnectionState.waiting) {
+                    return const Scaffold(
+                      body: Center(child: CircularProgressIndicator()),
+                    );
                   }
-                  return MobileLayout();
+
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      if (constraints.maxWidth >= kMobileBreakpoint) {
+                        return WebLayout();
+                      }
+                      return MobileLayout();
+                    },
+                  );
                 },
               );
             }

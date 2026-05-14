@@ -493,12 +493,22 @@ class _QuizScreenState extends State<QuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return WillPopScope(
-      onWillPop: _onWillPop,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final navigator = Navigator.of(context);
+        final allowPop = await _onWillPop();
+        if (!mounted || !allowPop) return;
+        navigator.pop();
+      },
       child: CardWidget(
         key: ValueKey(_questionKeyVersion),
         quiz: {
           'questions': [_currentQuestion],
+          'user_id': widget.sessionData['user_id'],
+          'session_id': widget.sessionData['session_id'],
+          'quiz_id': widget.sessionData['quiz_id'],
         },
         onHintPressed: _handleHintPressed,
         onFirstInteraction: _handleFirstInteraction,

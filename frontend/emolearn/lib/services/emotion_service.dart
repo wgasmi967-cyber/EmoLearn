@@ -7,31 +7,28 @@ import 'emotion_detection_service.dart';
 class EmotionService {
   static final EmotionDetectionService _detector =
       EmotionDetectionService.instance;
-  static String? _pendingSessionId;
-  static String? _pendingUserId;
-
-  static void configureSession({required String sessionId, String? userId}) {
-    _pendingSessionId = sessionId;
-    _pendingUserId = userId;
-  }
-
-  static Future<bool> startRecording() async {
-    if (_detector.isSessionRunning) {
-      return false;
-    }
-
+  static void startSession({
+    required String sessionId,
+    required String questionId,
+    required String trigger,
+    String? userId,
+  }) {
     final user = FirebaseAuth.instance.currentUser;
-    final userId = (_pendingUserId ?? user?.uid ?? '').trim();
-    final sessionId = (_pendingSessionId ?? '').trim();
-
-    if (userId.isEmpty || sessionId.isEmpty) {
-      return false;
+    final resolvedUserId = (userId ?? user?.uid ?? '').trim();
+    final resolvedSessionId = sessionId.trim();
+    final resolvedQuestionId = questionId.trim();
+    if (resolvedUserId.isEmpty ||
+        resolvedSessionId.isEmpty ||
+        resolvedQuestionId.isEmpty) {
+      return;
     }
 
-    unawaited(
-      _detector.captureAndSendResult(userId: userId, sessionId: sessionId),
+    _detector.startSession(
+      userId: resolvedUserId,
+      sessionId: resolvedSessionId,
+      questionId: resolvedQuestionId,
+      trigger: trigger,
     );
-    return true;
   }
 
   static Future<bool> stopRecording() async {
