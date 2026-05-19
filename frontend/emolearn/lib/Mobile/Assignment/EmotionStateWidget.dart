@@ -1,6 +1,5 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../character/models/character_model.dart';
-import '../../character/widgets/character_widget.dart';
 
 enum QuizEmotionState { thinking, hint, happy, angry }
 
@@ -24,30 +23,68 @@ class AnimatedMascotWidget extends StatefulWidget {
 }
 
 class _AnimatedMascotWidgetState extends State<AnimatedMascotWidget> {
-  CharacterAnimationState _mapState(QuizEmotionState state) {
-    switch (state) {
-      case QuizEmotionState.thinking:
-        return CharacterAnimationState.thinking;
-      case QuizEmotionState.hint:
-        return CharacterAnimationState.greeting;
-      case QuizEmotionState.happy:
-        return CharacterAnimationState.correct;
-      case QuizEmotionState.angry:
-        return CharacterAnimationState.wrong;
-    }
-  }
+  late QuizEmotionState _displayState;
+  Timer? _stateTimer;
 
   @override
   void initState() {
     super.initState();
+    _displayState = widget.state;
+    _checkAndStartTimer();
+  }
+
+  @override
+  void didUpdateWidget(AnimatedMascotWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.state != oldWidget.state) {
+      setState(() {
+        _displayState = widget.state;
+      });
+      _checkAndStartTimer();
+    }
+  }
+
+  void _checkAndStartTimer() {
+    _stateTimer?.cancel();
+    if (_displayState == QuizEmotionState.angry) {
+      _stateTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted) {
+          setState(() {
+            _displayState = QuizEmotionState.thinking;
+          });
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _stateTimer?.cancel();
+    super.dispose();
+  }
+
+  String _getImagePath(QuizEmotionState state) {
+    switch (state) {
+      case QuizEmotionState.thinking:
+        return 'assets/images/emo/thinkingemo.png';
+      case QuizEmotionState.hint:
+        return 'assets/images/emo/hintemo.png';
+      case QuizEmotionState.happy:
+        return 'assets/images/emo/happyemo.png';
+      case QuizEmotionState.angry:
+        return 'assets/images/emo/angryemo.png';
+      default:
+        return 'assets/images/emo/thinkingemo.png';
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return CharacterWidget(
-      model: CharacterModel.defaultClassicPro(),
-      state: _mapState(widget.state),
-      size: widget.size,
+    return Image.asset(
+      _getImagePath(_displayState),
+      width: widget.size,
+      height: widget.size,
+      fit: BoxFit.contain,
     );
   }
 }

@@ -66,6 +66,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _animateIn = false;
   bool _isScrolled = false;
+  static const double _headerExpandedHeight = 0.3;
 
   @override
   void initState() {
@@ -224,6 +225,68 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     );
   }
 
+  Widget _buildExpandedHeader(BuildContext context, PlayerStateModel stats) {
+    final double height = MediaQuery.of(context).size.height;
+    final double expandedHeight = height * _headerExpandedHeight;
+
+    return Container(
+      height: expandedHeight,
+      decoration: BoxDecoration(
+        color: Provider.of<AppThemeProvider>(context).currentTheme.primaryColor,
+        borderRadius: const BorderRadius.only(
+          bottomLeft: Radius.circular(32),
+          bottomRight: Radius.circular(32),
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: _XPBar(
+                  xp: stats.xpTotal,
+                  level: stats.level,
+                  rank: stats.rank,
+                  progress: stats.levelProgress,
+                  animate: _animateIn,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _StreakFlame(
+                        streak: stats.currentStreak,
+                        animate: _animateIn,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: _AccuracyRing(
+                        accuracy: stats.accuracy,
+                        correct: stats.totalCorrectAnswers,
+                        total: stats.totalQuestionsAnswered,
+                        animate: _animateIn,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final User? currentUser = FirebaseAuth.instance.currentUser;
@@ -236,342 +299,115 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
       textDirection: languageProvider.currentLanguage.isRTL
           ? TextDirection.rtl
           : TextDirection.ltr,
-      child: Stack(
-        children: [
-          Scaffold(
-            floatingActionButton: FloatingActionButton(
-              onPressed: () {},
-              backgroundColor: appColors.primaryColor,
-              elevation: 6,
-              shape: const CircleBorder(),
-              child: IconButton(
-                icon: const Icon(
-                  Icons.assistant,
-                  color: Colors.white,
-                  size: 28,
+      child: Scaffold(
+        floatingActionButton: FloatingActionButton(
+          onPressed: () {},
+          backgroundColor: appColors.primaryColor,
+          elevation: 6,
+          shape: const CircleBorder(),
+          child: IconButton(
+            icon: const Icon(Icons.assistant, color: Colors.white, size: 28),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      ChatScreen(userId: currentUser?.uid ?? 'guest'),
                 ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          ChatScreen(userId: currentUser?.uid ?? 'guest'),
-                    ),
-                  );
-                },
-              ),
-            ),
-            appBar: PreferredSize(
-              preferredSize: const Size.fromHeight(400),
-              child: AnimatedCrossFade(
-                duration: const Duration(milliseconds: 600),
-                crossFadeState: _isScrolled
-                    ? CrossFadeState.showFirst
-                    : CrossFadeState.showSecond,
-                firstChild: Container(
-                  height: 80,
-                  color: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SafeArea(
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const Profile(),
-                              ),
-                            );
-                          },
-                          child: _buildUserAvatar(20),
-                        ),
-                        const SizedBox(width: 8),
-                        _buildUserName(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          color: appColors.primaryColor,
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) =>
-                                    const NotificationsScreen(),
-                              ),
-                            );
-                          },
-                          icon: Icon(
-                            Icons.notifications,
-                            color: appColors.primaryColor,
-                          ),
-                        ),
-                      ],
-                    ),
+              );
+            },
+          ),
+        ),
+        appBar: AppBar(
+          elevation: 0,
+          backgroundColor: appColors.primaryColor,
+          automaticallyImplyLeading: false,
+          clipBehavior: Clip.antiAlias,
+          titleSpacing: 0,
+          toolbarHeight: kToolbarHeight,
+
+          title: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                _buildUserAvatar(18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildUserName(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
                   ),
                 ),
-                secondChild: Consumer<GamificationProvider>(
-                  builder: (context, gamProvider, _) {
-                    final stats =
-                        gamProvider.state ?? PlayerStateModel(userId: '');
-                    final progress = (stats.total_study_minutes / 60).clamp(
-                      0.0,
-                      1.0,
-                    );
-
-                    return SizedBox(
-                      height: height * 0.48,
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            right: 0,
-                            height: 200 * 0.80,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: appColors.primaryColor,
-                                borderRadius: const BorderRadius.only(
-                                  bottomLeft: Radius.circular(24),
-                                  bottomRight: Radius.circular(24),
-                                ),
-                              ),
-                            ),
-                          ),
-                          SafeArea(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const SizedBox(width: 6),
-                                      GestureDetector(
-                                        onTap: () {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (context) =>
-                                                  const Profile(),
-                                            ),
-                                          );
-                                        },
-                                        child: _buildUserAvatar(20),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      _buildUserName(
-                                        fontSize: 20,
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      const Spacer(),
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.notifications,
-                                          color: Colors.white,
-                                          size: 26,
-                                        ),
-                                        onPressed: () {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (context) =>
-                                                  const NotificationsScreen(),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Container(
-                                  width: double.infinity,
-                                  color: Colors.transparent,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 24,
-                                    vertical: 12,
-                                  ),
-                                  child: Container(
-                                    height: 120,
-                                    decoration: BoxDecoration(
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.grey.withOpacity(0.5),
-                                          spreadRadius: 2,
-                                          blurRadius: 5,
-                                          offset: const Offset(0, 3),
-                                        ),
-                                      ],
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    width: width * 0.8,
-                                    child: Column(
-                                      children: [
-                                        Row(
-                                          children: [
-                                            const SizedBox(width: 16),
-                                            MyText(
-                                              text: languageProvider.translate(
-                                                'learned_today',
-                                              ),
-                                              size: 14,
-                                            ),
-                                            const Spacer(),
-                                            TextButton(
-                                              style: TextButton.styleFrom(
-                                                padding: EdgeInsets.zero,
-                                                minimumSize: Size(
-                                                  width * 0.25,
-                                                  30,
-                                                ),
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                              ),
-                                              onPressed: () {
-                                                Navigator.push(
-                                                  context,
-                                                  MaterialPageRoute(
-                                                    builder: (context) =>
-                                                        const Dashboard(),
-                                                  ),
-                                                );
-                                              },
-                                              child: MyText(
-                                                text: languageProvider
-                                                    .translate('my_badges'),
-                                                size: 14,
-                                                color: appColors.primaryColor,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                          ],
-                                        ),
-                                        Row(
-                                          children: [
-                                            const SizedBox(width: 16),
-                                            _AnimatedCountLabel(
-                                              value: stats.total_study_minutes,
-                                              suffix: 'min ',
-                                              size: 25,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.black,
-                                              animate: _animateIn,
-                                            ),
-                                            _AnimatedCountLabel(
-                                              value: 60,
-                                              suffix: 'min',
-                                              prefix: '/ ',
-                                              fontWeight: FontWeight.w500,
-                                              size: 17,
-                                              color: Colors.grey,
-                                              animate: _animateIn,
-                                            ),
-                                          ],
-                                        ),
-                                        const Spacer(),
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                          ),
-                                          child: _AnimatedLinearProgressSection(
-                                            progress: progress,
-                                            color: appColors.primaryColor,
-                                            bgColor:
-                                                appColors.primaryColorLight,
-                                            animate: _animateIn,
-                                          ),
-                                        ),
-                                        SizedBox(height: height * 0.02),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    const Spacer(),
-                                    _AnimatedProgressor(
-                                      label: languageProvider.translate(
-                                        'streaks',
-                                      ),
-                                      value: (stats.currentStreak / 7).clamp(
-                                        0.0,
-                                        1.0,
-                                      ),
-                                      description:
-                                          '${stats.currentStreak} days',
-                                      animate: _animateIn,
-                                    ),
-                                    const Spacer(),
-                                    _AnimatedProgressor(
-                                      label: languageProvider.translate(
-                                        'accuracy',
-                                      ),
-                                      value: stats.accuracy,
-                                      description:
-                                          '${(stats.accuracy * 100).toInt()}%',
-                                      animate: _animateIn,
-                                    ),
-                                    const Spacer(),
-                                    _AnimatedProgressor(
-                                      label: 'XP',
-                                      value: (stats.xpTotal % 500) / 500,
-                                      description: stats.xpTotal.toString(),
-                                      animate: _animateIn,
-                                    ),
-                                    const Spacer(),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                IconButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const NotificationsScreen(),
                       ),
                     );
                   },
-                ),
-              ),
-            ),
-            floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-            body: CustomScrollView(
-              controller: _scrollController,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: AnimatedOpacity(
-                    opacity: _animateIn ? 1 : 0,
-                    duration: const Duration(milliseconds: 600),
-                    child: AnimatedSlide(
-                      offset: _animateIn ? Offset.zero : const Offset(0, 0.03),
-                      duration: const Duration(milliseconds: 600),
-                      curve: Curves.easeOutCubic,
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 20),
-                          _Header(
-                            currentUserId: currentUser?.uid,
-                            onViewMoreCourses: widget.onOpenCoursesTab,
-                            animate: _animateIn,
-                          ),
-                          const SizedBox(height: 30),
-                        ],
-                      ),
-                    ),
-                  ),
+                  icon: const Icon(Icons.notifications, color: Colors.white),
                 ),
               ],
             ),
           ),
-        ],
+        ),
+        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+        body: Stack(
+          children: [
+            CustomScrollView(
+              controller: _scrollController,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Consumer<GamificationProvider>(
+                    builder: (context, gamProvider, _) {
+                      final stats =
+                          gamProvider.state ?? PlayerStateModel(userId: '');
+                      return Column(
+                        children: [
+                          _buildExpandedHeader(context, stats),
+                          AnimatedOpacity(
+                            opacity: _animateIn ? 1 : 0,
+                            duration: const Duration(milliseconds: 600),
+                            child: AnimatedSlide(
+                              offset: _animateIn
+                                  ? Offset.zero
+                                  : const Offset(0, 0.03),
+                              duration: const Duration(milliseconds: 600),
+                              curve: Curves.easeOutCubic,
+                              child: Column(
+                                children: [
+                                  const SizedBox(height: 20),
+                                  _Header(
+                                    currentUserId: currentUser?.uid,
+                                    onViewMoreCourses: widget.onOpenCoursesTab,
+                                    animate: _animateIn,
+                                  ),
+                                  const SizedBox(height: 30),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: 1.0,
+                  duration: const Duration(milliseconds: 1),
+                  child: const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -962,6 +798,219 @@ class _ExploreCoursesSection extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _XPBar extends StatelessWidget {
+  final int xp;
+  final int level;
+  final String rank;
+  final double progress;
+  final bool animate;
+
+  const _XPBar({
+    required this.xp,
+    required this.level,
+    required this.rank,
+    required this.progress,
+    required this.animate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Level $level — $rank',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            Text(
+              '${xp % 500} / 500 XP',
+              style: const TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: animate ? progress : 0),
+            duration: const Duration(milliseconds: 1500),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => LinearProgressIndicator(
+              value: value,
+              minHeight: 12,
+              backgroundColor: Colors.white.withOpacity(0.2),
+              valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StreakFlame extends StatelessWidget {
+  final int streak;
+  final bool animate;
+
+  const _StreakFlame({required this.streak, required this.animate});
+
+  @override
+  Widget build(BuildContext context) {
+    final hasStreak = streak > 0;
+    final flameSize = 30.0 + (streak.clamp(0, 30) * 1.5);
+    final glowOpacity = (streak.clamp(0, 10) / 15.0).clamp(0.1, 0.6);
+
+    return Container(
+      height: 150,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withOpacity(0.1)),
+      ),
+      child: Column(
+        children: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              if (hasStreak)
+                Container(
+                  width: flameSize + 20,
+                  height: flameSize + 20,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.orange.withOpacity(glowOpacity),
+                        blurRadius: 20,
+                        spreadRadius: 5,
+                      ),
+                    ],
+                  ),
+                ),
+              Icon(
+                Icons.local_fire_department,
+                size: flameSize,
+                color: hasStreak ? Colors.orange : Colors.grey.shade400,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            hasStreak ? '$streak Day Streak' : 'Start your streak!',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: hasStreak ? 18 : 14,
+              shadows: hasStreak
+                  ? [
+                      Shadow(
+                        color: Colors.orange.withOpacity(0.5),
+                        blurRadius: 10,
+                      ),
+                    ]
+                  : [],
+            ),
+          ),
+          if (!hasStreak)
+            const Text(
+              'Start today!',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccuracyRing extends StatelessWidget {
+  final double accuracy;
+  final int correct;
+  final int total;
+  final bool animate;
+
+  const _AccuracyRing({
+    required this.accuracy,
+    required this.correct,
+    required this.total,
+    required this.animate,
+  });
+
+  Color _getColor() {
+    if (accuracy < 0.5) return Colors.redAccent;
+    if (accuracy < 0.75) return Colors.orangeAccent;
+    return Colors.greenAccent;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _getColor();
+
+    return Container(
+      height: 150,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withOpacity(0.1)),
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 60,
+            width: 60,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: animate ? accuracy : 0),
+                  duration: const Duration(milliseconds: 1500),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) => CircularProgressIndicator(
+                    value: value,
+                    strokeWidth: 8,
+                    backgroundColor: Colors.white.withOpacity(0.2),
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                  ),
+                ),
+                Text(
+                  '${(accuracy * 100).toInt()}%',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Accuracy',
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          Text(
+            '$correct / $total correct',
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ],
+      ),
     );
   }
 }

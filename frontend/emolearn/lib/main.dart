@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'Mobile/Pages/SplashScreen.dart';
 import 'Mobile/MobileLayout.dart';
 import 'Web/WebLayout.dart';
 import 'globals.dart';
@@ -12,12 +13,14 @@ import 'auth/AuthGate.dart';
 import 'Mobile/Component/AppThemeProvider.dart';
 import 'Mobile/Component/AppLanguageProvider.dart';
 import 'providers/gamification_provider.dart';
-import 'character/providers/character_provider.dart';
 import 'services/fcm_token_service.dart';
 import 'services/inapp_notification_handler.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 // Handle notifications when app is in background or terminated
+import 'providers/onboarding_provider.dart';
+import 'Mobile/OnboardingGate.dart';
+
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -68,9 +71,7 @@ class _MyAppState extends State<MyApp> {
         ChangeNotifierProvider(create: (_) => AppThemeProvider()),
         ChangeNotifierProvider(create: (_) => AppLanguageProvider()),
         ChangeNotifierProvider(create: (_) => GamificationProvider()),
-        ChangeNotifierProvider(
-          create: (_) => CharacterProvider()..initialize(),
-        ),
+        ChangeNotifierProvider(create: (_) => OnboardingProvider()),
       ],
       child: Consumer2<AppThemeProvider, AppLanguageProvider>(
         builder: (context, themeProvider, languageProvider, _) {
@@ -88,10 +89,7 @@ class _MyAppState extends State<MyApp> {
             supportedLocales: AppLanguageProvider.supportedLanguages
                 .map((l) => Locale(l.code))
                 .toList(),
-            home: _NotificationInitializer(
-              inAppHandler: _inAppHandler,
-              child: const AuthGate(),
-            ),
+            home: const OnboardingGate(),
           );
         },
       ),
@@ -100,6 +98,22 @@ class _MyAppState extends State<MyApp> {
 }
 
 /// Wrapper to initialize FCM and setup in-app notification listener
+class NotificationInitializerWrapper extends StatelessWidget {
+  final InAppNotificationHandler inAppHandler;
+  final Widget child;
+
+  const NotificationInitializerWrapper({
+    super.key,
+    required this.inAppHandler,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _NotificationInitializer(inAppHandler: inAppHandler, child: child);
+  }
+}
+
 class _NotificationInitializer extends StatefulWidget {
   final InAppNotificationHandler inAppHandler;
   final Widget child;

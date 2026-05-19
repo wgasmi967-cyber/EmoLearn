@@ -118,6 +118,7 @@ class ChatProvider extends ChangeNotifier {
   static const Duration _startSessionTimeout = Duration(seconds: 15);
 
   final String userId;
+  String? _conversationId;
   final List<ChatMessage> _messages = [];
   // Session / version control support
   final List<Map<String, dynamic>> _sessions = [];
@@ -128,7 +129,7 @@ class ChatProvider extends ChangeNotifier {
   bool _isGeneratingQuiz = false;
 
   ChatProvider({required this.userId}) {
-    loadMessages();
+    _loadConversationId().then((_) => loadMessages());
     _loadSessionsIndex();
   }
 
@@ -141,11 +142,49 @@ class ChatProvider extends ChangeNotifier {
   bool get isGeneratingQuiz => _isGeneratingQuiz;
   String get _storageKey => 'chat_messages_$userId';
   String get _sessionsIndexKey => 'chat_sessions_$userId';
+  String get _conversationIdKey => 'chat_conversation_id_$userId';
 
   List<Map<String, dynamic>> get sessions => List.unmodifiable(_sessions);
 
   String get _backendBaseUrl {
     return BackendConfig.baseUrl;
+  }
+
+  Future<void> _loadConversationId() async {
+    final prefs = await SharedPreferences.getInstance();
+    _conversationId = prefs.getString(_conversationIdKey);
+  }
+
+  Future<void> _saveConversationId() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_conversationId != null) {
+      await prefs.setString(_conversationIdKey, _conversationId!);
+    } else {
+      await prefs.remove(_conversationIdKey);
+    }
+  }
+
+  Future<void> _ensureConversationStarted() async {
+    if (_conversationId != null) return;
+
+    try {
+      final response = await http.post(
+        Uri.parse('$_backendBaseUrl/chat/start'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'user_id': userId}),
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        _conversationId = data['conversation_id'];
+        await _saveConversationId();
+      } else {
+        throw Exception('Failed to start conversation: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Error starting conversation: $e');
+      rethrow;
+    }
   }
 
   Future<void> addPendingFile(
@@ -264,9 +303,44 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
     await _saveToPrefs();
 
-    _addAssistantMessage(
-      'Send a PDF course document with your message, and I will verify it with the backend, store its details in Firebase, and prepare a quiz button for you.',
-    );
+    _isSending = true;
+    notifyListeners();
+
+    try {
+      await _ensureConversationStarted();
+
+      final response = await http.post(
+        Uri.parse('$_backendBaseUrl/chat/message'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'conversation_id': _conversationId,
+          'user_id': userId,
+          'message': trimmedText,
+        }),
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        final assistantResponse = data['response'] as String;
+
+        _messages.add(
+          ChatMessage(
+            text: assistantResponse,
+            isMe: false,
+            time: DateTime.now(),
+          ),
+        );
+        notifyListeners();
+        await _saveToPrefs();
+      } else {
+        throw Exception('Failed to send message: ${response.statusCode}');
+      }
+    } catch (error) {
+      _addAssistantMessage('Error: $error');
+    } finally {
+      _isSending = false;
+      notifyListeners();
+    }
   }
 
   Future<Map<String, dynamic>> generateQuizForDocument(
@@ -435,6 +509,24 @@ class ChatProvider extends ChangeNotifier {
       await saveCurrentAsNewSession(name: name);
     }
 
+    // End backend conversation if exists
+    if (_conversationId != null) {
+      try {
+        await http.post(
+          Uri.parse('$_backendBaseUrl/chat/end'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'conversation_id': _conversationId,
+            'user_id': userId,
+          }),
+        );
+      } catch (e) {
+        debugPrint('Failed to end backend conversation: $e');
+      }
+      _conversationId = null;
+      await _saveConversationId();
+    }
+
     _messages.clear();
     notifyListeners();
     await _saveToPrefs();
@@ -591,9 +683,45 @@ class ChatProvider extends ChangeNotifier {
         );
     }
 
+    // Sync with backend history
+    await fetchHistory();
+
     // Always sync with Firestore to catch any updates that happened while away
     await syncWithFirestore();
     notifyListeners();
+  }
+
+  Future<void> fetchHistory() async {
+    if (_conversationId == null) return;
+
+    try {
+      final response = await http.get(
+        Uri.parse(
+          '$_backendBaseUrl/chat/history?conversation_id=$_conversationId&user_id=$userId',
+        ),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final history = data['messages'] as List<dynamic>;
+
+        if (history.isNotEmpty) {
+          _messages.clear();
+          for (var m in history) {
+            _messages.add(
+              ChatMessage(
+                text: m['content'] ?? '',
+                isMe: m['role'] == 'user',
+                time: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
+              ),
+            );
+          }
+          await _saveToPrefs();
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed to fetch history: $e');
+    }
   }
 
   Future<void> syncWithFirestore() async {

@@ -114,6 +114,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       'provider': provider,
       'fcmTokens': <String>[],
       'createdAt': FieldValue.serverTimestamp(),
+      'onboarding_completed':
+          false, // Ensure onboarding is flagged as incomplete for new accounts
     });
   }
 

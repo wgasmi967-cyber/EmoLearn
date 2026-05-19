@@ -114,28 +114,34 @@ class AppThemeProvider extends ChangeNotifier {
     required Color accentColor,
     Brightness brightness = Brightness.light,
   }) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: primaryColor,
-      brightness: brightness,
-    ).copyWith(
-      primary: primaryColor,
-      secondary: accentColor,
-      primaryContainer: primaryColorLight,
-      tertiary: accentColor,
-      onPrimary: Colors.white,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: primaryColor,
+          brightness: brightness,
+        ).copyWith(
+          primary: primaryColor,
+          secondary: accentColor,
+          primaryContainer: primaryColorLight,
+          tertiary: accentColor,
+          onPrimary: Colors.white,
+        );
 
-    final baseTheme = brightness == Brightness.dark ? ThemeData.dark() : ThemeData.light();
+    final baseTheme = brightness == Brightness.dark
+        ? ThemeData.dark()
+        : ThemeData.light();
     return baseTheme.copyWith(
       colorScheme: scheme,
       primaryColor: primaryColor,
-      scaffoldBackgroundColor:
-          brightness == Brightness.dark ? const Color(0xFF081225) : Colors.white,
+      scaffoldBackgroundColor: brightness == Brightness.dark
+          ? const Color(0xFF081225)
+          : Colors.white,
       appBarTheme: AppBarTheme(
-        backgroundColor:
-            brightness == Brightness.dark ? const Color(0xFF081225) : Colors.white,
-        foregroundColor:
-            brightness == Brightness.dark ? Colors.white : Colors.black87,
+        backgroundColor: brightness == Brightness.dark
+            ? const Color(0xFF081225)
+            : Colors.white,
+        foregroundColor: brightness == Brightness.dark
+            ? Colors.white
+            : Colors.black87,
         elevation: 0,
         centerTitle: false,
         iconTheme: IconThemeData(
@@ -171,6 +177,10 @@ class AppThemeProvider extends ChangeNotifier {
 
   ThemeData get themeData {
     return currentTheme.themeData;
+  }
+
+  bool get isDarkMode {
+    return themeData.brightness == Brightness.dark;
   }
 
   Future<void> changeTheme(String themeName) async {

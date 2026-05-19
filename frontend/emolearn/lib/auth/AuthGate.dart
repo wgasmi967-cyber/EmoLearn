@@ -8,7 +8,10 @@ import 'camera_permission_manager.dart';
 
 // change the main call ***********************
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  final User? initialUser;
+  final DocumentSnapshot? initialUserDoc;
+
+  const AuthGate({super.key, this.initialUser, this.initialUserDoc});
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -29,43 +32,43 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      // StreamBuilder listens to auth state in real time.
-      // If user logs in or out anywhere, the app reacts automatically.
+      initialData: widget.initialUser ?? FirebaseAuth.instance.currentUser,
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
-        // Still checking auth state
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            snapshot.data == null) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        // Not logged in → show login screen
         if (!snapshot.hasData || snapshot.data == null) {
           return const LoginScreen();
         }
 
-        // Logged in → verify Firestore user document exists to prevent flashing Home
-        // while LoginScreen checks and deletes invalid users.
         return FutureBuilder<DocumentSnapshot>(
+          initialData: widget.initialUserDoc,
           future: FirebaseFirestore.instance
               .collection('users')
               .doc(snapshot.data!.uid)
               .get(),
           builder: (context, userSnapshot) {
-            // While checking Firestore, show loading indicator
-            if (userSnapshot.connectionState == ConnectionState.waiting) {
+            // Use initialData if provided and connection is still waiting
+            final doc = userSnapshot.data;
+
+            if (userSnapshot.connectionState == ConnectionState.waiting &&
+                doc == null) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
             }
 
-            // If user document exists, show the app
-            if (userSnapshot.hasData && userSnapshot.data!.exists) {
+            if (doc != null && doc.exists) {
               final uid = snapshot.data!.uid;
               return FutureBuilder<void>(
                 future: _ensureCameraPermissionOnce(uid),
                 builder: (context, permissionSnapshot) {
+                  // Permissions are usually fast if already asked
                   if (permissionSnapshot.connectionState ==
                       ConnectionState.waiting) {
                     return const Scaffold(
@@ -85,9 +88,14 @@ class _AuthGateState extends State<AuthGate> {
               );
             }
 
-            // If user document does NOT exist (e.g. Google Sign In without registration),
-            // show a loading indicator or empty scaffold while LoginScreen logic handles the cleanup.
-            // We don't want to show the Home Page here.
+            // If we're not waiting and doc doesn't exist or isn't there yet
+            if (userSnapshot.connectionState == ConnectionState.done &&
+                (doc == null || !doc.exists)) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+
             return const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             );

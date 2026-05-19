@@ -437,10 +437,9 @@ class SettingsScreen extends StatelessWidget {
                       .doc(FirebaseAuth.instance.currentUser?.uid)
                       .snapshots(),
                   builder: (context, snapshot) {
+                    final data = snapshot.data?.data() as Map<String, dynamic>?;
                     final name =
-                        (snapshot.data?.data()
-                            as Map<String, dynamic>?)?['name'] ??
-                        'User';
+                        data?['fullName'] ?? data?['name'] ?? 'Learner';
                     return Text(
                       name,
                       style: const TextStyle(
