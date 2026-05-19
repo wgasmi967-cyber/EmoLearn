@@ -9,13 +9,17 @@ import 'package:http/http.dart' as http;
 
 import '../Component/AppThemeProvider.dart';
 import 'course_summary_bottom_sheet.dart';
+import 'flashcards_bottom_sheet.dart';
 import 'QuizScreen.dart';
 import 'package:emolearn/services/emotion_service.dart';
 import 'package:emolearn/services/session_question_service.dart';
 import 'package:emolearn/services/backend_config.dart';
 import 'package:emolearn/services/course_summary_service.dart';
+import 'package:emolearn/services/course_flashcard_service.dart';
 
 enum _SummaryButtonState { idle, loading, loaded, error }
+
+enum _FlashcardButtonState { idle, loading, loaded, error }
 
 class FirebaseCourseDetailScreen extends StatefulWidget {
   final String docId;
@@ -39,9 +43,12 @@ class _FirebaseCourseDetailScreenState
   bool _startingSession = false;
   bool _favoriteBusy = false;
   _SummaryButtonState _summaryButtonState = _SummaryButtonState.idle;
+  _FlashcardButtonState _flashcardButtonState = _FlashcardButtonState.idle;
   Map<String, dynamic>? _sessionData;
   final SessionQuestionService _questionService = SessionQuestionService();
   final CourseSummaryService _summaryService = CourseSummaryService.instance;
+  final CourseFlashcardService _flashcardService =
+      CourseFlashcardService.instance;
 
   String get _courseKey {
     final courseId = _value('course_id', fallback: '');
@@ -130,6 +137,24 @@ class _FirebaseCourseDetailScreenState
     return _summaryButtonState == _SummaryButtonState.error
         ? Colors.redAccent
         : const Color(0xFF6C63FF);
+  }
+
+  String get _flashcardButtonLabel {
+    switch (_flashcardButtonState) {
+      case _FlashcardButtonState.loading:
+        return 'Preparing...';
+      case _FlashcardButtonState.error:
+        return 'Try Again';
+      case _FlashcardButtonState.loaded:
+      case _FlashcardButtonState.idle:
+        return '🃏 Flashcards';
+    }
+  }
+
+  Color get _flashcardButtonColor {
+    return _flashcardButtonState == _FlashcardButtonState.error
+        ? Colors.redAccent
+        : const Color(0xFF43E6C5);
   }
 
   String _value(String key, {String fallback = ''}) {
@@ -368,6 +393,50 @@ class _FirebaseCourseDetailScreenState
     );
   }
 
+  void _openFlashcardsScreen({required bool forceRegenerate}) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please sign in first.')));
+      return;
+    }
+
+    final courseId = _courseKey;
+    final cachedDeck = _flashcardService.getCachedDeck(courseId);
+
+    setState(() {
+      _flashcardButtonState = cachedDeck != null && !forceRegenerate
+          ? _FlashcardButtonState.loaded
+          : _FlashcardButtonState.loading;
+    });
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) {
+          return FlashcardsScreen(
+            courseId: courseId,
+            courseTitle: _value(
+              'course_title',
+              fallback: _value('title', fallback: 'Untitled course'),
+            ),
+            language: 'en',
+            difficulty: 'medium',
+            initialDeck: forceRegenerate ? null : cachedDeck,
+            forceRegenerate: forceRegenerate,
+          );
+        },
+      ),
+    ).then((_) {
+      if (mounted) {
+        setState(() {
+          _flashcardButtonState = _FlashcardButtonState.loaded;
+        });
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
@@ -573,6 +642,87 @@ class _FirebaseCourseDetailScreenState
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed:
+                                      _summaryButtonState ==
+                                          _SummaryButtonState.loading
+                                      ? null
+                                      : () => _openSummarySheet(
+                                          forceRegenerate:
+                                              _summaryButtonState ==
+                                              _SummaryButtonState.error,
+                                        ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _summaryButtonColor,
+                                    side: BorderSide(
+                                      color: _summaryButtonColor,
+                                      width: 1.4,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                      horizontal: 16,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon:
+                                      _summaryButtonState ==
+                                          _SummaryButtonState.loading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.menu_book_outlined),
+                                  label: Text(_summaryButtonLabel),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  onPressed:
+                                      _flashcardButtonState ==
+                                          _FlashcardButtonState.loading
+                                      ? null
+                                      : () => _openFlashcardsScreen(
+                                          forceRegenerate:
+                                              _flashcardButtonState ==
+                                              _FlashcardButtonState.error,
+                                        ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _flashcardButtonColor,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                      horizontal: 16,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon:
+                                      _flashcardButtonState ==
+                                          _FlashcardButtonState.loading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(Icons.style_rounded),
+                                  label: Text(_flashcardButtonLabel),
+                                ),
+                              ),
                             );
                           }),
                         ),
@@ -589,74 +739,31 @@ class _FirebaseCourseDetailScreenState
                 color: Colors.white,
                 border: Border(top: BorderSide(color: Color(0xFFE8EAF2))),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 50,
-                      child: ElevatedButton.icon(
-                        onPressed: _startingSession ? null : _startSession,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: appColors.primaryColor,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        icon: _startingSession
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.play_arrow_rounded),
-                        label: Text(
-                          _startingSession ? 'Starting...' : 'Start Quiz',
-                        ),
-                      ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: _startingSession ? null : _startSession,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: appColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SizedBox(
-                      height: 50,
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            _summaryButtonState == _SummaryButtonState.loading
-                            ? null
-                            : () => _openSummarySheet(
-                                forceRegenerate:
-                                    _summaryButtonState ==
-                                    _SummaryButtonState.error,
-                              ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _summaryButtonColor,
-                          side: BorderSide(
-                            color: _summaryButtonColor,
-                            width: 1.4,
+                  icon: _startingSession
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        icon: _summaryButtonState == _SummaryButtonState.loading
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.menu_book_outlined),
-                        label: Text(_summaryButtonLabel),
-                      ),
-                    ),
-                  ),
-                ],
+                        )
+                      : const Icon(Icons.play_arrow_rounded),
+                  label: Text(_startingSession ? 'Starting...' : 'Start Quiz'),
+                ),
               ),
             ),
           ),

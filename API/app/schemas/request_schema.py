@@ -183,3 +183,61 @@ class CourseSummaryRequest(BaseModel):
                 "forceRegenerate": False,
             }
         }
+
+
+class FlashcardRequest(BaseModel):
+    """Request body for POST /api/courses/{course_id}/flashcards."""
+
+    course_id: str = Field(alias="courseId", description="Course identifier")
+    user_id: str = Field(alias="userId", description="Requesting user identifier")
+    language: Literal["en", "fr", "ar"] = Field(
+        default="en",
+        description="Flashcard language",
+    )
+    difficulty: Literal["easy", "medium", "hard"] = Field(
+        default="medium",
+        description="Flashcard difficulty",
+    )
+    force_regenerate: bool = Field(
+        default=False,
+        alias="forceRegenerate",
+        description="Force regeneration even if cached flashcards exist",
+    )
+
+    class Config:
+        populate_by_name = True
+        json_schema_extra = {
+            "example": {
+                "courseId": "doc789",
+                "userId": "user123",
+                "language": "en",
+                "difficulty": "medium",
+                "forceRegenerate": False,
+            }
+        }
+
+
+class FlashcardProgressRequest(BaseModel):
+    """Request body for storing flashcard session progress."""
+
+    course_id: str = Field(alias="courseId", description="Course identifier")
+    user_id: str = Field(alias="userId", description="Requesting user identifier")
+    known_cards: List[int] = Field(default_factory=list, alias="knownCards")
+    learning_cards: List[int] = Field(default_factory=list, alias="learningCards")
+    session_completed: bool = Field(default=False, alias="sessionCompleted")
+    total_cards_reviewed: int = Field(default=0, alias="totalCardsReviewed")
+    total_cards: int = Field(default=0, alias="totalCards")
+
+    class Config:
+        populate_by_name = True
+        json_schema_extra = {
+            "example": {
+                "courseId": "doc789",
+                "userId": "user123",
+                "knownCards": [1, 2, 3],
+                "learningCards": [4],
+                "sessionCompleted": False,
+                "totalCardsReviewed": 4,
+                "totalCards": 12,
+            }
+        }

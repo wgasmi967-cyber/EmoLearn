@@ -84,6 +84,9 @@ class PlayerState(BaseModel):
     monthly_xp_reset_at: Optional[str] = None
     course_xp: dict[str, int] = Field(default_factory=dict)
 
+    total_flashcard_sessions: int = 0
+    total_cards_reviewed: int = 0
+
     last_answer_correct: Optional[bool] = None
     last_answer_used_hint: bool = False
 
@@ -109,6 +112,8 @@ class PlayerState(BaseModel):
             "monthly_xp": self.monthly_xp,
             "monthly_xp_reset_at": self.monthly_xp_reset_at,
             "course_xp": self.course_xp,
+            "total_flashcard_sessions": self.total_flashcard_sessions,
+            "total_cards_reviewed": self.total_cards_reviewed,
             "last_answer_correct": self.last_answer_correct,
             "last_answer_used_hint": self.last_answer_used_hint,
         }

@@ -519,6 +519,52 @@ class GamificationService:
             new_badges=new_badges,
         )
 
+    async def on_flashcard_session_completed(
+        self,
+        user_id: str,
+        course_id: str,
+        known_cards: int,
+        learning_cards: int,
+        total_cards_reviewed: int,
+    ) -> XPChange:
+        """Handle flashcard session completion and activity tracking."""
+        state = await self.get_player_state(user_id)
+
+        state.total_flashcard_sessions += 1
+        state.total_cards_reviewed += max(0, total_cards_reviewed)
+
+        xp_amount = 20 + (known_cards * 3) + max(0, total_cards_reviewed)
+        if learning_cards > 0:
+            xp_amount += 2
+
+        course_xp = state.course_xp.get(course_id, 0) + xp_amount
+        state.course_xp[course_id] = course_xp
+
+        result = await self._add_xp(state, xp_amount, "flashcard_session_completed")
+
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
+
+        new_badges = await self._process_badges(state)
+        result.new_badges = new_badges
+
+        await self._save_player_state(state)
+
+        try:
+            await self._notify_badge_unlocks(user_id, new_badges)
+        except Exception:
+            pass
+
+        logger.info(
+            "Flashcard session completed for {}: +{} XP, known={}, learning={}, reviewed={}",
+            user_id,
+            xp_amount,
+            known_cards,
+            learning_cards,
+            total_cards_reviewed,
+        )
+        return result
+
     async def on_speed_round_completed(self, user_id: str) -> XPChange:
         """Handle speed round completion. Awards: +20 XP."""
         state = await self.get_player_state(user_id)

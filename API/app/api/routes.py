@@ -22,10 +22,16 @@ from app.schemas.quiz_schema import (
     DocumentUploadResponse,
     DocumentUploadResponse,
 )
-from app.schemas.request_schema import CourseSummaryRequest, SessionStartRequest
+from app.schemas.request_schema import (
+    CourseSummaryRequest,
+    FlashcardProgressRequest,
+    FlashcardRequest,
+    SessionStartRequest,
+)
 from app.services.course_service import get_course_service
 from app.services.course_summary_service import get_course_summary_service
 from app.services.document_processor import DocumentProcessor
+from app.services.flashcard_service import get_flashcard_service
 from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry
 from app.services.question_delivery_service import get_delivery_service
@@ -183,6 +189,98 @@ async def create_course_summary(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not generate course summary.",
+        )
+
+
+@router.post(
+    "/api/courses/{course_id}/flashcards",
+    tags=["Courses"],
+    summary="Generate or load course flashcards",
+    description=(
+        "Builds a flashcard deck from the stored course content, caches it in Firestore, "
+        "and returns the structured response used by the mobile app."
+    ),
+)
+async def create_course_flashcards(
+    course_id: str,
+    request: FlashcardRequest,
+) -> dict:
+    if request.course_id and request.course_id != course_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path course_id and request courseId must match.",
+        )
+
+    flashcard_service = await get_flashcard_service()
+
+    try:
+        flashcards = await flashcard_service.get_flashcards(
+            course_id=course_id,
+            user_id=request.user_id,
+            language=request.language,
+            difficulty=request.difficulty,
+            force_regenerate=request.force_regenerate,
+        )
+        return flashcards.model_dump(by_alias=True)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.error(f"Flashcard generation failed | course_id={course_id} | error={e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not generate flashcards.",
+        )
+
+
+@router.post(
+    "/api/courses/{course_id}/flashcards/progress",
+    tags=["Courses"],
+    summary="Store flashcard session progress",
+    description=(
+        "Persists per-user flashcard progress and marks the session complete when the learner finishes."
+    ),
+)
+async def store_flashcard_progress(
+    course_id: str,
+    request: FlashcardProgressRequest,
+) -> dict:
+    if request.course_id and request.course_id != course_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path course_id and request courseId must match.",
+        )
+
+    flashcard_service = await get_flashcard_service()
+
+    try:
+        record = await flashcard_service.store_progress(
+            course_id=course_id,
+            user_id=request.user_id,
+            known_cards=request.known_cards,
+            learning_cards=request.learning_cards,
+            session_completed=request.session_completed,
+            total_cards_reviewed=request.total_cards_reviewed,
+            total_cards=request.total_cards,
+        )
+        payload = record.model_dump(by_alias=True)
+
+        if request.session_completed:
+            completion = await flashcard_service.complete_session(
+                course_id=course_id,
+                user_id=request.user_id,
+                known_cards=request.known_cards,
+                learning_cards=request.learning_cards,
+                total_cards_reviewed=request.total_cards_reviewed,
+                total_cards=request.total_cards,
+            )
+            payload["completion"] = completion
+
+        return payload
+    except Exception as e:
+        logger.error(f"Flashcard progress save failed | course_id={course_id} | error={e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not store flashcard progress.",
         )
 
 
