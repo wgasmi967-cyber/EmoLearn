@@ -15,6 +15,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.rag.rag_agent import RAGAgent
+from app.rag.retriever import DocumentRetriever
 from app.rag.vector_store import get_vector_store_manager_with_fallback
 from app.schemas.course_schema import CourseMetadata
 from app.schemas.course_summary_schema import (
@@ -35,6 +37,20 @@ class CourseSummaryService:
 
     def _normalize_language(self, language: str) -> str:
         return language if language in {"en", "fr", "ar"} else "en"
+
+    def _build_retrieval_query(self, metadata: CourseMetadata) -> str:
+        title = (metadata.course_title or "").strip()
+        description = (metadata.course_description or "").strip()
+        topics = ", ".join(str(item) for item in metadata.course_details if str(item).strip())
+        base = "course summary key points, definitions, rules, formulas, and takeaways"
+        parts = [base]
+        if title:
+            parts.append(f"title: {title}")
+        if description:
+            parts.append(f"description: {description}")
+        if topics:
+            parts.append(f"topics: {topics}")
+        return " | ".join(parts)
 
     def _emoji_for_course(self, metadata: CourseMetadata) -> str:
         if metadata.category:
@@ -225,25 +241,39 @@ Return only JSON. [/INST]"""
         if metadata is None:
             raise FileNotFoundError(f"Course metadata not found: {course_id}")
 
+        normalized_language = self._normalize_language(language)
+
         vector_manager = get_vector_store_manager_with_fallback()
-        chunks = vector_manager.get_all_chunks(course_id)
-        course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
+        retriever = DocumentRetriever(vector_manager)
+        rag_agent = RAGAgent(retriever=retriever)
+
+        course_text = ""
+        try:
+            retrieval_query = self._build_retrieval_query(metadata)
+            chunks = retriever.retrieve(document_id=course_id, query=retrieval_query)
+            course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
+        except Exception as exc:
+            logger.warning("Summary retrieval failed | course_id={} | error={}", course_id, exc)
+
+        if not course_text:
+            chunks = vector_manager.get_all_chunks(course_id)
+            course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
         if not course_text:
             course_text = f"{metadata.course_title}\n{metadata.course_description}\n" + "\n".join(metadata.course_details)
 
         prompt = self._course_prompt(
             course_text=course_text[:12000],
             metadata=metadata,
-            language=self._normalize_language(language),
+            language=normalized_language,
         )
 
         try:
-            raw_output = await course_service._call_hf_api(prompt)
+            raw_output = await rag_agent.generate_from_prompt(prompt)
             payload = self._extract_json(raw_output)
             response = self._response_from_payload(payload, metadata, course_text)
         except Exception as exc:
             logger.warning("Summary generation fallback used | course_id={} | error={}", course_id, exc)
-            response = self._fallback_summary(metadata, course_text, language)
+            response = self._fallback_summary(metadata, course_text, normalized_language)
 
         stored_summary = response.model_dump(by_alias=True)
         stored_summary["created_by_user_id"] = user_id

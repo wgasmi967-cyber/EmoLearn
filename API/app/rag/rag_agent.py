@@ -131,6 +131,10 @@ class RAGAgent:
 
         raise RuntimeError("HuggingFace API failed after 3 attempts")
 
+    async def generate_from_prompt(self, prompt: str) -> str:
+        """Generate raw LLM output from a custom prompt."""
+        return await self._call_hf_api(prompt)
+
     def _build_prompt(
         self,
         context_chunks: list,

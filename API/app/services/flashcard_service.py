@@ -13,6 +13,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.rag.rag_agent import RAGAgent
+from app.rag.retriever import DocumentRetriever
 from app.rag.vector_store import get_vector_store_manager_with_fallback
 from app.schemas.course_schema import CourseMetadata
 from app.schemas.flashcard_schema import (
@@ -51,6 +53,18 @@ class FlashcardService:
 
     def _estimated_study_time_seconds(self, total_cards: int) -> int:
         return max(90, total_cards * 75)
+
+    def _build_retrieval_query(self, difficulty: str) -> str:
+        difficulty_hints = {
+            "easy": "basic definitions, key terms, simple facts",
+            "medium": "core concepts, explanations, comparisons",
+            "hard": "advanced concepts, analysis, real-world applications",
+        }
+        hint = difficulty_hints.get(difficulty, difficulty_hints["medium"])
+        return (
+            f"flashcard study points: {hint}. "
+            "Include key definitions, true/false facts, fill-in-the-blank cues, and applied examples."
+        )
 
     def _extract_json(self, raw_text: str) -> dict[str, Any]:
         cleaned_text = re.sub(r"```(?:json)?|```", "", raw_text).strip()
@@ -238,31 +252,46 @@ Return only JSON. [/INST]"""
         if metadata is None:
             raise FileNotFoundError(f"Course metadata not found: {course_id}")
 
+        normalized_language = self._normalize_language(language)
+        normalized_difficulty = self._normalize_difficulty(difficulty)
+
         vector_manager = get_vector_store_manager_with_fallback()
-        chunks = vector_manager.get_all_chunks(course_id)
-        course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
+        retriever = DocumentRetriever(vector_manager)
+        rag_agent = RAGAgent(retriever=retriever)
+
+        course_text = ""
+        try:
+            retrieval_query = self._build_retrieval_query(normalized_difficulty)
+            chunks = retriever.retrieve(document_id=course_id, query=retrieval_query)
+            course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
+        except Exception as exc:
+            logger.warning("Flashcard retrieval failed | course_id={} | error={}", course_id, exc)
+
+        if not course_text:
+            chunks = vector_manager.get_all_chunks(course_id)
+            course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
         if not course_text:
             course_text = f"{metadata.course_title}\n{metadata.course_description}\n" + "\n".join(metadata.course_details)
 
         prompt = self._build_prompt(
             course_text=course_text[:14000],
             metadata=metadata,
-            language=self._normalize_language(language),
-            difficulty=self._normalize_difficulty(difficulty),
+            language=normalized_language,
+            difficulty=normalized_difficulty,
         )
 
         try:
-            raw_output = await course_service._call_hf_api(prompt)
+            raw_output = await rag_agent.generate_from_prompt(prompt)
             payload = self._extract_json(raw_output)
-            response = self._response_from_payload(payload, metadata, course_text, difficulty)
+            response = self._response_from_payload(payload, metadata, course_text, normalized_difficulty)
         except Exception as exc:
             logger.warning("Flashcard generation fallback used | course_id={} | error={}", course_id, exc)
-            response = self._fallback_cards(metadata, course_text, difficulty)
+            response = self._fallback_cards(metadata, course_text, normalized_difficulty)
 
         stored_flashcards = response.model_dump(by_alias=True)
         stored_flashcards["created_by_user_id"] = user_id
-        stored_flashcards["language"] = self._normalize_language(language)
-        stored_flashcards["difficulty"] = self._normalize_difficulty(difficulty)
+        stored_flashcards["language"] = normalized_language
+        stored_flashcards["difficulty"] = normalized_difficulty
         stored_flashcards["generated_at"] = response.generated_at.isoformat()
 
         doc_ref.set({"flashcards_cache": stored_flashcards}, merge=True)

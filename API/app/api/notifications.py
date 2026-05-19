@@ -105,7 +105,8 @@ async def _create_and_send(
                     ),
                 )
 
-                return messaging.send_multicast(message)
+                send_fn = getattr(messaging, "send_multicast", None) or messaging.send_each_for_multicast
+                return send_fn(message)
 
             try:
                 batch_response = await asyncio.to_thread(_send_chunk, chunk)
