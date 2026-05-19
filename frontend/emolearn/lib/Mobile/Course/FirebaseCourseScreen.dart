@@ -8,10 +8,14 @@ import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
 
 import '../Component/AppThemeProvider.dart';
+import 'course_summary_bottom_sheet.dart';
 import 'QuizScreen.dart';
 import 'package:emolearn/services/emotion_service.dart';
 import 'package:emolearn/services/session_question_service.dart';
 import 'package:emolearn/services/backend_config.dart';
+import 'package:emolearn/services/course_summary_service.dart';
+
+enum _SummaryButtonState { idle, loading, loaded, error }
 
 class FirebaseCourseDetailScreen extends StatefulWidget {
   final String docId;
@@ -34,8 +38,10 @@ class _FirebaseCourseDetailScreenState
 
   bool _startingSession = false;
   bool _favoriteBusy = false;
+  _SummaryButtonState _summaryButtonState = _SummaryButtonState.idle;
   Map<String, dynamic>? _sessionData;
   final SessionQuestionService _questionService = SessionQuestionService();
+  final CourseSummaryService _summaryService = CourseSummaryService.instance;
 
   String get _courseKey {
     final courseId = _value('course_id', fallback: '');
@@ -107,6 +113,24 @@ class _FirebaseCourseDetailScreenState
   }
 
   String get _backendBaseUrl => BackendConfig.baseUrl;
+
+  String get _summaryButtonLabel {
+    switch (_summaryButtonState) {
+      case _SummaryButtonState.loading:
+        return 'Generating...';
+      case _SummaryButtonState.error:
+        return 'Try Again';
+      case _SummaryButtonState.loaded:
+      case _SummaryButtonState.idle:
+        return '📋 Summary';
+    }
+  }
+
+  Color get _summaryButtonColor {
+    return _summaryButtonState == _SummaryButtonState.error
+        ? Colors.redAccent
+        : const Color(0xFF6C63FF);
+  }
 
   String _value(String key, {String fallback = ''}) {
     final v = widget.courseData[key];
@@ -299,6 +323,49 @@ class _FirebaseCourseDetailScreenState
         setState(() => _startingSession = false);
       }
     }
+  }
+
+  void _openSummarySheet({required bool forceRegenerate}) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please sign in first.')));
+      return;
+    }
+
+    final courseId = _courseKey;
+    final cachedSummary = _summaryService.getCachedSummary(courseId);
+
+    if (cachedSummary != null && !forceRegenerate) {
+      setState(() => _summaryButtonState = _SummaryButtonState.loaded);
+    } else {
+      setState(() => _summaryButtonState = _SummaryButtonState.loading);
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return CourseSummaryBottomSheet(
+          courseId: courseId,
+          userId: currentUser.uid,
+          initialSummary: cachedSummary,
+          forceRegenerate: forceRegenerate,
+          onLoaded: () {
+            if (mounted) {
+              setState(() => _summaryButtonState = _SummaryButtonState.loaded);
+            }
+          },
+          onError: () {
+            if (mounted) {
+              setState(() => _summaryButtonState = _SummaryButtonState.error);
+            }
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -522,31 +589,74 @@ class _FirebaseCourseDetailScreenState
                 color: Colors.white,
                 border: Border(top: BorderSide(color: Color(0xFFE8EAF2))),
               ),
-              child: SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  onPressed: _startingSession ? null : _startSession,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: appColors.primaryColor,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        onPressed: _startingSession ? null : _startSession,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: appColors.primaryColor,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: _startingSession
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.play_arrow_rounded),
+                        label: Text(
+                          _startingSession ? 'Starting...' : 'Start Quiz',
+                        ),
+                      ),
                     ),
                   ),
-                  icon: _startingSession
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            _summaryButtonState == _SummaryButtonState.loading
+                            ? null
+                            : () => _openSummarySheet(
+                                forceRegenerate:
+                                    _summaryButtonState ==
+                                    _SummaryButtonState.error,
+                              ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _summaryButtonColor,
+                          side: BorderSide(
+                            color: _summaryButtonColor,
+                            width: 1.4,
                           ),
-                        )
-                      : const Icon(Icons.play_arrow_rounded),
-                  label: Text(_startingSession ? 'Starting...' : 'Start Quiz'),
-                ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: _summaryButtonState == _SummaryButtonState.loading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.menu_book_outlined),
+                        label: Text(_summaryButtonLabel),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

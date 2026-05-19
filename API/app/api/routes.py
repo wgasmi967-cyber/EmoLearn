@@ -22,8 +22,9 @@ from app.schemas.quiz_schema import (
     DocumentUploadResponse,
     DocumentUploadResponse,
 )
-from app.schemas.request_schema import SessionStartRequest
+from app.schemas.request_schema import CourseSummaryRequest, SessionStartRequest
 from app.services.course_service import get_course_service
+from app.services.course_summary_service import get_course_summary_service
 from app.services.document_processor import DocumentProcessor
 from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry
@@ -144,6 +145,45 @@ async def session_start(
         "current_difficulty": ks.current_difficulty,
         "queued_question_count": queued_count,
     }
+
+
+@router.post(
+    "/api/courses/{course_id}/summary",
+    tags=["Courses"],
+    summary="Generate or load a course cheatsheet summary",
+    description=(
+        "Builds a smart cheatsheet from the stored course content, caches it in Firestore, "
+        "and returns the structured summary response used by the mobile app."
+    ),
+)
+async def create_course_summary(
+    course_id: str,
+    request: CourseSummaryRequest,
+) -> dict:
+    if request.course_id and request.course_id != course_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path course_id and request courseId must match.",
+        )
+
+    summary_service = await get_course_summary_service()
+
+    try:
+        summary = await summary_service.get_summary(
+            course_id=course_id,
+            user_id=request.user_id,
+            language=request.language,
+            force_regenerate=request.force_regenerate,
+        )
+        return summary.model_dump(by_alias=True)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.error(f"Course summary generation failed | course_id={course_id} | error={e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not generate course summary.",
+        )
 
 
 @router.post(

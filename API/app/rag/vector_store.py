@@ -350,6 +350,27 @@ class VectorStoreManager:
 
         return results
 
+    def get_chunk_count(self, document_id: str) -> int:
+        """Return total stored chunks for a document."""
+        if self._backend == "qdrant" and self._client:
+            return self._get_chunk_count_qdrant(document_id)
+
+        with self._faiss_lock:
+            store = self._faiss_stores.get(document_id)
+
+        if store is None or not store.documents:
+            return 0
+
+        return len(store.documents)
+
+    def get_all_chunks(self, document_id: str) -> List[Document]:
+        """Return all stored chunks for a document."""
+        total_chunks = self.get_chunk_count(document_id)
+        if total_chunks <= 0:
+            return []
+
+        return self.get_chunks_cyclic(document_id, 0, total_chunks)
+
     def _get_chunks_cyclic_faiss(self, document_id: str, start_offset: int, count: int) -> List[Document]:
         """Cyclic retrieval for FAISS backend."""
         with self._faiss_lock:

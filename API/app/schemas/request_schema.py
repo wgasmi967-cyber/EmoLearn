@@ -9,7 +9,7 @@ output validation (responses).
 ────────────────────────────────────────────────────────────
 """
 
-from typing import Optional, List
+from typing import Optional, List, Literal
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.quiz_schema import DifficultyLevel
 
@@ -154,5 +154,32 @@ class SessionStartRequest(BaseModel):
                 "session_id": "session456",
                 "course_id": "doc789",
                 "quiz_id": "quiz-session-2024",
+            }
+        }
+
+
+class CourseSummaryRequest(BaseModel):
+    """Request body for POST /api/courses/{course_id}/summary."""
+
+    course_id: str = Field(alias="courseId", description="Course identifier")
+    user_id: str = Field(alias="userId", description="Requesting user identifier")
+    language: Literal["en", "fr", "ar"] = Field(
+        default="en",
+        description="Summary language",
+    )
+    force_regenerate: bool = Field(
+        default=False,
+        alias="forceRegenerate",
+        description="Force regeneration even if cached summary exists",
+    )
+
+    class Config:
+        populate_by_name = True
+        json_schema_extra = {
+            "example": {
+                "courseId": "doc789",
+                "userId": "user123",
+                "language": "en",
+                "forceRegenerate": False,
             }
         }

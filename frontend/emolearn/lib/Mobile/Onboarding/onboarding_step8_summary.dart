@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/onboarding_provider.dart';
@@ -51,7 +53,7 @@ class _OnboardingStep8SummaryState extends State<OnboardingStep8Summary>
         duration: Duration(milliseconds: 1500 + random.nextInt(1000)),
         angle: random.nextDouble() * 360,
         distance: 100 + random.nextDouble() * 200,
-        emoji: ['🎉', '✨', '🎊', '🌟', '💫', '🚀'][random.nextInt(6)],
+        emoji: ['🎉', '✨', '🌟', '💫', '🚀'][random.nextInt(5)],
       ),
     );
 
