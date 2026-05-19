@@ -102,7 +102,8 @@ async def test_upload_document_returns_starter_questions(client, sample_pdf_byte
          patch("app.services.document_processor.DocumentChunker.chunk_text") as mock_chunk_text, \
          patch("app.services.document_processor.VectorStoreManager.create_store"), \
          patch("app.services.document_processor.get_course_service") as mock_get_course_service, \
-         patch("app.services.document_processor.get_question_registry") as mock_get_registry:
+         patch("app.services.document_processor.get_question_registry") as mock_get_registry, \
+         patch("app.api.routes.get_gamification_service") as mock_get_gamification:
 
         mock_extract.return_value = "Machine learning course content"
         mock_chunk_text.return_value = [
@@ -124,9 +125,13 @@ async def test_upload_document_returns_starter_questions(client, sample_pdf_byte
         mock_course_service.store_metadata_in_firebase = AsyncMock(return_value=True)
         mock_get_course_service.return_value = mock_course_service
         mock_get_registry.return_value = AsyncMock()
+        mock_gam_service = AsyncMock()
+        mock_gam_service.on_document_uploaded = AsyncMock()
+        mock_get_gamification.return_value = mock_gam_service
 
         response = await client.post(
             "/documents/upload",
+            data={"user_id": "user-1"},
             files={"file": ("ml_course.pdf", sample_pdf_bytes, "application/pdf")},
         )
 
@@ -136,6 +141,17 @@ async def test_upload_document_returns_starter_questions(client, sample_pdf_byte
         assert data["course_name"] == mock_course_metadata["course_title"]
         assert len(data["starter_questions"]) == 2
         assert data["assistant_message"].endswith("start the session now.")
+        mock_gam_service.on_document_uploaded.assert_awaited_once_with("user-1")
+
+
+@pytest.mark.asyncio
+async def test_upload_document_requires_user_id(client, sample_pdf_bytes):
+    response = await client.post(
+        "/documents/upload",
+        files={"file": ("ml_course.pdf", sample_pdf_bytes, "application/pdf")},
+    )
+
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio

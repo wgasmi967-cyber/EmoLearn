@@ -111,6 +111,7 @@ FILENAME: {filename}
 Return ONLY valid JSON, no explanation, no markdown:
 {{
   "course_title": "The main title or subject of the course",
+    "category": "One of: science, art, technology, language",
   "course_instructor": "The instructor/author name if mentioned, or null if not found",
   "course_description": "A 1-2 sentence description of what this course covers",
   "course_details": ["Key topic 1", "Key topic 2", "Key topic 3"],
@@ -192,62 +193,6 @@ Requirements:
                 raise ValueError("Invalid JSON format in LLM response")
 
             starter_questions = []
-            for q_data in raw_json.get("starter_questions", [])[:3]:
-                q_type_value = q_data.get("type", "prompt")
-                starter_questions.append(
-                    Question(
-                        type=QuestionType(q_type_value) if q_type_value in {t.value for t in QuestionType} else QuestionType.PROMPT,
-                        question=q_data.get("question", ""),
-                        options=q_data.get("options"),
-                        correct_answer=q_data.get("correct_answer", ""),
-                        explanation=q_data.get("explanation", "No explanation provided."),
-                        hint=q_data.get("hint"),
-                    )
-                )
-
-            metadata = CourseMetadata(
-                course_id=document_id,
-                course_title=raw_json.get("course_title", "Unknown Course"),
-                course_instructor=raw_json.get("course_instructor"),
-                course_description=raw_json.get("course_description", "No description available"),
-                course_details=raw_json.get("course_details", []),
-                starter_questions=starter_questions,
-            )
-
-            logger.info(
-                f"Course package extracted | document_id={document_id} | "
-                f"title={metadata.course_title} | starter_questions={len(starter_questions)}"
-            )
-            return metadata
-
-        except Exception as e:
-            logger.error(f"Course package extraction failed: {str(e)}")
-            return CourseMetadata(
-                course_id=document_id,
-                course_title=filename.replace(".pdf", "").replace("_", " ").strip(),
-                course_instructor=None,
-                course_description="Course content uploaded to EmoLearn platform",
-                course_details=["General course content"],
-                starter_questions=[],
-            )
-
-    async def extract_course_package(self, document_id: str, text: str, filename: str) -> CourseMetadata:
-        """Extract course metadata and starter questions in one HF call."""
-        logger.info(f"Extracting course package | document_id={document_id}")
-
-        try:
-            prompt = self._build_course_package_prompt(text, filename)
-            raw_output = await self._call_hf_api(prompt)
-
-            raw_json = self._extract_json(raw_output)
-            try:
-                if isinstance(raw_json, str):
-                    raw_json = json.loads(raw_json)
-            except json.JSONDecodeError as e:
-                logger.error(f"Failed to parse JSON string in course package: {str(e)}")
-                raise ValueError("Invalid JSON format in LLM response")
-
-            starter_questions = []
             for q_data in raw_json.get("starter_questions", [])[:2]:
                 q_type_value = q_data.get("type", "prompt")
                 starter_questions.append(
@@ -268,6 +213,7 @@ Requirements:
                 course_description=raw_json.get("course_description", "No description available"),
                 course_details=raw_json.get("course_details", []),
                 starter_questions=starter_questions,
+                category=(CourseMetadata.Category(raw_json.get("category")) if raw_json.get("category") in {c.value for c in CourseMetadata.Category} else None),
             )
 
             logger.info(

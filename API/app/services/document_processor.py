@@ -17,7 +17,7 @@ needing to know about the other.
 ────────────────────────────────────────────────────────────
 """
 
-# pyright: reportMissingImports=false, reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportAny=false
+# pyright: reportMissingImports=false, reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false        
 import os
 import uuid
 from importlib import import_module
@@ -222,6 +222,7 @@ class DocumentProcessor:
             course_id=metadata.course_id,
             course_name=metadata.course_title,
             instructor_name=metadata.course_instructor,
+            category=(metadata.category.value if getattr(metadata, 'category', None) is not None else None),
             details=metadata.course_details,
             starter_questions=metadata.starter_questions,
             assistant_message=f"I verified your document '{filename}'. You can start the session now.",

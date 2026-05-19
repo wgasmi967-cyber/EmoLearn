@@ -35,10 +35,9 @@ from app.schemas.gamification_schema import (
     BADGE_DEFINITIONS,
     BadgeDefinition,
 )
+from app.api.notifications import _create_and_send
 from app.services.firebase_client import get_db
 from app.utils.logger import logger
-import os
-import httpx
 
 
 class GamificationService:
@@ -100,6 +99,8 @@ class GamificationService:
     async def _add_xp(self, state: PlayerState, amount: int, reason: str) -> XPChange:
         """Add XP and return change info."""
         logger.debug(f"Adding {amount} XP to {state.user_id} for: {reason}")
+
+        self._check_monthly_reset(state)
 
         old_level = state.level
 
@@ -203,42 +204,39 @@ class GamificationService:
         return new_badges
 
     async def _notify_badge_unlocks(self, user_id: str, badge_ids: list[str]) -> None:
-        """Call POST /notifications/send for each unlocked badge.
-
-        Uses `API_BASE_URL` env var if set, otherwise defaults to http://localhost:8000.
-        Failure to send is logged but does not raise (best-effort).
-        """
+        """Send notification for each unlocked badge (best-effort)."""
         if not badge_ids:
             return
 
-        base = os.getenv("API_BASE_URL", "http://localhost:8000")
-        url = f"{base.rstrip('/')}/notifications/send"
+        for bid in badge_ids:
+            badge_def = BADGE_DEFINITIONS.get(bid)
+            if not badge_def:
+                logger.warning(f"Unknown badge id for notification: {bid}")
+                continue
 
-        async with httpx.AsyncClient() as client:
-            for bid in badge_ids:
-                badge_def = BADGE_DEFINITIONS.get(bid)
-                if not badge_def:
-                    logger.warning(f"Unknown badge id for notification: {bid}")
-                    continue
+            try:
+                await _create_and_send(
+                    user_id=user_id,
+                    title="Badge Unlocked!",
+                    body=f"{badge_def.name} — {badge_def.description}",
+                    notification_type="badge_unlocked",
+                    data={"badgeId": bid, "badgeName": badge_def.name},
+                )
+            except Exception as e:
+                logger.warning(f"Failed to send badge notification for {user_id} {bid}: {e}")
 
-                title = "Badge Unlocked! 🏅"
-                body = f"{badge_def.name} — {badge_def.description}"
-                payload = {
-                    "userId": user_id,
-                    "title": title,
-                    "body": body,
-                    "type": "badge_unlocked",
-                    "data": {"badgeId": bid, "badgeName": badge_def.name},
-                }
-
-                try:
-                    resp = await client.post(url, json=payload, timeout=5.0)
-                    if resp.status_code >= 400:
-                        logger.warning(
-                            f"Notification POST failed for user={user_id} badge={bid} status={resp.status_code} body={resp.text}"
-                        )
-                except Exception as e:
-                    logger.warning(f"Failed to send badge notification for {user_id} {bid}: {e}")
+    async def _notify_level_up(self, user_id: str, level: int) -> None:
+        """Send level-up notification (best-effort)."""
+        try:
+            await _create_and_send(
+                user_id=user_id,
+                title="Level up!",
+                body=f"You reached level {level}. Keep going!",
+                notification_type="reward",
+                data={"level": str(level)},
+            )
+        except Exception as e:
+            logger.warning(f"Failed to send level-up notification for {user_id}: {e}")
 
     async def on_answer_submitted(
         self,
@@ -275,6 +273,9 @@ class GamificationService:
         state.last_answer_used_hint = used_hint
 
         result = await self._add_xp(state, xp_amount, reason)
+
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
 
         new_badges = await self._process_badges(state)
         result.new_badges = new_badges
@@ -364,6 +365,9 @@ class GamificationService:
 
         result = await self._add_xp(state, xp_amount, "+".join(reasons) if reasons else "session")
 
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
+
         new_badges = await self._process_badges(state)
         result.new_badges = new_badges
 
@@ -419,6 +423,9 @@ class GamificationService:
 
         result = await self._add_xp(state, xp_amount, "daily_login")
 
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
+
         if new_badges:
             state.unlocked_badges.extend(new_badges)
             result.new_badges = new_badges
@@ -441,6 +448,9 @@ class GamificationService:
         state.uploaded_documents_count += 1
 
         result = await self._add_xp(state, 15, "document_upload")
+
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
 
         new_badges = await self._process_badges(state)
         result.new_badges = new_badges
@@ -466,6 +476,9 @@ class GamificationService:
         state.course_xp[course_id] = course_xp
 
         result = await self._add_xp(state, 100, "course_completed")
+
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
 
         new_badges = await self._process_badges(state)
         result.new_badges = new_badges
@@ -513,6 +526,9 @@ class GamificationService:
         state.speed_rounds_completed += 1
 
         result = await self._add_xp(state, 20, "speed_round_completed")
+
+        if result.level_up:
+            await self._notify_level_up(user_id, result.level)
 
         new_badges = await self._process_badges(state)
         result.new_badges = new_badges

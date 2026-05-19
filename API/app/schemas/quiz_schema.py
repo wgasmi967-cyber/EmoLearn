@@ -132,6 +132,10 @@ class DocumentUploadResponse(BaseModel):
     course_name: str = Field(description="Extracted course title")
     instructor_name: Optional[str] = Field(description="Extracted course instructor (optional)")
     details: List[str] = Field(description="Extracted course details as a list")
+    category: Optional[str] = Field(
+        default=None,
+        description="High-level course category: science, art, technology, or language",
+    )
     starter_questions: List[Question] = Field(
         default_factory=list,
         description="First two starter questions stored in Firebase for the session start."

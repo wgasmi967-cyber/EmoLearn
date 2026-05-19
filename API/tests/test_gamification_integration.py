@@ -48,10 +48,16 @@ class TestSessionCompletionIntegration:
         service._get_player_ref = MagicMock(return_value=create_mock_player_ref(initial_state))
 
         with patch.object(service, '_save_player_state', new_callable=AsyncMock) as mock_save:
+            session_ks = MagicMock(
+                session_correct_count=0,
+                session_first_try_correct=0,
+                recent_accuracy=0.8,
+                session_wrong_then_correct=0,
+                session_consecutive_correct=0,
+            )
             result = await service.on_session_completed(
                 user_id="test_user",
-                questions_completed=10,
-                accuracy=0.8,
+                session_ks=session_ks,
                 duration_minutes=15,
                 course_id="course_abc",
             )
@@ -72,10 +78,16 @@ class TestSessionCompletionIntegration:
         service._get_player_ref = MagicMock(return_value=create_mock_player_ref(initial_state))
 
         with patch.object(service, '_save_player_state', new_callable=AsyncMock) as mock_save:
+            session_ks = MagicMock(
+                session_correct_count=0,
+                session_first_try_correct=0,
+                recent_accuracy=1.0,
+                session_wrong_then_correct=0,
+                session_consecutive_correct=0,
+            )
             await service.on_session_completed(
                 user_id="test_user",
-                questions_completed=5,
-                accuracy=1.0,
+                session_ks=session_ks,
                 duration_minutes=10,
             )
 
@@ -319,7 +331,18 @@ class TestStudyTimeBadgeIntegration:
         service._get_player_ref = MagicMock(return_value=create_mock_player_ref(state))
 
         with patch.object(service, '_save_player_state', new_callable=AsyncMock) as mock_save:
-            await service.on_session_completed("test_user", 5, 0.8, 10, None)
+            session_ks = MagicMock(
+                session_correct_count=0,
+                session_first_try_correct=0,
+                recent_accuracy=0.8,
+                session_wrong_then_correct=0,
+                session_consecutive_correct=0,
+            )
+            await service.on_session_completed(
+                user_id="test_user",
+                session_ks=session_ks,
+                duration_minutes=10,
+            )
 
             saved_state = mock_save.call_args[0][0]
             assert saved_state.total_study_minutes == 35

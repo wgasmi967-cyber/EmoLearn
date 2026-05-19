@@ -11,6 +11,7 @@ a document during upload. Stored in Firebase for reference.
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime
+from enum import Enum
 
 from app.schemas.quiz_schema import Question
 
@@ -50,9 +51,16 @@ class CourseMetadata(BaseModel):
         default_factory=list,
         description="The first two starter questions stored with the course record."
     )
-    question_pool: List[Question] = Field(
-        default_factory=list,
-        description="Full generated question pool (30 questions). May be empty until generation completes."
+
+    class Category(str, Enum):
+        SCIENCE = "science"
+        ART = "art"
+        TECHNOLOGY = "technology"
+        LANGUAGE = "language"
+
+    category: Optional[Category] = Field(
+        default=None,
+        description="High-level course category. One of: science, art, technology, language."
     )
     extracted_at: datetime = Field(
         default_factory=datetime.utcnow,
@@ -68,19 +76,20 @@ class CourseMetadata(BaseModel):
             "course_description": self.course_description,
             "course_details": self.course_details,
             "starter_questions": [question.model_dump() for question in self.starter_questions],
-            "question_pool": [question.model_dump() for question in self.question_pool],
+            "category": self.category.value if self.category is not None else None,
             "extracted_at": self.extracted_at.isoformat(),
         }
-    
+
     @classmethod
     def from_firestore_dict(cls, data: dict) -> "CourseMetadata":
         """Deserialize from Firestore dict."""
         starter_qs = [Question(**question) for question in data.get("starter_questions", [])]
-        pool_qs = [Question(**question) for question in data.get("question_pool", [])]
 
-        # If question_pool is missing or empty, fallback to starter_questions
-        if not pool_qs:
-            pool_qs = list(starter_qs)
+        # Parse category if present and valid
+        raw_cat = data.get("category")
+        cat = None
+        if raw_cat in {c.value for c in cls.Category}:
+            cat = cls.Category(raw_cat)
 
         return cls(
             course_id=data.get("course_id", ""),
@@ -89,6 +98,6 @@ class CourseMetadata(BaseModel):
             course_description=data.get("course_description", ""),
             course_details=data.get("course_details", []),
             starter_questions=starter_qs,
-            question_pool=pool_qs,
+            category=cat,
             extracted_at=datetime.fromisoformat(data.get("extracted_at", datetime.utcnow().isoformat())),
         )

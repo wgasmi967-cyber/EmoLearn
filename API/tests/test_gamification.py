@@ -364,10 +364,16 @@ class TestSessionCompletion:
         service._get_player_ref.return_value.get = MagicMock(return_value=mock_doc)
 
         with patch.object(service, '_save_player_state', new_callable=AsyncMock):
+            session_ks = MagicMock(
+                session_correct_count=0,
+                session_first_try_correct=0,
+                recent_accuracy=0.8,
+                session_wrong_then_correct=0,
+                session_consecutive_correct=0,
+            )
             result = await service.on_session_completed(
                 user_id="user_001",
-                questions_completed=10,
-                accuracy=0.8,
+                session_ks=session_ks,
                 duration_minutes=15,
             )
 
@@ -388,10 +394,16 @@ class TestSessionCompletion:
         service._get_player_ref.return_value.get = MagicMock(return_value=mock_doc)
 
         with patch.object(service, '_save_player_state', new_callable=AsyncMock):
+            session_ks = MagicMock(
+                session_correct_count=0,
+                session_first_try_correct=0,
+                recent_accuracy=1.0,
+                session_wrong_then_correct=0,
+                session_consecutive_correct=0,
+            )
             await service.on_session_completed(
                 user_id="user_001",
-                questions_completed=10,
-                accuracy=1.0,
+                session_ks=session_ks,
                 duration_minutes=15,
             )
 

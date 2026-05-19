@@ -122,17 +122,6 @@ async def session_start(
     
     delivery_service = await get_delivery_service()
     
-    pool_loaded = await delivery_service.load_pool_for_session(
-        session_id=request.session_id,
-        course_id=request.course_id,
-    )
-    
-    if not pool_loaded:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to load question pool for course_id={request.course_id}.",
-        )
-    
     queue_initialized = await delivery_service.initialize_queue(
         session_id=request.session_id,
         user_id=request.user_id,
@@ -144,23 +133,8 @@ async def session_start(
             detail="Failed to initialize question queue.",
         )
     
-    # Register all pool questions in registry
-    for idx, question in enumerate(course_schema.question_pool, start=1):
-        question_payload = question.model_dump()
-        await registry.register(
-            question_id=question.question_id,
-            quiz_id=ks.current_quiz_id,
-            course_id=course_schema.course_id,
-            difficulty=ks.current_difficulty or "medium",
-            question_order=idx,
-            question_payload=question_payload,
-            is_last_question=question.is_last_question,
-        )
-    
     queued_count = 2  # Calibration questions pre-seeded
     
-    pool_status = await delivery_service.get_pool_status(request.session_id)
-
     return {
         "status": "started",
         "user_id": request.user_id,
@@ -168,10 +142,7 @@ async def session_start(
         "course_id": course_schema.course_id,
         "quiz_id": ks.current_quiz_id,
         "current_difficulty": ks.current_difficulty,
-        "question_pool_size": len(course_schema.question_pool),
         "queued_question_count": queued_count,
-        "pool_loaded": pool_loaded,
-        "pool_status": pool_status,
     }
 
 
@@ -188,6 +159,7 @@ async def session_start(
     ),
 )
 async def upload_document(
+    user_id: str = Form(..., description="Uploader user identifier"),
     file: UploadFile = File(..., description="PDF course document to upload"),
     user_message: Optional[str] = Form(None, description="User's message accompanying the file"),
     processor: DocumentProcessor = Depends(get_document_processor),
@@ -201,7 +173,7 @@ async def upload_document(
     if file.content_type not in ["application/pdf", "application/octet-stream"]:
         logger.warning(f"Unexpected content type: {file.content_type}")
 
-    logger.info(f"Received upload request | filename={file.filename}")
+    logger.info(f"Received upload request | user_id={user_id} | filename={file.filename}")
 
     try:
         file_bytes = await file.read()
@@ -218,10 +190,18 @@ async def upload_document(
         )
 
     try:
-        return await processor.process_document(
+        result = await processor.process_document(
             file_bytes=file_bytes,
             filename=file.filename,
         )
+
+        try:
+            gam_service = await get_gamification_service()
+            await gam_service.on_document_uploaded(user_id)
+        except Exception as gam_err:
+            logger.warning(f"Gamification document upload failed (non-critical): {gam_err}")
+
+        return result
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -322,14 +302,6 @@ async def session_next(
             )
 
     if question_payload is None:
-        logger.warning(
-            f"SESSION_QUEUE_EMPTY | user_id={user_id} | session_id={session_id} | "
-            "queue empty, checking pool"
-        )
-        if question_order <= len(course_schema.question_pool):
-            question_payload = course_schema.question_pool[question_order - 1].model_dump()
-
-    if question_payload is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
@@ -344,7 +316,6 @@ async def session_next(
 
     # Get pool status
     delivery_service = await get_delivery_service()
-    pool_status = await delivery_service.get_pool_status(session_id)
 
     return {
         "user_id": user_id,
@@ -359,8 +330,6 @@ async def session_next(
         "course_title": course_schema.course_title,
         "course_description": course_schema.course_description,
         "course_details": course_schema.course_details,
-        "question_pool_size": len(course_schema.question_pool),
-        "pool_status": pool_status,
     }
 
 
