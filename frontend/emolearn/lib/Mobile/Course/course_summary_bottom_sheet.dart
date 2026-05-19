@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:provider/provider.dart';
 
 import '../../services/course_summary_service.dart';
+import '../../providers/gamification_provider.dart';
 
 class CourseSummaryBottomSheet extends StatefulWidget {
   final String courseId;
@@ -48,6 +50,20 @@ class _CourseSummaryBottomSheetState extends State<CourseSummaryBottomSheet> {
     } else {
       _loadSummary(forceRegenerate: widget.forceRegenerate);
     }
+  }
+
+  @override
+  void dispose() {
+    // Stop the learning session timer
+    try {
+      Provider.of<GamificationProvider>(
+        context,
+        listen: false,
+      ).stopQuizSession();
+    } catch (e) {
+      debugPrint('Error stopping quiz session: $e');
+    }
+    super.dispose();
   }
 
   Future<void> _loadSummary({bool forceRegenerate = false}) async {

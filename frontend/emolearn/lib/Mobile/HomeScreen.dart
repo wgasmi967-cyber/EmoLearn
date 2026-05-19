@@ -295,6 +295,10 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     final languageProvider = Provider.of<AppLanguageProvider>(context);
 
+    if (currentUser == null) {
+      return const Scaffold(body: Center(child: Text('Please log in')));
+    }
+
     return Directionality(
       textDirection: languageProvider.currentLanguage.isRTL
           ? TextDirection.rtl
@@ -357,45 +361,58 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         body: Stack(
           children: [
-            CustomScrollView(
-              controller: _scrollController,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Consumer<GamificationProvider>(
-                    builder: (context, gamProvider, _) {
-                      final stats =
-                          gamProvider.state ?? PlayerStateModel(userId: '');
-                      return Column(
-                        children: [
-                          _buildExpandedHeader(context, stats),
-                          AnimatedOpacity(
-                            opacity: _animateIn ? 1 : 0,
-                            duration: const Duration(milliseconds: 600),
-                            child: AnimatedSlide(
-                              offset: _animateIn
-                                  ? Offset.zero
-                                  : const Offset(0, 0.03),
-                              duration: const Duration(milliseconds: 600),
-                              curve: Curves.easeOutCubic,
-                              child: Column(
-                                children: [
-                                  const SizedBox(height: 20),
-                                  _Header(
-                                    currentUserId: currentUser?.uid,
-                                    onViewMoreCourses: widget.onOpenCoursesTab,
-                                    animate: _animateIn,
+            StreamBuilder<DocumentSnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(currentUser.uid)
+                  .snapshots(),
+              builder: (context, userSnapshot) {
+                if (userSnapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                return CustomScrollView(
+                  controller: _scrollController,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Consumer<GamificationProvider>(
+                        builder: (context, gamProvider, _) {
+                          final stats =
+                              gamProvider.state ?? PlayerStateModel(userId: '');
+                          return Column(
+                            children: [
+                              _buildExpandedHeader(context, stats),
+                              AnimatedOpacity(
+                                opacity: _animateIn ? 1 : 0,
+                                duration: const Duration(milliseconds: 600),
+                                child: AnimatedSlide(
+                                  offset: _animateIn
+                                      ? Offset.zero
+                                      : const Offset(0, 0.03),
+                                  duration: const Duration(milliseconds: 600),
+                                  curve: Curves.easeOutCubic,
+                                  child: Column(
+                                    children: [
+                                      const SizedBox(height: 20),
+                                      _Header(
+                                        currentUserId: currentUser.uid,
+                                        onViewMoreCourses:
+                                            widget.onOpenCoursesTab,
+                                        animate: _animateIn,
+                                      ),
+                                      const SizedBox(height: 30),
+                                    ],
                                   ),
-                                  const SizedBox(height: 30),
-                                ],
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ],
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             Positioned.fill(
               child: IgnorePointer(

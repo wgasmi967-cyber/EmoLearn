@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
 
 import '../Component/AppThemeProvider.dart';
+import '../../providers/gamification_provider.dart';
 import 'course_summary_bottom_sheet.dart';
 import 'flashcards_bottom_sheet.dart';
 import 'QuizScreen.dart';
@@ -212,6 +213,9 @@ class _FirebaseCourseDetailScreenState
           fallback: 'Unknown instructor',
         ),
         'course_description': _value('course_description', fallback: ''),
+        'course_details': _list('course_details'),
+        'starter_questions': _list('starter_questions'),
+        'extracted_at': _value('extracted_at'),
         'saved_at': FieldValue.serverTimestamp(),
       },
     }, SetOptions(merge: true));
@@ -224,6 +228,32 @@ class _FirebaseCourseDetailScreenState
         .set({
           'visitors_count': FieldValue.increment(1),
         }, SetOptions(merge: true));
+  }
+
+  Future<void> _onLearningStarted({required String userId}) async {
+    // 1. Put course on Recent Course
+    try {
+      await _saveRecentCourse(uid: userId, courseId: _courseKey);
+    } catch (e) {
+      debugPrint('Error saving recent course: $e');
+    }
+
+    // 2. Start timer to calculate learning today
+    try {
+      Provider.of<GamificationProvider>(
+        context,
+        listen: false,
+      ).startQuizSession();
+    } catch (e) {
+      debugPrint('Error starting quiz session timer: $e');
+    }
+
+    // 3. Increment visitors (from Start Quiz logic)
+    try {
+      await _incrementCourseVisitors();
+    } catch (e) {
+      debugPrint('Error incrementing visitors: $e');
+    }
   }
 
   Future<void> _startSession() async {
@@ -246,6 +276,9 @@ class _FirebaseCourseDetailScreenState
     setState(() => _startingSession = true);
 
     try {
+      // Unified background logic (Recent Course + Timer + Visitors)
+      await _onLearningStarted(userId: userId);
+
       // Step 1: Call /session/start
       final startResponse = await http
           .post(
@@ -284,18 +317,6 @@ class _FirebaseCourseDetailScreenState
         _sessionData!.addAll(startData);
       } catch (_) {
         // Continue even if parsing fails
-      }
-
-      try {
-        await _saveRecentCourse(uid: userId, courseId: courseId);
-      } catch (_) {
-        // Non-blocking: quiz flow should continue even if recent save fails.
-      }
-
-      try {
-        await _incrementCourseVisitors();
-      } catch (_) {
-        // Non-blocking: quiz flow should continue even if visitors update fails.
       }
 
       // Step 2: Wait for /session/next to return first question.
@@ -350,7 +371,7 @@ class _FirebaseCourseDetailScreenState
     }
   }
 
-  void _openSummarySheet({required bool forceRegenerate}) {
+  void _openSummarySheet({required bool forceRegenerate}) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
       ScaffoldMessenger.of(
@@ -359,7 +380,12 @@ class _FirebaseCourseDetailScreenState
       return;
     }
 
+    final userId = currentUser.uid;
     final courseId = _courseKey;
+
+    // Unified background logic (Recent Course + Timer + Visitors)
+    await _onLearningStarted(userId: userId);
+
     final cachedSummary = _summaryService.getCachedSummary(courseId);
 
     if (cachedSummary != null && !forceRegenerate) {
@@ -368,6 +394,8 @@ class _FirebaseCourseDetailScreenState
       setState(() => _summaryButtonState = _SummaryButtonState.loading);
     }
 
+    if (!mounted) return;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -375,7 +403,7 @@ class _FirebaseCourseDetailScreenState
       builder: (context) {
         return CourseSummaryBottomSheet(
           courseId: courseId,
-          userId: currentUser.uid,
+          userId: userId,
           initialSummary: cachedSummary,
           forceRegenerate: forceRegenerate,
           onLoaded: () {
@@ -393,7 +421,7 @@ class _FirebaseCourseDetailScreenState
     );
   }
 
-  void _openFlashcardsScreen({required bool forceRegenerate}) {
+  void _openFlashcardsScreen({required bool forceRegenerate}) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
       ScaffoldMessenger.of(
@@ -402,7 +430,12 @@ class _FirebaseCourseDetailScreenState
       return;
     }
 
+    final userId = currentUser.uid;
     final courseId = _courseKey;
+
+    // Unified background logic (Recent Course + Timer + Visitors)
+    await _onLearningStarted(userId: userId);
+
     final cachedDeck = _flashcardService.getCachedDeck(courseId);
 
     setState(() {
@@ -410,6 +443,8 @@ class _FirebaseCourseDetailScreenState
           ? _FlashcardButtonState.loaded
           : _FlashcardButtonState.loading;
     });
+
+    if (!mounted) return;
 
     Navigator.push(
       context,
@@ -442,18 +477,22 @@ class _FirebaseCourseDetailScreenState
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     final title = _value(
       'course_title',
-      fallback: _value('title', fallback: 'Untitled course'),
+      fallback: _value(
+        'title',
+        fallback: _value('name', fallback: 'Untitled course'),
+      ),
     );
     final instructor = _value(
       'course_instructor',
-      fallback: 'Unknown instructor',
+      fallback: _value('instructor', fallback: 'Unknown instructor'),
     );
     final description = _value(
       'course_description',
-      fallback: 'No description available.',
+      fallback: _value('description', fallback: 'No description available.'),
     );
     final extractedAt = _value('extracted_at');
     final details = _list('course_details');
+    final safeDetails = details.isEmpty ? _list('details') : details;
     final starterQuestions = _list('starter_questions');
 
     return Scaffold(
@@ -597,135 +636,141 @@ class _FirebaseCourseDetailScreenState
                 _SectionCard(
                   title: 'Course Topics',
                   icon: Icons.menu_book_outlined,
-                  child: details.isEmpty
-                      ? const Text(
-                          'No topics available yet.',
-                          style: TextStyle(color: Colors.grey),
-                        )
-                      : Column(
-                          children: List.generate(details.length, (i) {
-                            final topic = details[i].toString();
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    margin: const EdgeInsets.only(top: 4),
-                                    width: 18,
-                                    height: 18,
-                                    decoration: BoxDecoration(
-                                      color: appColors.primaryColorLight,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        '${i + 1}',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          color: Colors.black87,
-                                          fontWeight: FontWeight.w700,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      safeDetails.isEmpty
+                          ? const Text(
+                              'No topics available yet.',
+                              style: TextStyle(color: Colors.grey),
+                            )
+                          : Column(
+                              children: List.generate(safeDetails.length, (i) {
+                                final topic = safeDetails[i].toString();
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 4),
+                                        width: 18,
+                                        height: 18,
+                                        decoration: BoxDecoration(
+                                          color: appColors.primaryColorLight,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            '${i + 1}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.black87,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      topic,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        height: 1.4,
-                                        color: Color(0xFF2E344A),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          topic,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            height: 1.4,
+                                            color: Color(0xFF2E344A),
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed:
+                                );
+                              }),
+                            ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed:
+                              _summaryButtonState == _SummaryButtonState.loading
+                              ? null
+                              : () => _openSummarySheet(
+                                  forceRegenerate:
                                       _summaryButtonState ==
-                                          _SummaryButtonState.loading
-                                      ? null
-                                      : () => _openSummarySheet(
-                                          forceRegenerate:
-                                              _summaryButtonState ==
-                                              _SummaryButtonState.error,
-                                        ),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: _summaryButtonColor,
-                                    side: BorderSide(
-                                      color: _summaryButtonColor,
-                                      width: 1.4,
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 14,
-                                      horizontal: 16,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  icon:
-                                      _summaryButtonState ==
-                                          _SummaryButtonState.loading
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(Icons.menu_book_outlined),
-                                  label: Text(_summaryButtonLabel),
+                                      _SummaryButtonState.error,
                                 ),
-                              ),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton.icon(
-                                  onPressed:
-                                      _flashcardButtonState ==
-                                          _FlashcardButtonState.loading
-                                      ? null
-                                      : () => _openFlashcardsScreen(
-                                          forceRegenerate:
-                                              _flashcardButtonState ==
-                                              _FlashcardButtonState.error,
-                                        ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: _flashcardButtonColor,
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 14,
-                                      horizontal: 16,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _summaryButtonColor,
+                            side: BorderSide(
+                              color: _summaryButtonColor,
+                              width: 1.4,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 14,
+                              horizontal: 16,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon:
+                              _summaryButtonState == _SummaryButtonState.loading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
                                   ),
-                                  icon:
-                                      _flashcardButtonState ==
-                                          _FlashcardButtonState.loading
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(Icons.style_rounded),
-                                  label: Text(_flashcardButtonLabel),
-                                ),
-                              ),
-                            );
-                          }),
+                                )
+                              : const Icon(Icons.menu_book_outlined),
+                          label: Text(_summaryButtonLabel),
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed:
+                              _flashcardButtonState ==
+                                  _FlashcardButtonState.loading
+                              ? null
+                              : () => _openFlashcardsScreen(
+                                  forceRegenerate:
+                                      _flashcardButtonState ==
+                                      _FlashcardButtonState.error,
+                                ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _flashcardButtonColor,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 14,
+                              horizontal: 16,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon:
+                              _flashcardButtonState ==
+                                  _FlashcardButtonState.loading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.style_rounded),
+                          label: Text(_flashcardButtonLabel),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
               ],

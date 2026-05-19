@@ -65,7 +65,7 @@ class ChatMessage {
     return ChatMessage(
       text: json['text'] as String? ?? '',
       isMe: json['isMe'] as bool? ?? false,
-      time: DateTime.parse(json['time'] as String),
+      time: DateTime.tryParse(json['time']?.toString() ?? '') ?? DateTime.now(),
       filePaths: List<String>.from(json['filePaths'] ?? const []),
       fileNames: List<String>.from(json['fileNames'] ?? const []),
       fileTypes: List<String>.from(json['fileTypes'] ?? const []),
@@ -378,6 +378,21 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Find the message with this documentId to get course details for Recent_Course
+      final msgIndex = _messages.indexWhere((m) => m.documentId == documentId);
+
+      if (msgIndex != -1) {
+        final msg = _messages[msgIndex];
+        await _saveRecentCourse(
+          uid: userId,
+          documentId: documentId,
+          courseName: msg.courseName ?? 'Untitled course',
+          instructorName: msg.instructorName ?? 'Unknown instructor',
+          description: msg.text,
+          details: msg.details,
+        );
+      }
+
       final sessionId =
           'chat_session_${userId}_${DateTime.now().millisecondsSinceEpoch}';
       final quizId =
@@ -480,7 +495,10 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> loadSession(String id) async {
-    final entry = _sessions.firstWhere((s) => s['id'] == id, orElse: () => {});
+    final entry = _sessions.firstWhere(
+      (s) => s['id'] == id,
+      orElse: () => <String, dynamic>{},
+    );
     if (entry.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(entry['key'] as String);
@@ -607,13 +625,12 @@ class ChatProvider extends ChangeNotifier {
         .collection('courses')
         .doc(analysis.documentId)
         .set({
-          'id': analysis.documentId,
-          'backendDocumentId': analysis.documentId,
-          'name': analysis.courseName,
-          'title': analysis.courseName,
-          'instructor': analysis.instructorName,
-          'description': analysis.assistantMessage,
-          'details': analysis.details,
+          'course_id': analysis.documentId,
+          'source_doc_id': analysis.documentId,
+          'course_title': analysis.courseName,
+          'course_instructor': analysis.instructorName,
+          'course_description': analysis.assistantMessage,
+          'course_details': analysis.details,
           'fileName': analysis.filename,
           'numChunks': analysis.numChunks,
           'progress': 0.0,
@@ -622,6 +639,27 @@ class ChatProvider extends ChangeNotifier {
           'source': 'rag_upload',
           'savedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
+  }
+
+  Future<void> _saveRecentCourse({
+    required String uid,
+    required String documentId,
+    required String courseName,
+    required String instructorName,
+    required String description,
+    required List<String> details,
+  }) async {
+    await FirebaseFirestore.instance.collection('users').doc(uid).set({
+      'Recent_Course': {
+        'course_id': documentId,
+        'source_doc_id': documentId,
+        'course_title': courseName,
+        'course_instructor': instructorName,
+        'course_description': description,
+        'course_details': details,
+        'saved_at': FieldValue.serverTimestamp(),
+      },
+    }, SetOptions(merge: true));
   }
 
   String _extractErrorMessage(http.Response response) {
@@ -754,13 +792,18 @@ class ChatProvider extends ChangeNotifier {
           // If not shown, add it as a new assistant message
           _messages.add(
             ChatMessage(
-              text: data['description'] ?? 'Your quiz is ready!',
+              text:
+                  data['course_description'] ??
+                  data['description'] ??
+                  'Your quiz is ready!',
               isMe: false,
               time: (data['savedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
               documentId: docId,
-              courseName: data['name'] ?? data['title'],
-              instructorName: data['instructor'],
-              details: List<String>.from(data['details'] ?? []),
+              courseName: data['course_title'] ?? data['name'] ?? data['title'],
+              instructorName: data['course_instructor'] ?? data['instructor'],
+              details: List<String>.from(
+                data['course_details'] ?? data['details'] ?? [],
+              ),
               showQuizButton: true,
             ),
           );

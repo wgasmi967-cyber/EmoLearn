@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -161,6 +162,8 @@ class CourseFlashcardService {
 
   static final CourseFlashcardService instance = CourseFlashcardService._();
 
+  static const Duration _flashcardTimeout = Duration(minutes: 2);
+
   final Map<String, FlashcardDeckData> _cache = {};
   final Map<String, Future<FlashcardDeckData>> _inFlight = {};
 
@@ -216,7 +219,12 @@ class CourseFlashcardService {
             'forceRegenerate': forceRegenerate,
           }),
         )
-        .timeout(const Duration(seconds: 30));
+        .timeout(
+          _flashcardTimeout,
+          onTimeout: () => throw TimeoutException(
+            'Flashcards generation timed out after 2 minutes. Please try again.',
+          ),
+        );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw FlashcardServiceException(_extractMessage(response.body));

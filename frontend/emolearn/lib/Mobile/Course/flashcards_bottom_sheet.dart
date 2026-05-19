@@ -6,8 +6,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
 
 import '../../services/course_flashcard_service.dart';
+import '../../providers/gamification_provider.dart';
 
 class FlashcardsScreen extends StatefulWidget {
   final String courseId;
@@ -41,13 +43,11 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
   bool _showHint = false;
   int _currentIndex = 0;
   int _knownCount = 0;
-  int _learningCount = 0;
   bool _sessionCompleted = false;
   bool _sessionStarted = false;
   bool _reviewOnlyWeak = false;
   List<int> _weakReviewIds = [];
   List<int> _knownCards = [];
-  List<int> _learningCards = [];
   List<int> _sessionCardIds = [];
   List<FlashcardData> _sessionCards = [];
   Offset _dragOffset = Offset.zero;
@@ -58,10 +58,10 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
 
   late final AnimationController _flipController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 300),
+    duration: const Duration(milliseconds: 10000),
   );
 
-  static const Duration _storageFlushDelay = Duration(milliseconds: 250);
+  static const Duration _storageFlushDelay = Duration(milliseconds: 1000);
   Timer? _persistDebounce;
 
   String get _storageKey {
@@ -76,7 +76,9 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       if (status == AnimationStatus.completed ||
           status == AnimationStatus.dismissed) {
         if (mounted) {
-          setState(() {});
+          setState(() {
+            _showFront = status == AnimationStatus.dismissed;
+          });
         }
       }
     });
@@ -88,6 +90,15 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     _persistNow();
     _persistDebounce?.cancel();
     _flipController.dispose();
+    // Stop the learning session timer
+    try {
+      Provider.of<GamificationProvider>(
+        context,
+        listen: false,
+      ).stopQuizSession();
+    } catch (e) {
+      debugPrint('Error stopping quiz session: $e');
+    }
     super.dispose();
   }
 
@@ -146,7 +157,9 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _errorMessage = e.toString();
+        _errorMessage = e is TimeoutException
+            ? 'Flashcards generation timed out after 2 minutes. Please try again.'
+            : e.toString();
       });
     }
   }
@@ -156,10 +169,8 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     _sessionCardIds = deck.flashcards.map((card) => card.id).toList();
     _currentIndex = 0;
     _knownCount = 0;
-    _learningCount = 0;
     _sessionCompleted = false;
     _knownCards = [];
-    _learningCards = [];
     _sessionStarted = false;
     _showFront = true;
     _dragOffset = Offset.zero;
@@ -203,12 +214,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
             .map((item) => int.tryParse(item.toString()) ?? 0)
             .where((item) => item > 0)
             .toList();
-        _learningCards = (decoded['learningCards'] as List? ?? const [])
-            .map((item) => int.tryParse(item.toString()) ?? 0)
-            .where((item) => item > 0)
-            .toList();
         _knownCount = _knownCards.length;
-        _learningCount = _learningCards.length;
         _sessionCompleted = false;
         _sessionStarted = true;
         _resumeAvailable = true;
@@ -239,7 +245,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       'deck': _sessionCards.map((card) => card.toJson()).toList(),
       'currentIndex': _currentIndex,
       'knownCards': _knownCards,
-      'learningCards': _learningCards,
+      'learningCards': _pendingLearningCardIds,
       'sessionCompleted': _sessionCompleted,
       'sessionStarted': _sessionStarted,
       'totalCards': deck.totalCards,
@@ -255,9 +261,10 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
         userId: currentUser.uid,
         payload: FlashcardProgressPayload(
           knownCards: _knownCards,
-          learningCards: _learningCards,
+          learningCards: _pendingLearningCardIds,
           sessionCompleted: _sessionCompleted,
-          totalCardsReviewed: _knownCount + _learningCount,
+          totalCardsReviewed:
+              _knownCards.length + _pendingLearningCardIds.length,
           totalCards: deck.totalCards,
         ),
       );
@@ -270,10 +277,19 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
 
   FlashcardDeckData? get _deckData => _deck;
 
+  List<int> get _pendingLearningCardIds {
+    final knownSet = _knownCards.toSet();
+    return _sessionCards
+        .map((card) => card.id)
+        .where((cardId) => !knownSet.contains(cardId))
+        .toList();
+  }
+
   List<FlashcardData> get _activeCards {
     if (_reviewOnlyWeak) {
       final weakIds =
-          (_weakReviewIds.isNotEmpty ? _weakReviewIds : _learningCards).toSet();
+          (_weakReviewIds.isNotEmpty ? _weakReviewIds : _pendingLearningCardIds)
+              .toSet();
       return _sessionCards.where((card) => weakIds.contains(card.id)).toList();
     }
     return _sessionCards;
@@ -301,9 +317,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       if (!resume) {
         _currentIndex = 0;
         _knownCards = [];
-        _learningCards = [];
         _knownCount = 0;
-        _learningCount = 0;
       }
       _showFront = true;
       _dragOffset = Offset.zero;
@@ -321,9 +335,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     setState(() {
       _currentIndex = 0;
       _knownCards = [];
-      _learningCards = [];
       _knownCount = 0;
-      _learningCount = 0;
       _sessionCompleted = false;
       _sessionStarted = true;
       _showFront = true;
@@ -337,9 +349,10 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
   }
 
   void _retryWeak() {
-    if (_learningCards.isEmpty) return;
+    final weakIds = _pendingLearningCardIds;
+    if (weakIds.isEmpty) return;
     setState(() {
-      _weakReviewIds = List<int>.from(_learningCards);
+      _weakReviewIds = List<int>.from(weakIds);
       _reviewOnlyWeak = true;
       _currentIndex = 0;
       _showFront = true;
@@ -349,9 +362,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       _sessionCompleted = false;
       _sessionStarted = true;
       _knownCards = [];
-      _learningCards = [];
       _knownCount = 0;
-      _learningCount = 0;
     });
     _schedulePersist();
   }
@@ -387,37 +398,31 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     if (_flipController.isAnimating) return;
 
     if (_showFront) {
-      _flipController.forward();
+      _flipController.forward(from: 0.0);
     } else {
-      _flipController.reverse();
+      _flipController.reverse(from: 1.0);
     }
-    setState(() => _showFront = !_showFront);
   }
 
-  Future<void> _markCard(bool known) async {
+  Future<void> _goToCard(int newIndex, {bool markKnown = false}) async {
     final card = _currentCard;
     final deck = _deckData;
     if (card == null || deck == null) return;
 
-    if (known) {
+    if (markKnown) {
       _knownCards.add(card.id);
       _knownCount += 1;
-    } else {
-      _learningCards.add(card.id);
-      _learningCount += 1;
     }
 
     setState(() {
-      _statusMessage = known ? 'Marked as known' : 'Marked as learning';
+      _statusMessage = markKnown ? 'Marked as known' : null;
       _dragOffset = Offset.zero;
       _showFront = true;
       _showHint = false;
-      if (_currentIndex < _deckLength - 1) {
-        _currentIndex += 1;
-      } else {
-        _currentIndex = _deckLength;
-      }
+      _currentIndex = newIndex;
     });
+
+    _flipController.reset();
 
     _schedulePersist();
 
@@ -426,7 +431,31 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     }
   }
 
+  Future<void> _goNext({bool markKnown = false}) async {
+    final nextIndex = _currentIndex < _deckLength - 1
+        ? _currentIndex + 1
+        : _deckLength;
+    await _goToCard(nextIndex, markKnown: markKnown);
+  }
+
+  Future<void> _goPrevious() async {
+    if (_currentIndex <= 0) {
+      setState(() {
+        _dragOffset = Offset.zero;
+        _showFront = true;
+        _showHint = false;
+      });
+      return;
+    }
+    await _goToCard(_currentIndex - 1);
+  }
+
   void _handleSwipe(DragEndDetails details) {
+    if (!_showFront) {
+      _goNext();
+      return;
+    }
+
     final width = MediaQuery.of(context).size.width;
     final threshold = width * 0.22;
 
@@ -435,10 +464,15 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       return;
     }
 
-    final known =
+    final isRightSwipe =
         _dragOffset.dx > 0 ||
-        details.primaryVelocity != null && details.primaryVelocity! > 0;
-    _markCard(known);
+        (details.primaryVelocity != null && details.primaryVelocity! > 0);
+
+    if (isRightSwipe) {
+      _goPrevious();
+    } else {
+      _goNext();
+    }
   }
 
   String _typeLabel(String? type) {
@@ -639,7 +673,8 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
 
   Widget _buildEndScreen(FlashcardDeckData deck) {
     final known = _knownCount;
-    final total = math.max(1, known + _learningCount);
+    final total = math.max(1, deck.totalCards);
+    final remaining = math.max(0, total - known);
     final percent = (known / total).clamp(0.0, 1.0);
 
     return OrientationBuilder(
@@ -716,8 +751,8 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                       const SizedBox(width: 12),
                       Expanded(
                         child: _statCard(
-                          'Learning',
-                          _learningCount,
+                          'Remaining',
+                          remaining,
                           const Color(0xFFFF5D5D),
                         ),
                       ),
@@ -789,7 +824,9 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                   ),
                   const SizedBox(height: 10),
                   ElevatedButton(
-                    onPressed: _learningCards.isEmpty ? null : _retryWeak,
+                    onPressed: _pendingLearningCardIds.isEmpty
+                        ? null
+                        : _retryWeak,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF10172A),
                       foregroundColor: Colors.white,
@@ -799,7 +836,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                       padding: const EdgeInsets.symmetric(vertical: 15),
                     ),
                     child: Text(
-                      'Retry Weak',
+                      'Retry Unmarked',
                       style: GoogleFonts.poppins(fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1036,6 +1073,16 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Text(
+                  'Swipe left for next card. Swipe right to go back.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: const Color(0xFF6B7280),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 if (_statusMessage != null) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -1075,125 +1122,67 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                               )
                             : double.infinity,
                         height: cardHeight,
-                        child: Stack(
-                          children: [
-                            AnimatedBuilder(
-                              animation: _flipController,
-                              builder: (context, child) {
-                                final flip = _flipController.value;
-                                final isFrontVisible = flip < 0.5;
-                                final angle = flip * math.pi;
+                        child: AnimatedBuilder(
+                          animation: _flipController,
+                          builder: (context, child) {
+                            final flip = Curves.easeInOutCubic.transform(
+                              _flipController.value,
+                            );
+                            final angle = flip * math.pi;
+                            final wave = math.sin(flip * math.pi);
+                            final lift = -12.0 * wave;
+                            final scale = 1.0 - (0.04 * wave);
+                            final showFrontFace = flip < 0.5;
 
-                                return Transform(
-                                  alignment: Alignment.center,
-                                  transform: Matrix4.identity()
-                                    ..setEntry(3, 2, 0.001)
-                                    ..rotateY(angle),
-                                  child: isFrontVisible
-                                      ? _buildCardFace(card, front: true)
-                                      : Transform(
-                                          alignment: Alignment.center,
-                                          transform: Matrix4.identity()
-                                            ..rotateY(math.pi),
-                                          child: _buildCardFace(
-                                            card,
-                                            front: false,
-                                          ),
+                            return Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, 0.0019)
+                                ..translate(0.0, lift)
+                                ..scale(scale, scale),
+                              child: Transform(
+                                alignment: Alignment.center,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 0.0019)
+                                  ..rotateY(angle),
+                                child: showFrontFace
+                                    ? _buildCardFace(card, front: true)
+                                    : Transform(
+                                        alignment: Alignment.center,
+                                        transform: Matrix4.identity()
+                                          ..rotateY(math.pi),
+                                        child: _buildCardFace(
+                                          card,
+                                          front: false,
                                         ),
-                                );
-                              },
-                            ),
-                            if (card.hint != null &&
-                                card.hint!.trim().isNotEmpty &&
-                                _showFront)
-                              Positioned(
-                                top: 14,
-                                right: 14,
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: IconButton(
-                                    tooltip: 'Show hint',
-                                    onPressed: () {
-                                      setState(() {
-                                        _showHint = !_showHint;
-                                        if (_showHint) {
-                                          _showFront = false;
-                                          _flipController.forward();
-                                        }
-                                      });
-                                    },
-                                    icon: const Icon(
-                                      Icons.lightbulb_outline,
-                                      color: Color(0xFF6C63FF),
-                                    ),
-                                  ),
-                                ),
+                                      ),
                               ),
-                          ],
+                            );
+                          },
                         ),
                       ),
                     ),
                   ),
                 ),
-                if (_showHint &&
-                    card.hint != null &&
-                    card.hint!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    card.hint!,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: const Color(0xFF6C63FF),
-                      fontWeight: FontWeight.w700,
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _goNext(markKnown: true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF31C16F),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text(
+                      'Got it',
+                      style: GoogleFonts.poppins(fontWeight: FontWeight.w800),
                     ),
                   ),
-                ],
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _markCard(false),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFFF5D5D),
-                          side: const BorderSide(color: Color(0xFFFF5D5D)),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        icon: const Icon(Icons.close_rounded),
-                        label: Text(
-                          'Still learning',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => _markCard(true),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF31C16F),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        icon: const Icon(Icons.check_rounded),
-                        label: Text(
-                          'Got it',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),

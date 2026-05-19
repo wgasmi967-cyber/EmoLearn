@@ -20,7 +20,9 @@ needing to know about the other.
 # pyright: reportMissingImports=false, reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false        
 import os
 import uuid
-from importlib import import_module
+
+from loguru import logger
+from pypdf import PdfReader
 
 from ..rag.chunker import DocumentChunker
 from ..rag.vector_store import VectorStoreManager
@@ -31,9 +33,6 @@ from .question_registry import (
 )
 from ..schemas.quiz_schema import DocumentUploadResponse
 from ..utils.config import settings
-
-PdfReader = import_module("pypdf").PdfReader  # type: ignore[attr-defined]
-logger = import_module("loguru").logger  # type: ignore[attr-defined]
 
 
 class DocumentProcessor:
