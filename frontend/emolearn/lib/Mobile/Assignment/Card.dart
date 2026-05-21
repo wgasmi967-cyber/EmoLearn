@@ -214,6 +214,29 @@ class _CardWidgetState extends State<CardWidget> {
     try {
       final List questions = widget.quiz['questions'] ?? [];
 
+      if (questions.isEmpty) {
+        _feedbackTimer?.cancel();
+        setState(() {
+          question = 'question 1';
+          options = const ['opt1', 'opt2', 'opt3', 'opt4'];
+          type = 'radio';
+          correctAnswer = null;
+          explanation = '';
+          hint = '';
+          questionId = 'placeholder_1';
+          isLastQuestion = true;
+          isLoading = false;
+          selectedRadioOption = null;
+          selectedMultiOptions = {};
+          trueFalseAnswer = null;
+          promptAnswer = '';
+          _firstInteractionRecorded = false;
+          _emotion = QuizEmotionState.thinking;
+        });
+        _startIdleTimer();
+        return;
+      }
+
       if (currentQuestionIndex >= questions.length) {
         setState(() {
           errorMsg = 'No more questions';

@@ -35,7 +35,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
               children: [
                 LPTopBar(
                   title: 'Leaderboard',
-                  eyebrow: 'Season ends in 12 days',
+                  //eyebrow: 'Season ends in 12 days',
                   trailing: Icons.tune,
                   onBack: widget.onBack,
                 ),
@@ -93,7 +93,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                           child: Column(
                             children: [
                               if (leaderboard.entries.isNotEmpty) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 20),
                                 _Podium(
                                   entries: leaderboard.entries.take(3).toList(),
                                 ),
@@ -200,19 +200,19 @@ class _PodiumCard extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 16),
         Text(
           entry.displayName ?? 'Unknown Player',
           overflow: TextOverflow.ellipsis,
           style: LPText.base(size: 12, w: FontWeight.w600),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 12),
         Text(
           '${formatNumber(entry.xpTotal)} XP',
           style: LPText.mono(size: 10.5, color: LPColors.muted),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 16),
         Container(
           height: height,
           width: double.infinity,

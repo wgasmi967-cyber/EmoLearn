@@ -11,6 +11,7 @@ import '../Assignment/incorrect.dart';
 import 'package:emolearn/services/session_question_service.dart';
 
 import 'package:emolearn/services/emotion_detection_service.dart';
+import 'package:emolearn/services/my_learning_service.dart';
 
 class QuizScreen extends StatefulWidget {
   final Map<String, dynamic> sessionData;
@@ -258,8 +259,9 @@ class _QuizScreenState extends State<QuizScreen> {
           : endTime.difference(_questionShownAt).inMilliseconds;
 
       // Stop recording and get the final result
-      final lastEmotion = await EmotionDetectionService.instance.stopAndGetResult();
-      
+      final lastEmotion = await EmotionDetectionService.instance
+          .stopAndGetResult();
+
       final ferVector = {
         'nb_frames': lastEmotion?.framesWithFace ?? 0,
         'frustrated': lastEmotion?.vector['frustrated'] ?? 0.0,
@@ -293,6 +295,27 @@ class _QuizScreenState extends State<QuizScreen> {
         _showError(_extractErrorMessage(actionResponse.body));
         // We still try to get the next question even if logging fails?
         // Usually yes, to not block the user.
+      }
+
+      // Record the answer in MyLearning (best-effort)
+      try {
+        final isCorrect = answerData['isCorrect'] == true;
+        final mlCourseId =
+            widget.sessionData['my_learning_course_id'] as String? ??
+            widget.sessionData['course_id'] as String?;
+        final mlCourseData =
+            widget.sessionData['my_learning_course_data']
+                as Map<String, dynamic>?;
+        if (mlCourseId != null && userId != null) {
+          await MyLearningService.instance.recordQuizAnswer(
+            userId: userId,
+            courseId: mlCourseId,
+            isCorrect: isCorrect,
+            courseData: mlCourseData,
+          );
+        }
+      } catch (e) {
+        debugPrint('MyLearning recordQuizAnswer error: $e');
       }
 
       _answeredQuestionCount += 1;
@@ -393,6 +416,26 @@ class _QuizScreenState extends State<QuizScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Session completed. +$xp XP. $reason')),
       );
+    }
+
+    // Finalize MyLearning quiz session (best-effort)
+    try {
+      final mlCourseId =
+          widget.sessionData['my_learning_course_id'] as String? ??
+          widget.sessionData['course_id'] as String?;
+      final mlCourseData =
+          widget.sessionData['my_learning_course_data']
+              as Map<String, dynamic>?;
+      if (mlCourseId != null && userId != null) {
+        await MyLearningService.instance.finalizeQuizSession(
+          userId: userId,
+          courseId: mlCourseId,
+          answeredQuestions: _answeredQuestionCount,
+          courseData: mlCourseData,
+        );
+      }
+    } catch (e) {
+      debugPrint('MyLearning finalizeQuizSession error: $e');
     }
 
     Navigator.of(context).pop();

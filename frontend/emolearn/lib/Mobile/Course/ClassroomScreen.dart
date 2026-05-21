@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +29,7 @@ class ClassroomScreen extends StatefulWidget {
 
 class _ClassroomScreenState extends State<ClassroomScreen> {
   bool _isSyncing = false;
+  static const Duration _connectTimeout = Duration(seconds: 20);
 
   bool _isClassroomCourse(Map<String, dynamic> data) {
     final source = data['source'];
@@ -47,7 +50,15 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
 
   Future<void> _connect() async {
     setState(() => _isSyncing = true);
-    await ClassroomService.connectAndFetch();
+    debugPrint('CLASSROOM: connecting and fetching courses');
+    try {
+      await ClassroomService.connectAndFetch().timeout(_connectTimeout);
+      debugPrint('CLASSROOM: connect and fetch complete');
+    } on TimeoutException catch (e) {
+      debugPrint('CLASSROOM: connect timeout: $e');
+    } catch (e) {
+      debugPrint('CLASSROOM: connect error: $e');
+    }
     if (mounted) setState(() => _isSyncing = false);
   }
 

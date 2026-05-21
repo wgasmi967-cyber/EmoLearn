@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../../services/course_flashcard_service.dart';
 import '../../providers/gamification_provider.dart';
+import 'package:emolearn/services/my_learning_service.dart';
 
 class FlashcardsScreen extends StatefulWidget {
   final String courseId;
@@ -18,6 +19,9 @@ class FlashcardsScreen extends StatefulWidget {
   final String difficulty;
   final FlashcardDeckData? initialDeck;
   final bool forceRegenerate;
+  final bool syncProgress;
+  final String? myLearningCourseId;
+  final Map<String, dynamic>? myLearningCourseData;
 
   const FlashcardsScreen({
     super.key,
@@ -27,6 +31,9 @@ class FlashcardsScreen extends StatefulWidget {
     this.difficulty = 'medium',
     this.initialDeck,
     this.forceRegenerate = false,
+    this.syncProgress = true,
+    this.myLearningCourseId,
+    this.myLearningCourseData,
   });
 
   @override
@@ -253,7 +260,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
 
-    if (!syncBackend || _syncBusy) return;
+    if (!widget.syncProgress || !syncBackend || _syncBusy) return;
     _syncBusy = true;
     try {
       await CourseFlashcardService.instance.saveProgress(
@@ -382,8 +389,24 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_storageKey);
-
     if (!mounted) return;
+
+    // Finalize MyLearning flashcard session (best-effort)
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser != null) {
+        await MyLearningService.instance.finalizeFlashcardSession(
+          userId: currentUser.uid,
+          courseId: widget.myLearningCourseId ?? widget.courseId,
+          cardsSeenInSession: _deckLength,
+          totalCardsInDeck: deck.totalCards,
+          courseData: widget.myLearningCourseData,
+        );
+      }
+    } catch (e) {
+      debugPrint('MyLearning finalizeFlashcardSession error: $e');
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -436,6 +459,19 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
         ? _currentIndex + 1
         : _deckLength;
     await _goToCard(nextIndex, markKnown: markKnown);
+    // Record a flashcard swipe for MyLearning (best-effort)
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser != null) {
+        await MyLearningService.instance.recordFlashcardSwipe(
+          userId: currentUser.uid,
+          courseId: widget.myLearningCourseId ?? widget.courseId,
+          courseData: widget.myLearningCourseData,
+        );
+      }
+    } catch (e) {
+      debugPrint('MyLearning recordFlashcardSwipe error: $e');
+    }
   }
 
   Future<void> _goPrevious() async {

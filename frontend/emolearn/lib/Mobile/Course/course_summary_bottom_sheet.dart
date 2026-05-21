@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../services/course_summary_service.dart';
 import '../../providers/gamification_provider.dart';
+import 'package:emolearn/services/my_learning_service.dart';
 
 class CourseSummaryBottomSheet extends StatefulWidget {
   final String courseId;
@@ -15,6 +16,8 @@ class CourseSummaryBottomSheet extends StatefulWidget {
   final bool forceRegenerate;
   final VoidCallback? onLoaded;
   final VoidCallback? onError;
+  final String? myLearningCourseId;
+  final Map<String, dynamic>? myLearningCourseData;
 
   const CourseSummaryBottomSheet({
     super.key,
@@ -25,6 +28,8 @@ class CourseSummaryBottomSheet extends StatefulWidget {
     this.forceRegenerate = false,
     this.onLoaded,
     this.onError,
+    this.myLearningCourseId,
+    this.myLearningCourseData,
   });
 
   @override
@@ -37,10 +42,24 @@ class _CourseSummaryBottomSheetState extends State<CourseSummaryBottomSheet> {
   bool _loading = true;
   bool _showAllConcepts = false;
   String? _errorMessage;
+  late final DateTime _openedAt;
 
   @override
   void initState() {
     super.initState();
+    _openedAt = DateTime.now();
+    // Record that summary was opened (best-effort)
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await MyLearningService.instance.recordSummaryOpened(
+          userId: widget.userId,
+          courseId: widget.myLearningCourseId ?? widget.courseId,
+          courseData: widget.myLearningCourseData,
+        );
+      } catch (e) {
+        debugPrint('MyLearning recordSummaryOpened error: $e');
+      }
+    });
     if (widget.initialSummary != null) {
       _summary = widget.initialSummary;
       _loading = false;
@@ -62,6 +81,21 @@ class _CourseSummaryBottomSheetState extends State<CourseSummaryBottomSheet> {
       ).stopQuizSession();
     } catch (e) {
       debugPrint('Error stopping quiz session: $e');
+    }
+
+    // Record elapsed time spent on summary (best-effort)
+    try {
+      final elapsed = DateTime.now().difference(_openedAt).inSeconds;
+      if (elapsed > 0) {
+        MyLearningService.instance.recordSummaryElapsed(
+          userId: widget.userId,
+          courseId: widget.myLearningCourseId ?? widget.courseId,
+          elapsedSeconds: elapsed,
+          courseData: widget.myLearningCourseData,
+        );
+      }
+    } catch (e) {
+      debugPrint('MyLearning recordSummaryElapsed error: $e');
     }
     super.dispose();
   }

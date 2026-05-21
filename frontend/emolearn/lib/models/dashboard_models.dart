@@ -212,13 +212,35 @@ class LeaderboardEntryModel {
   });
 
   factory LeaderboardEntryModel.fromJson(Map<String, dynamic> json) {
-    return LeaderboardEntryModel(
+    final userId = json['user_id']?.toString() ?? '';
+    print(
+      '[LEADERBOARD] 🔎 Parsing user doc: ${userId.isEmpty ? '(missing id)' : userId}',
+    );
+    print('[LEADERBOARD] 📄 Raw data: $json');
+
+    if (!json.containsKey('xp_total')) {
+      print(
+        '[LEADERBOARD] ⚠️ Missing field "xp_total" for doc: ${userId.isEmpty ? '(missing id)' : userId} — defaulting to 0',
+      );
+    }
+    if (!json.containsKey('display_name')) {
+      print(
+        '[LEADERBOARD] ⚠️ Missing field "display_name" for doc: ${userId.isEmpty ? '(missing id)' : userId} — using fallback name',
+      );
+    }
+
+    final model = LeaderboardEntryModel(
       rank: (json['rank'] as num?)?.toInt() ?? 0,
-      userId: json['user_id']?.toString() ?? '',
+      userId: userId,
       xpTotal: (json['xp_total'] as num?)?.toInt() ?? 0,
       level: (json['level'] as num?)?.toInt() ?? 1,
       displayName: json['display_name']?.toString(),
     );
+
+    print(
+      '[LEADERBOARD] ✅ Parsed user: name=${model.displayName ?? 'Unknown'}, xp=${model.xpTotal}, rank=${model.rank}',
+    );
+    return model;
   }
 }
 
@@ -240,6 +262,25 @@ class LeaderboardModel {
               )
               .toList()
         : const <LeaderboardEntryModel>[];
+
+    final sortedEntries = [...entries]
+      ..sort((a, b) => a.rank.compareTo(b.rank));
+    print('[LEADERBOARD] 🔢 Sorting ${sortedEntries.length} users by XP...');
+    if (sortedEntries.isNotEmpty) {
+      print(
+        '[LEADERBOARD] 🏆 Rank 1: ${sortedEntries[0].displayName ?? sortedEntries[0].userId} — ${sortedEntries[0].xpTotal} XP',
+      );
+    }
+    if (sortedEntries.length > 1) {
+      print(
+        '[LEADERBOARD] 🥈 Rank 2: ${sortedEntries[1].displayName ?? sortedEntries[1].userId} — ${sortedEntries[1].xpTotal} XP',
+      );
+    }
+    if (sortedEntries.length > 2) {
+      print(
+        '[LEADERBOARD] 🥉 Rank 3: ${sortedEntries[2].displayName ?? sortedEntries[2].userId} — ${sortedEntries[2].xpTotal} XP',
+      );
+    }
 
     return LeaderboardModel(
       entries: entries,

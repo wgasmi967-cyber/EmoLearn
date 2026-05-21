@@ -31,16 +31,25 @@ class DashboardApiService {
     String path, {
     Map<String, dynamic>? queryParameters,
   }) async {
+    print('[LEADERBOARD] 📡 Calling dashboard API endpoint: $path');
+    print('[LEADERBOARD] 🔍 Query params: ${queryParameters ?? const {}}');
     final response = await _client.get(
       _uri(path, queryParameters),
       headers: const {'Accept': 'application/json'},
     );
 
+    print(
+      '[LEADERBOARD] 📦 Raw response size: ${response.bodyBytes.length} bytes',
+    );
+
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      print('[LEADERBOARD] ❌ HTTP ${response.statusCode} for $path');
       throw DashboardApiException(
         'Request failed (${response.statusCode}) for $path: ${response.body}',
       );
     }
+
+    print('[LEADERBOARD] ✅ HTTP ${response.statusCode} for $path');
 
     final dynamic decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic>) {
@@ -94,6 +103,8 @@ class DashboardApiService {
     String userId, {
     int leaderboardLimit = 20,
   }) async {
+    final stopwatch = Stopwatch()..start();
+    print('[LEADERBOARD] 📡 Fetching dashboard snapshot — userId: $userId');
     final result = await Future.wait<dynamic>([
       fetchPlayerState(userId),
       fetchXpProgress(userId),
@@ -113,5 +124,7 @@ class DashboardApiService {
       monthlyLeaderboard: result[5] as LeaderboardModel,
       affectHealth: result[6] as AffectHealthModel,
     );
+
+    // Unreachable cleanup/logging removed; snapshot is returned above.
   }
 }

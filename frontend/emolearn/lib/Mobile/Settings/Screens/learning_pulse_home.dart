@@ -101,17 +101,62 @@ class LPHomeScreen extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
-        _HeroCard(snapshot: snapshot, provider: provider),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 450),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: _HeroCard(
+            key: ValueKey<int>(snapshot.player.xpTotal),
+            snapshot: snapshot,
+            provider: provider,
+          ),
+        ),
         const SizedBox(height: 14),
-        _XpLevelCard(xp: snapshot.xpProgress),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 400),
+          child: _XpLevelCard(
+            key: ValueKey<double>(snapshot.xpProgress.progressPercentage),
+            xp: snapshot.xpProgress,
+          ),
+        ),
         const SizedBox(height: 14),
-        _OverviewStats(player: snapshot.player),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 450),
+          child: _OverviewStats(
+            key: ValueKey<int>(snapshot.player.totalStudyMinutes),
+            player: snapshot.player,
+          ),
+        ),
         const SizedBox(height: 14),
-        _StreakMeter(streak: snapshot.streak),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 400),
+          child: _StreakMeter(
+            key: ValueKey<int>(snapshot.streak.currentStreak),
+            streak: snapshot.streak,
+          ),
+        ),
         const SizedBox(height: 14),
-        _BadgesSection(badges: snapshot.badges, onViewAll: onViewBadges),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 450),
+          child: _BadgesSection(
+            key: ValueKey<int>(snapshot.badges.unlockedCount),
+            badges: snapshot.badges,
+            onViewAll: onViewBadges,
+          ),
+        ),
         const SizedBox(height: 14),
-        _MiniLeaderboard(snapshot: snapshot, onViewAll: onViewLeaderboard),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 450),
+          child: _MiniLeaderboard(
+            key: ValueKey<int>(
+              snapshot.globalLeaderboard.entries.isEmpty
+                  ? 0
+                  : snapshot.globalLeaderboard.entries.first.xpTotal,
+            ),
+            snapshot: snapshot,
+            onViewAll: onViewLeaderboard,
+          ),
+        ),
       ],
     );
   }
@@ -125,7 +170,8 @@ class _HeroCard extends StatelessWidget {
   final DashboardSnapshot snapshot;
   final DashboardProvider provider;
 
-  const _HeroCard({required this.snapshot, required this.provider});
+  const _HeroCard({Key? key, required this.snapshot, required this.provider})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -190,7 +236,7 @@ class _HeroCard extends StatelessWidget {
 class _XpLevelCard extends StatelessWidget {
   final XpProgressModel xp;
 
-  const _XpLevelCard({required this.xp});
+  const _XpLevelCard({Key? key, required this.xp}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -237,7 +283,7 @@ class _XpLevelCard extends StatelessWidget {
 class _OverviewStats extends StatelessWidget {
   final PlayerStateModel player;
 
-  const _OverviewStats({required this.player});
+  const _OverviewStats({Key? key, required this.player}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -287,7 +333,8 @@ class _TinyMetric extends StatelessWidget {
   final String label, value;
   final Color accent;
 
-  const _TinyMetric(this.label, this.value, this.accent);
+  const _TinyMetric(this.label, this.value, this.accent, {Key? key})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +364,7 @@ class _TinyMetric extends StatelessWidget {
 class _StreakMeter extends StatelessWidget {
   final StreakInfoModel streak;
 
-  const _StreakMeter({required this.streak});
+  const _StreakMeter({Key? key, required this.streak}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +417,8 @@ class _BadgesSection extends StatelessWidget {
   final BadgeCollectionModel badges;
   final VoidCallback? onViewAll;
 
-  const _BadgesSection({required this.badges, this.onViewAll});
+  const _BadgesSection({Key? key, required this.badges, this.onViewAll})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -440,7 +488,8 @@ class _MiniLeaderboard extends StatelessWidget {
   final DashboardSnapshot snapshot;
   final VoidCallback? onViewAll;
 
-  const _MiniLeaderboard({required this.snapshot, this.onViewAll});
+  const _MiniLeaderboard({Key? key, required this.snapshot, this.onViewAll})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -451,7 +500,7 @@ class _MiniLeaderboard extends StatelessWidget {
     final myRank = currentUserEntry.isEmpty
         ? null
         : currentUserEntry.first.rank;
-
+    // Podium-style leaderboard: center is #1, left is #2, right is #3.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -463,7 +512,7 @@ class _MiniLeaderboard extends StatelessWidget {
         LPCard(
           title: '',
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (myRank != null)
                 Padding(
@@ -481,49 +530,219 @@ class _MiniLeaderboard extends StatelessWidget {
                 )
               else
                 Column(
-                  children: top.map((entry) {
-                    final widthFactor = top.first.xpTotal == 0
-                        ? 0.0
-                        : (entry.xpTotal / top.first.xpTotal).clamp(0.0, 1.0);
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
+                  children: [
+                    // Podium row
+                    SizedBox(
+                      height: 160,
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          SizedBox(
-                            width: 30,
-                            child: Text(
-                              '#${entry.rank}',
-                              style: LPText.mono(
-                                size: 12,
-                                color: Colors.black54,
-                              ),
-                            ),
-                          ),
+                          // Second place (left)
                           Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value: widthFactor,
-                                minHeight: 16,
-                                backgroundColor: const Color(0xFFE5E2D8),
-                                valueColor: const AlwaysStoppedAnimation(
-                                  LPColors.greenAccent,
-                                ),
-                              ),
+                            child: _PodiumSlot(
+                              entry: top.length > 1 ? top[1] : null,
+                              position: 2,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${formatNumber(entry.xpTotal)} XP',
-                            style: LPText.mono(size: 11, color: Colors.black54),
+                          const SizedBox(width: 10),
+                          // First place (center) larger
+                          Expanded(
+                            child: _PodiumSlot(
+                              entry: top.isNotEmpty ? top[0] : null,
+                              position: 1,
+                              highlight: true,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          // Third place (right)
+                          Expanded(
+                            child: _PodiumSlot(
+                              entry: top.length > 2 ? top[2] : null,
+                              position: 3,
+                            ),
                           ),
                         ],
                       ),
-                    );
-                  }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    // Compact list preview for ranks 4..6
+                    if (snapshot.globalLeaderboard.entries.length > 3)
+                      Column(
+                        children: snapshot.globalLeaderboard.entries
+                            .skip(3)
+                            .take(3)
+                            .map(
+                              (entry) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 28,
+                                      child: Text(
+                                        '#${entry.rank}',
+                                        style: LPText.mono(
+                                          size: 12,
+                                          color: Colors.black54,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        entry.displayName ?? entry.userId,
+                                        style: LPText.base(size: 13),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${formatNumber(entry.xpTotal)} XP',
+                                      style: LPText.mono(
+                                        size: 12,
+                                        color: Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                  ],
                 ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PodiumSlot extends StatelessWidget {
+  final LeaderboardEntryModel? entry;
+  final int position; // 1,2,3
+  final bool highlight;
+
+  const _PodiumSlot({
+    Key? key,
+    this.entry,
+    required this.position,
+    this.highlight = false,
+  }) : super(key: key);
+
+  Color _bgFor(int pos) {
+    switch (pos) {
+      case 1:
+        return const Color(0xFFFFD60A); // gold
+      case 2:
+        return const Color(0xFFC0C0C0); // silver
+      case 3:
+      default:
+        return const Color(0xFFB87333); // bronze
+    }
+  }
+
+  double _heightFor(int pos) {
+    switch (pos) {
+      case 1:
+        return 110;
+      case 2:
+      case 3:
+      default:
+        return 82;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (entry == null) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Container(
+            height: _heightFor(position),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '#$position',
+            style: LPText.base(size: 12, color: Colors.black54),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Container(
+          height: _heightFor(position),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: highlight
+                ? _bgFor(position).withOpacity(0.15)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: _bgFor(position).withOpacity(0.25)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                entry!.displayName ?? entry!.userId,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: LPText.base(
+                  size: highlight ? 14 : 12,
+                  w: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${formatNumber(entry!.xpTotal)} XP',
+                style: LPText.mono(size: 12, color: Colors.black54),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: _bgFor(position),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Text(
+                  position == 1
+                      ? '🥇'
+                      : position == 2
+                      ? '🥈'
+                      : '🥉',
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '#$position',
+              style: LPText.base(size: 12, color: Colors.black54),
+            ),
+          ],
         ),
       ],
     );

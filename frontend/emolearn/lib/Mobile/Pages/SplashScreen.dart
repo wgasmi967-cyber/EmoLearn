@@ -66,28 +66,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _initializeAndNavigate() async {
     final startTime = DateTime.now();
-    User? initialUser;
-    DocumentSnapshot? initialUserDoc;
-
-    try {
-      // 1. Wait for Firebase Auth state to be determined
-      initialUser = await FirebaseAuth.instance.authStateChanges().first;
-
-      if (initialUser != null) {
-        // 2. If logged in, wait for Firestore user document
-        initialUserDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(initialUser.uid)
-            .get();
-
-        if (initialUserDoc.exists) {
-          // 3. Wait for camera permissions if user exists
-          await CameraPermissionManager.ensureAskedForUser(initialUser.uid);
-        }
-      }
-    } catch (e) {
-      debugPrint('Initialization error: $e');
-    }
+    final initialUser = FirebaseAuth.instance.currentUser;
 
     // 4. Ensure minimum splash time (branding)
     final elapsed = DateTime.now().difference(startTime);
@@ -96,7 +75,20 @@ class _SplashScreenState extends State<SplashScreen>
       await Future.delayed(minSplashTime - elapsed);
     }
 
-    if (mounted) {
+    if (!mounted) return;
+
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            AuthGate1(initialUser: initialUser),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(opacity: animation, child: child);
+        },
+        transitionDuration: const Duration(milliseconds: 500),
+      ),
+    );
+
+    /*if (mounted) {
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) =>
@@ -113,7 +105,7 @@ class _SplashScreenState extends State<SplashScreen>
           transitionDuration: const Duration(milliseconds: 1000),
         ),
       );
-    }
+    }*/
   }
 
   @override

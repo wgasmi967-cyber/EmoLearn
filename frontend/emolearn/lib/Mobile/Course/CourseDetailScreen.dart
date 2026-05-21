@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:emolearn/services/course_flashcard_service.dart';
+import 'package:emolearn/services/course_summary_service.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
@@ -10,8 +12,14 @@ import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import '../Assignment/Card.dart';
 import 'package:emolearn/services/emotion_service.dart';
+import 'package:emolearn/services/backend_config.dart';
+import 'package:emolearn/services/classroom_pdf_action_service.dart';
+import 'package:emolearn/services/session_question_service.dart';
+import 'package:emolearn/Mobile/Component/generation_loading_screen.dart';
+import 'package:emolearn/Mobile/Course/QuizScreen.dart';
+import 'package:emolearn/Mobile/Course/flashcards_bottom_sheet.dart';
+import 'package:emolearn/Mobile/Course/course_summary_bottom_sheet.dart';
 
 // ─────────────────────────────────────────────────────
 // CourseDetailScreen
@@ -59,6 +67,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
   late Future<List<Map<String, dynamic>>> _filesFuture;
   StreamSubscription<String>? _emotionSub;
+  final Map<String, String> _documentIdCache = {};
+  static const Duration _firestoreTimeout = Duration(seconds: 12);
 
   @override
   void initState() {
@@ -76,10 +86,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   Future<List<Map<String, dynamic>>> _loadFiles() async {
     List<Map<String, dynamic>> firestoreFiles = const [];
     Object? firestoreError;
+    debugPrint('COURSE_DETAIL: loading files for courseId=${widget.courseId}');
     try {
       firestoreFiles = await _loadFirestoreFiles();
     } catch (e) {
       firestoreError = e;
+      debugPrint('COURSE_DETAIL: Firestore files error: $e');
     }
 
     final accessToken = await _loadAccessToken();
@@ -96,6 +108,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     try {
       final classroomFiles = await _loadClassroomFiles(accessToken);
       if (classroomFiles.isNotEmpty) {
+        debugPrint(
+          'COURSE_DETAIL: Classroom files loaded (${classroomFiles.length})',
+        );
         return classroomFiles;
       }
     } catch (e) {
@@ -104,17 +119,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
+    debugPrint(
+      'COURSE_DETAIL: returning Firestore files (${firestoreFiles.length})',
+    );
     return firestoreFiles;
   }
 
   Future<List<Map<String, dynamic>>> _loadFirestoreFiles() async {
+    debugPrint('COURSE_DETAIL: loading Firestore materials');
     final snapshot = await FirebaseFirestore.instance
         .collection('users')
         .doc(widget.uid)
         .collection('courses')
         .doc(widget.courseId)
         .collection('materials')
-        .get();
+        .get()
+        .timeout(_firestoreTimeout);
+
+    debugPrint(
+      'COURSE_DETAIL: Firestore materials loaded (${snapshot.docs.length})',
+    );
 
     return snapshot.docs
         .map((doc) {
@@ -313,6 +337,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 12),
                   ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    onPressed: _reload,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFF1E1B2E),
+                    ),
+                    child: const Text('Retry'),
+                  ),
                 ],
               ),
             );
@@ -365,8 +398,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 final data = files[i];
                 return _PDFCard(
                   data: data,
-                  onReadPdf: () => _openFile(context, data),
-                  onGenerateQuiz: () => _generateQuizFromPdf(context, data),
+                  onExplore: () => _showPdfActions(context, data),
                 );
               },
             ),
@@ -377,118 +409,382 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   String get _backendBaseUrl {
-    const configuredUrl = String.fromEnvironment('BACKEND_URL');
-    if (configuredUrl.isNotEmpty) {
-      return configuredUrl;
-    }
-    if (kIsWeb) {
-      return 'http://localhost:8000';
-    }
-    if (Platform.isAndroid) {
-      return 'http://10.208.194.116:8000';
-    }
-    return 'http://127.0.0.1:8000';
+    return BackendConfig.baseUrl;
   }
 
-  Future<void> _generateQuizFromPdf(
+  void _showPdfActions(BuildContext context, Map<String, dynamic> data) {
+    final title = (data['title'] ?? data['fileName'] ?? 'PDF').toString();
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return _PdfActionSheet(
+          title: title,
+          onRead: () => _handleReadPdf(context, sheetContext, data),
+          onQuiz: () => _handleGenerateQuiz(context, sheetContext, data),
+          onFlashcards: () =>
+              _handleGenerateFlashcards(context, sheetContext, data),
+          onSummary: () => _handleGenerateSummary(context, sheetContext, data),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleReadPdf(
+    BuildContext context,
+    BuildContext sheetContext,
+    Map<String, dynamic> data,
+  ) async {
+    Navigator.of(sheetContext).pop();
+    await _openFile(context, data);
+  }
+
+  Future<void> _handleGenerateQuiz(
+    BuildContext context,
+    BuildContext sheetContext,
+    Map<String, dynamic> data,
+  ) async {
+    Navigator.of(sheetContext).pop();
+
+    final result = await Navigator.of(context).push<_QuizStartResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenerationLoadingScreen<_QuizStartResult>(
+          title: 'Creating your quiz... 🧠',
+          messages: const [
+            'Reading your PDF...',
+            'Crafting questions...',
+            'Almost ready!',
+          ],
+          task: () async {
+            try {
+              return await _startClassroomQuiz(context, data);
+            } catch (e) {
+              throw Exception(_mapGenerationError(e));
+            }
+          },
+          cancelMessage: 'Are you sure? Generation will be cancelled.',
+        ),
+      ),
+    );
+
+    if (!mounted || result == null) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => QuizScreen(
+          sessionData: result.sessionData,
+          questionData: result.questionData,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleGenerateFlashcards(
+    BuildContext context,
+    BuildContext sheetContext,
+    Map<String, dynamic> data,
+  ) async {
+    Navigator.of(sheetContext).pop();
+
+    final pdfId = _resolvePdfId(data);
+    if (pdfId.isEmpty) {
+      _showError(context, 'Could not identify PDF for flashcards.');
+      return;
+    }
+
+    final deck = await Navigator.of(context).push<FlashcardDeckData>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenerationLoadingScreen<FlashcardDeckData>(
+          title: 'Building your flashcards... 🃏',
+          messages: const [
+            'Scanning content...',
+            'Building cards...',
+            'Ready to study!',
+          ],
+          task: () async {
+            try {
+              return await ClassroomPdfFlashcardService.instance
+                  .fetchFlashcards(
+                    classroomId: widget.courseId,
+                    pdfId: pdfId,
+                    userId: widget.uid,
+                  );
+            } catch (e) {
+              throw Exception(_mapGenerationError(e));
+            }
+          },
+          cancelMessage: 'Are you sure? Generation will be cancelled.',
+        ),
+      ),
+    );
+
+    if (!mounted || deck == null) return;
+
+    final title = (data['title'] ?? data['fileName'] ?? 'PDF').toString();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FlashcardsScreen(
+          courseId: pdfId,
+          courseTitle: title,
+          initialDeck: deck,
+          syncProgress: false,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleGenerateSummary(
+    BuildContext context,
+    BuildContext sheetContext,
+    Map<String, dynamic> data,
+  ) async {
+    Navigator.of(sheetContext).pop();
+
+    final pdfId = _resolvePdfId(data);
+    if (pdfId.isEmpty) {
+      _showError(context, 'Could not identify PDF for summary.');
+      return;
+    }
+
+    final summary = await Navigator.of(context).push<CourseSummaryData>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenerationLoadingScreen<CourseSummaryData>(
+          title: 'Summarizing your PDF... 📋',
+          messages: const [
+            'Analyzing PDF...',
+            'Extracting key points...',
+            'Done!',
+          ],
+          task: () async {
+            try {
+              return await ClassroomPdfSummaryService.instance.fetchSummary(
+                classroomId: widget.courseId,
+                pdfId: pdfId,
+                userId: widget.uid,
+              );
+            } catch (e) {
+              throw Exception(_mapGenerationError(e));
+            }
+          },
+          cancelMessage: 'Are you sure? Generation will be cancelled.',
+        ),
+      ),
+    );
+
+    if (!mounted || summary == null) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => CourseSummaryBottomSheet(
+        courseId: pdfId,
+        userId: widget.uid,
+        initialSummary: summary,
+      ),
+    );
+  }
+
+  Future<_QuizStartResult> _startClassroomQuiz(
     BuildContext context,
     Map<String, dynamic> data,
   ) async {
     final fileUrl = data['fileUrl'] as String? ?? '';
     final driveFileId = data['driveFileId'] as String? ?? '';
-    final documentId = data['driveFileId'] as String? ?? '';
     final title = data['title'] as String? ?? 'PDF';
+    final pdfId = _resolvePdfId(data);
 
-    if (fileUrl.isEmpty && documentId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not identify document for quiz generation.'),
-        ),
-      );
-      return;
+    if (fileUrl.isEmpty && pdfId.isEmpty) {
+      throw Exception('Could not identify document for quiz generation.');
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Generating quiz...'),
-        duration: Duration(seconds: 2),
-      ),
+    final cachedDocumentId = _documentIdCache[pdfId];
+    final documentId =
+        cachedDocumentId ??
+        await _uploadClassroomPdfIfNeeded(
+          fileUrl: fileUrl,
+          driveFileId: driveFileId,
+          title: title,
+        );
+
+    if (documentId.isEmpty) {
+      throw Exception('Quiz generation failed, please try again.');
+    }
+
+    _documentIdCache[pdfId] = documentId;
+
+    final sessionId =
+        'classroom_session_${widget.uid}_${DateTime.now().millisecondsSinceEpoch}';
+    final quizId =
+        'classroom_quiz_${pdfId}_${DateTime.now().millisecondsSinceEpoch}';
+
+    final startResponse = await http.post(
+      Uri.parse('$_backendBaseUrl/session/start'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'user_id': widget.uid,
+        'session_id': sessionId,
+        'course_id': documentId,
+        'quiz_id': quizId,
+      }),
     );
 
-    try {
-      final accessToken = await _loadAccessToken();
-      if (accessToken == null || accessToken.isEmpty) {
-        throw Exception('Could not get access token.');
-      }
-
-      final sourceInfo = await _downloadPdfLocally(
-        accessToken: accessToken,
-        fileUrl: fileUrl,
-        title: title,
-        driveFileId: driveFileId,
-      );
-
-      if (sourceInfo.localPath == null || sourceInfo.localPath!.isEmpty) {
-        await _showPdfDebugDialog(context, title, sourceInfo.trace);
-        throw Exception('Could not download the classroom PDF locally.');
-      }
-
-      final uploadResult = await _uploadDocumentForQuiz(
-        filePath: sourceInfo.localPath!,
-        userMessage: 'Classroom quiz generation for $title',
-      );
-
-      if (uploadResult.documentId.isEmpty) {
-        throw Exception('Upload finished but no document id was returned.');
-      }
-
-      final response = await http.post(
-        Uri.parse('$_backendBaseUrl/quiz/generate'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'document_id': uploadResult.documentId,
-          'difficulty': 'medium',
-          'num_questions': 5,
-        }),
-      );
-
-      if (!context.mounted) return;
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        try {
-          final quiz = jsonDecode(response.body) as Map<String, dynamic>;
-          if (!context.mounted) return;
-
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => CardWidget(quiz: quiz)),
-          );
-        } catch (e) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Error parsing quiz: $e')));
-        }
-      } else {
-        String errorMsg = 'Failed to generate quiz';
-        try {
-          final body = jsonDecode(response.body) as Map<String, dynamic>;
-          errorMsg = body['detail'] ?? body['error'] ?? errorMsg;
-        } catch (_) {}
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(errorMsg)));
-      }
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error: ${e.toString()}')));
+    if (startResponse.statusCode != 200 && startResponse.statusCode != 201) {
+      throw Exception(_extractErrorMessage(startResponse));
     }
+
+    final sessionData = <String, dynamic>{
+      'user_id': widget.uid,
+      'session_id': sessionId,
+      'course_id': documentId,
+      'quiz_id': quizId,
+    };
+
+    try {
+      final parsed = jsonDecode(startResponse.body);
+      if (parsed is Map<String, dynamic>) {
+        sessionData.addAll(parsed);
+      }
+    } catch (_) {}
+
+    final questionData = await SessionQuestionService()
+        .fetchNextQuestionWithRetry(
+          userId: widget.uid,
+          sessionId: sessionId,
+          documentId: documentId,
+          quizId: quizId,
+          timeout: const Duration(seconds: 30),
+        );
+
+    if (_hasBlankQuestionFields(questionData)) {
+      throw Exception('Quiz generation failed, please try again');
+    }
+
+    return _QuizStartResult(
+      sessionData: sessionData,
+      questionData: questionData,
+    );
+  }
+
+  Future<String> _uploadClassroomPdfIfNeeded({
+    required String fileUrl,
+    required String driveFileId,
+    required String title,
+  }) async {
+    String? token = await _loadAccessToken();
+    token ??= await _ensureScopesAndGetToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Could not get access token.');
+    }
+
+    final sourceInfo = await _downloadPdfLocally(
+      accessToken: token,
+      fileUrl: fileUrl,
+      title: title,
+      driveFileId: driveFileId,
+    );
+
+    if (sourceInfo.localPath == null || sourceInfo.localPath!.isEmpty) {
+      throw Exception('Could not download the classroom PDF locally.');
+    }
+
+    final uploadResult = await _uploadDocumentForQuiz(
+      filePath: sourceInfo.localPath!,
+      userMessage: 'Classroom quiz generation for $title',
+      userId: widget.uid,
+    );
+
+    return uploadResult.documentId;
+  }
+
+  String _resolvePdfId(Map<String, dynamic> data) {
+    final driveFileId = (data['driveFileId'] ?? '').toString();
+    if (driveFileId.isNotEmpty) return driveFileId;
+    final fileUrl = (data['fileUrl'] ?? '').toString();
+    return _extractDriveFileId(fileUrl);
+  }
+
+  bool _hasBlankQuestionFields(Map<String, dynamic> payload) {
+    Map<String, dynamic> extractQuestion(dynamic value) {
+      if (value is Map<String, dynamic>) {
+        if (value['question'] is Map<String, dynamic>) {
+          return Map<String, dynamic>.from(value['question'] as Map);
+        }
+        if (value['current_question'] is Map<String, dynamic>) {
+          return Map<String, dynamic>.from(value['current_question'] as Map);
+        }
+        if (value['quiz'] is Map<String, dynamic>) {
+          return extractQuestion(value['quiz']);
+        }
+        if (value['questions'] is List && value['questions'].isNotEmpty) {
+          final first = value['questions'].first;
+          if (first is Map) {
+            return Map<String, dynamic>.from(first as Map);
+          }
+        }
+        return value;
+      }
+      if (value is List && value.isNotEmpty) {
+        final first = value.first;
+        if (first is Map) {
+          return Map<String, dynamic>.from(first as Map);
+        }
+      }
+      return <String, dynamic>{};
+    }
+
+    final question = extractQuestion(payload);
+    final questionText = (question['question'] ?? question['text'] ?? '')
+        .toString()
+        .trim();
+    final correctAnswer =
+        (question['correct_answer'] ?? question['answer'] ?? '')
+            .toString()
+            .trim();
+    final optionsRaw = question['options'] ?? question['choices'] ?? const [];
+    final options = optionsRaw is List
+        ? optionsRaw
+              .map((item) => item.toString().trim())
+              .where((item) => item.isNotEmpty)
+              .toList()
+        : <String>[];
+
+    if (questionText.isEmpty || correctAnswer.isEmpty || options.isEmpty) {
+      return true;
+    }
+    if (options.any((option) => option.trim().isEmpty)) {
+      return true;
+    }
+    return false;
+  }
+
+  String _mapGenerationError(Object error) {
+    final message = error.toString().toLowerCase();
+    if (message.contains('no extractable text') ||
+        message.contains('could not be read') ||
+        message.contains('no text')) {
+      return 'This PDF could not be read. Try uploading a clearer version.';
+    }
+    return error.toString();
+  }
+
+  void _showError(BuildContext context, String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<_UploadAnalysisResult> _uploadDocumentForQuiz({
     required String filePath,
     required String userMessage,
+    String? userId,
   }) async {
     final request = http.MultipartRequest(
       'POST',
@@ -496,6 +792,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
 
     request.fields['user_message'] = userMessage;
+    if (userId != null && userId.isNotEmpty) {
+      request.fields['user_id'] = userId;
+    }
     request.files.add(
       await http.MultipartFile.fromPath(
         'file',
@@ -863,42 +1162,46 @@ class _UploadAnalysisResult {
   }
 }
 
+class _QuizStartResult {
+  final Map<String, dynamic> sessionData;
+  final Map<String, dynamic> questionData;
+
+  const _QuizStartResult({
+    required this.sessionData,
+    required this.questionData,
+  });
+}
+
 // ─────────────────────────────────────────────────────
-// PDF Card Widget with Read and Quiz buttons
+// PDF Card Widget with Explore button
 // ─────────────────────────────────────────────────────
 class _PDFCard extends StatefulWidget {
   final Map<String, dynamic> data;
-  final VoidCallback onReadPdf;
-  final Future<void> Function() onGenerateQuiz;
+  final VoidCallback onExplore;
 
-  const _PDFCard({
-    required this.data,
-    required this.onReadPdf,
-    required this.onGenerateQuiz,
-  });
+  const _PDFCard({required this.data, required this.onExplore});
 
   @override
   State<_PDFCard> createState() => _PDFCardState();
 }
 
 class _PDFCardState extends State<_PDFCard> {
-  bool _isGeneratingQuiz = false;
-
   @override
   Widget build(BuildContext context) {
     final title =
         widget.data['title'] ?? widget.data['fileName'] ?? 'Untitled file';
     final sourceTitle = widget.data['sourceTitle'] as String? ?? '';
+    final theme = Theme.of(context);
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF111827),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withOpacity(0.08)),
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.dividerColor.withOpacity(0.3)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.3),
-            blurRadius: 8,
+            color: Colors.black.withOpacity(0.12),
+            blurRadius: 12,
             offset: const Offset(0, 2),
           ),
         ],
@@ -908,19 +1211,19 @@ class _PDFCardState extends State<_PDFCard> {
         children: [
           // Header with icon and title
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Row(
               children: [
                 Container(
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: Colors.redAccent.withOpacity(0.15),
+                    color: const Color(0xFF6C63FF).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
                     Icons.picture_as_pdf_outlined,
-                    color: Colors.redAccent,
+                    color: const Color(0xFF6C63FF),
                     size: 24,
                   ),
                 ),
@@ -931,9 +1234,7 @@ class _PDFCardState extends State<_PDFCard> {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
+                        style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                         maxLines: 2,
@@ -943,9 +1244,9 @@ class _PDFCardState extends State<_PDFCard> {
                         const SizedBox(height: 4),
                         Text(
                           sourceTitle,
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.5),
-                            fontSize: 12,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.textTheme.bodySmall?.color
+                                ?.withOpacity(0.7),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -957,71 +1258,170 @@ class _PDFCardState extends State<_PDFCard> {
               ],
             ),
           ),
-          Divider(color: Colors.white.withOpacity(0.05), height: 1),
-          // Action buttons
+          const SizedBox(height: 4),
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: widget.onReadPdf,
-                    icon: const Icon(Icons.open_in_new, size: 18),
-                    label: const Text('Read PDF'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF4F8EF7),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: widget.onExplore,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isGeneratingQuiz
-                        ? null
-                        : () async {
-                            setState(() => _isGeneratingQuiz = true);
-                            try {
-                              await widget.onGenerateQuiz();
-                            } finally {
-                              if (mounted) {
-                                setState(() => _isGeneratingQuiz = false);
-                              }
-                            }
-                          },
-                    icon: _isGeneratingQuiz
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.quiz, size: 18),
-                    label: Text(
-                      _isGeneratingQuiz ? 'Generating...' : 'Generate Quiz',
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
+                child: const Text(
+                  'Explore',
+                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-              ],
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PdfActionSheet extends StatelessWidget {
+  final String title;
+  final VoidCallback onRead;
+  final VoidCallback onQuiz;
+  final VoidCallback onFlashcards;
+  final VoidCallback onSummary;
+
+  const _PdfActionSheet({
+    required this.title,
+    required this.onRead,
+    required this.onQuiz,
+    required this.onFlashcards,
+    required this.onSummary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF1E1B2E),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _PdfActionRow(
+              icon: Icons.menu_book_outlined,
+              label: 'Read PDF',
+              color: const Color(0xFF3B82F6),
+              onTap: onRead,
+            ),
+            const SizedBox(height: 10),
+            _PdfActionRow(
+              icon: Icons.quiz_outlined,
+              label: 'Generate Quiz',
+              color: const Color(0xFF6C63FF),
+              onTap: onQuiz,
+            ),
+            const SizedBox(height: 10),
+            _PdfActionRow(
+              icon: Icons.style_outlined,
+              label: 'Flashcards',
+              color: const Color(0xFF43E6C5),
+              onTap: onFlashcards,
+            ),
+            const SizedBox(height: 10),
+            _PdfActionRow(
+              icon: Icons.notes_outlined,
+              label: 'Summary',
+              color: const Color(0xFFF59E0B),
+              onTap: onSummary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PdfActionRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _PdfActionRow({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withOpacity(0.08)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right, color: Colors.white.withOpacity(0.6)),
+          ],
+        ),
       ),
     );
   }

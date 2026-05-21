@@ -1,5 +1,12 @@
-import 'package:emolearn/Mobile/Course/AllCoursesScreen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shimmer/shimmer.dart';
+
+import 'Course/FirebaseCourseScreen.dart';
+import 'CourseScreen.dart';
+import '../services/my_learning_service.dart';
 
 class MyLearningScreen extends StatefulWidget {
   const MyLearningScreen({super.key});
@@ -8,18 +15,534 @@ class MyLearningScreen extends StatefulWidget {
   State<MyLearningScreen> createState() => _MyLearningScreenState();
 }
 
+enum _LearningFilter { all, inProgress, completed }
+
 class _MyLearningScreenState extends State<MyLearningScreen> {
+  _LearningFilter _filter = _LearningFilter.all;
+
+  Color _progressColor(int value) {
+    if (value >= 100) return const Color(0xFF10B981);
+    if (value >= 67) return const Color(0xFF3B82F6);
+    if (value >= 34) return const Color(0xFFFBBF24);
+    return const Color(0xFFF87171);
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'completed':
+        return 'Completed';
+      case 'in_progress':
+        return 'In Progress';
+      default:
+        return 'Not Started';
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'completed':
+        return const Color(0xFF10B981);
+      case 'in_progress':
+        return const Color(0xFF3B82F6);
+      default:
+        return const Color(0xFF9CA3AF);
+    }
+  }
+
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _applyFilter(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    switch (_filter) {
+      case _LearningFilter.inProgress:
+        return docs
+            .where((doc) => doc.data()['status'] == 'in_progress')
+            .toList();
+      case _LearningFilter.completed:
+        return docs
+            .where((doc) => doc.data()['status'] == 'completed')
+            .toList();
+      case _LearningFilter.all:
+      default:
+        return docs;
+    }
+  }
+
+  Future<void> _openCourse(Map<String, dynamic> data) async {
+    final sourceDocId = (data['source_doc_id'] ?? data['courseId'] ?? '')
+        .toString();
+    if (sourceDocId.isEmpty) return;
+
+    final courseDoc = await FirebaseFirestore.instance
+        .collection('courses')
+        .doc(sourceDocId)
+        .get();
+    final courseData = courseDoc.data() ?? <String, dynamic>{};
+    if (!mounted) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FirebaseCourseDetailScreen(
+          docId: sourceDocId,
+          courseData: {...courseData, ...data},
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteCourse(String userId, String courseId) async {
+    await MyLearningService.instance.deleteCourse(
+      userId: userId,
+      courseId: courseId,
+    );
+  }
+
+  String _relativeTime(dynamic raw) {
+    if (raw == null) return 'just now';
+    DateTime? date;
+    if (raw is Timestamp) {
+      date = raw.toDate();
+    } else {
+      date = DateTime.tryParse(raw.toString());
+    }
+    if (date == null) return 'just now';
+    final diff = DateTime.now().difference(date);
+    if (diff.inMinutes < 1) return 'just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
+  Widget _buildLoadingSkeleton() {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+      itemCount: 4,
+      itemBuilder: (_, __) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Shimmer.fromColors(
+            baseColor: const Color(0xFFEBEEF6),
+            highlightColor: const Color(0xFFF6F8FC),
+            child: Container(
+              height: 168,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF6C63FF), Color(0xFF43E6C5)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: const Icon(
+                Icons.menu_book_rounded,
+                color: Colors.white,
+                size: 54,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              "You haven't started learning yet 📚",
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF141B34),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Start a quiz, flashcard session, or read a summary to track your progress',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                color: const Color(0xFF5B6478),
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CourseScreen()),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF6C63FF),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: Text(
+                'Explore Courses',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(_LearningFilter value, String label) {
+    final selected = _filter == value;
+    return ChoiceChip(
+      selected: selected,
+      label: Text(
+        label,
+        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+      ),
+      onSelected: (_) {
+        setState(() {
+          _filter = value;
+        });
+      },
+      selectedColor: const Color(0xFF6C63FF),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : const Color(0xFF141B34),
+      ),
+      backgroundColor: const Color(0xFFF1F3F8),
+      side: BorderSide.none,
+    );
+  }
+
+  Widget _buildCard(
+    String userId,
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data();
+    final title = (data['courseTitle'] ?? data['courseId'] ?? 'Untitled course')
+        .toString();
+    final category = (data['courseCategory'] ?? 'General').toString();
+    final thumbnail = (data['courseThumbnail'] ?? '').toString();
+    final status = (data['status'] ?? 'not_started').toString();
+    final progress = ((data['overall_progress_percent'] ?? 0) as num)
+        .toInt()
+        .clamp(0, 100);
+
+    final p = (data['progress'] is Map)
+        ? Map<String, dynamic>.from(data['progress'] as Map)
+        : <String, dynamic>{};
+    final quiz = (p['quiz'] is Map)
+        ? Map<String, dynamic>.from(p['quiz'] as Map)
+        : <String, dynamic>{};
+    final cards = (p['flashcards'] is Map)
+        ? Map<String, dynamic>.from(p['flashcards'] as Map)
+        : <String, dynamic>{};
+    final summary = (p['summary'] is Map)
+        ? Map<String, dynamic>.from(p['summary'] as Map)
+        : <String, dynamic>{};
+
+    final questionsAnswered = (quiz['total_questions_answered'] ?? 0) as num;
+    final cardsSeen = (cards['total_cards_seen'] ?? 0) as num;
+    final summarySeconds = (summary['total_time_spent_seconds'] ?? 0) as num;
+    final summaryMinutes = (summarySeconds / 60).floor();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _openCourse(data),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE9ECF5)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF111827).withValues(alpha: 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: thumbnail.isNotEmpty
+                          ? Image.network(
+                              thumbnail,
+                              width: 64,
+                              height: 64,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => _thumbFallback(),
+                            )
+                          : _thumbFallback(),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF141B34),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '$category • Last accessed: ${_relativeTime(data['last_accessed_at'])}',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: const Color(0xFF667085),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _statusColor(status).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${status == 'completed'
+                            ? '✅'
+                            : status == 'in_progress'
+                            ? '🔵'
+                            : '⚪'} ${_statusLabel(status)}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          color: _statusColor(status),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: progress / 100),
+                          duration: const Duration(milliseconds: 650),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, value, _) {
+                            return LinearProgressIndicator(
+                              value: value,
+                              minHeight: 9,
+                              backgroundColor: const Color(0xFFE9ECF5),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                _progressColor(progress),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '$progress%',
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w800,
+                        color: _progressColor(progress),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _miniBadge(
+                      '🧩 ${questionsAnswered.toInt()} questions answered',
+                    ),
+                    _miniBadge('🃏 ${cardsSeen.toInt()} / 20 cards seen'),
+                    _miniBadge('📋 $summaryMinutes min spent'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _pill(const Color(0xFF6C63FF), '🧩 Quiz'),
+                    const SizedBox(width: 8),
+                    _pill(const Color(0xFF43E6C5), '🃏 Cards'),
+                    const SizedBox(width: 8),
+                    _pill(const Color(0xFFF59E0B), '📋 Summary'),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Remove from My Learning',
+                      onPressed: () => _deleteCourse(
+                        userId,
+                        (data['courseId'] ?? '').toString(),
+                      ),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: Color(0xFFEF4444),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(Color color, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: GoogleFonts.poppins(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _miniBadge(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F3F8),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: GoogleFonts.poppins(
+          fontSize: 11,
+          color: const Color(0xFF44506A),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _thumbFallback() {
+    return Container(
+      width: 64,
+      height: 64,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6C63FF), Color(0xFF43E6C5)],
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(Icons.school_rounded, color: Colors.white),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'My Learning',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
+    final currentUser = FirebaseAuth.instance.currentUser;
 
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        title: Text(
+          'My Learning',
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF141B34),
+          ),
+        ),
       ),
-      body: Container( padding:EdgeInsets.all(16.0),child: const AllCoursesScreen(),)
+      body: currentUser == null
+          ? _buildEmptyState()
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: MyLearningService.instance.watchUserCourses(
+                currentUser.uid,
+              ),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return _buildLoadingSkeleton();
+                }
+
+                final allDocs = snapshot.data?.docs ?? const [];
+                final docs = _applyFilter(allDocs);
+
+                if (docs.isEmpty) {
+                  return _buildEmptyState();
+                }
+
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    setState(() {});
+                  },
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _filterChip(_LearningFilter.all, 'All'),
+                            const SizedBox(width: 8),
+                            _filterChip(
+                              _LearningFilter.inProgress,
+                              'In Progress',
+                            ),
+                            const SizedBox(width: 8),
+                            _filterChip(_LearningFilter.completed, 'Completed'),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ...docs.map((doc) => _buildCard(currentUser.uid, doc)),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }

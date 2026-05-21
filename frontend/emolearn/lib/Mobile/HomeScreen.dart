@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -65,25 +66,89 @@ class CreativeMindScreen extends StatefulWidget {
 class _CreativeMindScreenState extends State<CreativeMindScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _animateIn = false;
-  bool _isScrolled = false;
   static const double _headerExpandedHeight = 0.3;
+  Map<String, dynamic>? _userData;
+  bool _isLoadingUser = true;
+  static const Duration _userDocTimeout = Duration(seconds: 10);
 
   @override
   void initState() {
     super.initState();
+    _loadUserData();
     _scrollController.addListener(() {
-      final offset = _scrollController.offset;
-
-      if (offset > 20 && !_isScrolled) {
-        setState(() => _isScrolled = true);
-      } else if (offset <= 20 && _isScrolled) {
-        setState(() => _isScrolled = false);
-      }
+      // Logic for scroll if needed, but no setState if not used in build
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _animateIn = true);
     });
+  }
+
+  Future<void> _loadUserData() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      try {
+        debugPrint('HOME: loading user data for ${user.uid}');
+        final doc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get()
+            .timeout(_userDocTimeout);
+        if (mounted) {
+          setState(() {
+            _userData = doc.data();
+            _isLoadingUser = false;
+          });
+        }
+        debugPrint('HOME: user data loaded');
+      } on TimeoutException catch (e) {
+        debugPrint('HOME: user data timeout: $e');
+        try {
+          final cached = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get(const GetOptions(source: Source.cache));
+          debugPrint('HOME: user data cache fallback loaded');
+          if (mounted) {
+            setState(() {
+              _userData = cached.data();
+              _isLoadingUser = false;
+            });
+          }
+          return;
+        } catch (cacheError) {
+          debugPrint('HOME: user data cache fallback failed: $cacheError');
+        }
+        if (mounted) {
+          setState(() => _isLoadingUser = false);
+        }
+      } catch (e) {
+        debugPrint('Error loading user data: $e');
+        try {
+          final cached = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get(const GetOptions(source: Source.cache));
+          debugPrint('HOME: user data cache fallback loaded after error');
+          if (mounted) {
+            setState(() {
+              _userData = cached.data();
+              _isLoadingUser = false;
+            });
+          }
+          return;
+        } catch (cacheError) {
+          debugPrint('HOME: user data cache fallback failed: $cacheError');
+        }
+        if (mounted) {
+          setState(() => _isLoadingUser = false);
+        }
+      }
+    } else {
+      if (mounted) {
+        setState(() => _isLoadingUser = false);
+      }
+    }
   }
 
   @override
@@ -109,63 +174,46 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     super.dispose();
   }
 
-  Widget _buildUserAvatar(double radius) {
+  Widget _buildUserAvatar(double radius, {Map<String, dynamic>? userData}) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null) {
+    if (currentUser == null && userData == null) {
       return CircleAvatar(
         radius: radius,
         backgroundColor: appColors.primaryColor,
         child: Icon(Icons.person, color: Colors.white, size: radius * 0.6),
       );
     }
+    final data = userData ?? {};
+    final avatarType = data['avatarType'];
+    final avatarValue = data['avatarValue'];
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUser.uid)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || !snapshot.data!.exists) {
-          return CircleAvatar(
-            radius: radius,
-            backgroundColor: appColors.primaryColor,
-            child: Icon(Icons.person, color: Colors.white, size: radius * 0.6),
-          );
+    ImageProvider? imageProvider;
+
+    if (avatarType == 'custom' && avatarValue != null) {
+      final avatarString = avatarValue.toString();
+      if (avatarString.startsWith('data:image')) {
+        final parts = avatarString.split(',');
+        if (parts.length > 1) {
+          imageProvider = MemoryImage(base64Decode(parts[1]));
         }
+      } else {
+        imageProvider = NetworkImage(avatarString);
+      }
+    } else if (avatarType == 'preset' && avatarValue != null) {
+      final avatarId = avatarValue.toString();
+      final extension = avatarId == 'boy4' ? 'jpg' : 'avif';
+      imageProvider = AssetImage('assets/images/$avatarId.$extension');
+    }
 
-        final data = snapshot.data!.data() ?? {};
-        final avatarType = data['avatarType'];
-        final avatarValue = data['avatarValue'];
-
-        ImageProvider? imageProvider;
-
-        if (avatarType == 'custom' && avatarValue != null) {
-          final avatarString = avatarValue.toString();
-          if (avatarString.startsWith('data:image')) {
-            final parts = avatarString.split(',');
-            if (parts.length > 1) {
-              imageProvider = MemoryImage(base64Decode(parts[1]));
-            }
-          } else {
-            imageProvider = NetworkImage(avatarString);
-          }
-        } else if (avatarType == 'preset' && avatarValue != null) {
-          final avatarId = avatarValue.toString();
-          final extension = avatarId == 'boy4' ? 'jpg' : 'avif';
-          imageProvider = AssetImage('assets/images/$avatarId.$extension');
-        }
-
-        return CircleAvatar(
-          radius: radius,
-          backgroundColor: appColors.primaryColor,
-          backgroundImage: imageProvider,
-          onBackgroundImageError: imageProvider != null ? (_, _) {} : null,
-          child: imageProvider == null
-              ? Icon(Icons.person, color: Colors.white, size: radius * 0.6)
-              : null,
-        );
-      },
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: appColors.primaryColor,
+      backgroundImage: imageProvider,
+      onBackgroundImageError: imageProvider != null ? (_, _) {} : null,
+      child: imageProvider == null
+          ? Icon(Icons.person, color: Colors.white, size: radius * 0.6)
+          : null,
     );
   }
 
@@ -173,9 +221,10 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     required double fontSize,
     required Color color,
     required FontWeight fontWeight,
+    Map<String, dynamic>? userData,
   }) {
     final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null) {
+    if (currentUser == null && userData == null) {
       return Text(
         'Guest',
         style: TextStyle(
@@ -186,42 +235,29 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
       );
     }
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUser.uid)
-          .snapshots(),
-      builder: (context, snapshot) {
-        String displayName = 'User';
+    String displayName = 'User';
+    final data = userData ?? {};
+    final fullName = data['fullName']?.toString().trim() ?? '';
+    if (fullName.isNotEmpty) {
+      displayName = fullName;
+    } else {
+      final firstName = data['name']?.toString() ?? '';
+      final lastName = data['surname']?.toString() ?? '';
+      final joined = [
+        firstName,
+        lastName,
+      ].where((item) => item.trim().isNotEmpty).join(' ');
+      if (joined.isNotEmpty) displayName = joined;
+    }
 
-        if (snapshot.hasData && snapshot.data!.exists) {
-          final data = snapshot.data!.data() ?? {};
-          final fullName = data['fullName']?.toString().trim() ?? '';
-          if (fullName.isNotEmpty) {
-            displayName = fullName;
-          } else {
-            final firstName = data['name']?.toString() ?? '';
-            final lastName = data['surname']?.toString() ?? '';
-            final joined = [
-              firstName,
-              lastName,
-            ].where((item) => item.trim().isNotEmpty).join(' ');
-            if (joined.isNotEmpty) {
-              displayName = joined;
-            }
-          }
-        }
-
-        return Text(
-          displayName,
-          style: TextStyle(
-            fontSize: fontSize,
-            color: color,
-            fontWeight: fontWeight,
-          ),
-          overflow: TextOverflow.ellipsis,
-        );
-      },
+    return Text(
+      displayName,
+      style: TextStyle(
+        fontSize: fontSize,
+        color: color,
+        fontWeight: fontWeight,
+      ),
+      overflow: TextOverflow.ellipsis,
     );
   }
 
@@ -303,129 +339,114 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
       textDirection: languageProvider.currentLanguage.isRTL
           ? TextDirection.rtl
           : TextDirection.ltr,
-      child: Scaffold(
-        floatingActionButton: FloatingActionButton(
-          onPressed: () {},
-          backgroundColor: appColors.primaryColor,
-          elevation: 6,
-          shape: const CircleBorder(),
-          child: IconButton(
-            icon: const Icon(Icons.assistant, color: Colors.white, size: 28),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) =>
-                      ChatScreen(userId: currentUser?.uid ?? 'guest'),
-                ),
-              );
-            },
-          ),
-        ),
-        appBar: AppBar(
-          elevation: 0,
-          backgroundColor: appColors.primaryColor,
-          automaticallyImplyLeading: false,
-          clipBehavior: Clip.antiAlias,
-          titleSpacing: 0,
-          toolbarHeight: kToolbarHeight,
-
-          title: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                _buildUserAvatar(18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _buildUserName(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
+      child: _isLoadingUser
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : Scaffold(
+              floatingActionButton: FloatingActionButton(
+                onPressed: () {},
+                backgroundColor: appColors.primaryColor,
+                elevation: 6,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  icon: const Icon(
+                    Icons.assistant,
                     color: Colors.white,
+                    size: 28,
                   ),
-                ),
-                IconButton(
                   onPressed: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => const NotificationsScreen(),
+                        builder: (context) =>
+                            ChatScreen(userId: currentUser?.uid ?? 'guest'),
                       ),
                     );
                   },
-                  icon: const Icon(Icons.notifications, color: Colors.white),
-                ),
-              ],
-            ),
-          ),
-        ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        body: Stack(
-          children: [
-            StreamBuilder<DocumentSnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(currentUser.uid)
-                  .snapshots(),
-              builder: (context, userSnapshot) {
-                if (userSnapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-
-                return CustomScrollView(
-                  controller: _scrollController,
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Consumer<GamificationProvider>(
-                        builder: (context, gamProvider, _) {
-                          final stats =
-                              gamProvider.state ?? PlayerStateModel(userId: '');
-                          return Column(
-                            children: [
-                              _buildExpandedHeader(context, stats),
-                              AnimatedOpacity(
-                                opacity: _animateIn ? 1 : 0,
-                                duration: const Duration(milliseconds: 600),
-                                child: AnimatedSlide(
-                                  offset: _animateIn
-                                      ? Offset.zero
-                                      : const Offset(0, 0.03),
-                                  duration: const Duration(milliseconds: 600),
-                                  curve: Curves.easeOutCubic,
-                                  child: Column(
-                                    children: [
-                                      const SizedBox(height: 20),
-                                      _Header(
-                                        currentUserId: currentUser.uid,
-                                        onViewMoreCourses:
-                                            widget.onOpenCoursesTab,
-                                        animate: _animateIn,
-                                      ),
-                                      const SizedBox(height: 30),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: 1.0,
-                  duration: const Duration(milliseconds: 1),
-                  child: const SizedBox.shrink(),
                 ),
               ),
+              appBar: AppBar(
+                elevation: 0,
+                backgroundColor: appColors.primaryColor,
+                automaticallyImplyLeading: false,
+                clipBehavior: Clip.antiAlias,
+                titleSpacing: 0,
+                toolbarHeight: kToolbarHeight,
+                title: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      _buildUserAvatar(18, userData: _userData),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildUserName(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          userData: _userData,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const NotificationsScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.notifications,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              floatingActionButtonLocation:
+                  FloatingActionButtonLocation.endFloat,
+              body: CustomScrollView(
+                controller: _scrollController,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Consumer<GamificationProvider>(
+                      builder: (context, gamProvider, _) {
+                        final stats =
+                            gamProvider.state ?? PlayerStateModel(userId: '');
+                        return Column(
+                          children: [
+                            _buildExpandedHeader(context, stats),
+                            AnimatedOpacity(
+                              opacity: _animateIn ? 1 : 0,
+                              duration: const Duration(milliseconds: 600),
+                              child: AnimatedSlide(
+                                offset: _animateIn
+                                    ? Offset.zero
+                                    : const Offset(0, 0.03),
+                                duration: const Duration(milliseconds: 600),
+                                curve: Curves.easeOutCubic,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(height: 20),
+                                    _Header(
+                                      currentUserId: currentUser.uid,
+                                      onViewMoreCourses:
+                                          widget.onOpenCoursesTab,
+                                      animate: _animateIn,
+                                    ),
+                                    const SizedBox(height: 30),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -500,10 +521,114 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _RecentCourseSection extends StatelessWidget {
+class _RecentCourseSection extends StatefulWidget {
   final String? currentUserId;
 
   const _RecentCourseSection({required this.currentUserId});
+
+  @override
+  State<_RecentCourseSection> createState() => _RecentCourseSectionState();
+}
+
+class _RecentCourseSectionState extends State<_RecentCourseSection> {
+  static const Duration _recentTimeout = Duration(seconds: 10);
+  Future<Map<String, dynamic>?>? _recentCourseFuture;
+  final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
+  _favFutures = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _updateRecentCourseFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RecentCourseSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentUserId != widget.currentUserId) {
+      _updateRecentCourseFuture();
+      _favFutures.clear();
+    }
+  }
+
+  void _updateRecentCourseFuture() {
+    if (widget.currentUserId == null) {
+      _recentCourseFuture = null;
+    } else {
+      _recentCourseFuture = _loadRecentCourse();
+    }
+  }
+
+  Future<Map<String, dynamic>?> _loadRecentCourse() async {
+    debugPrint('HOME_RECENT: loading recent course');
+    DocumentSnapshot<Map<String, dynamic>> userDoc;
+    try {
+      userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.currentUserId)
+          .get()
+          .timeout(_recentTimeout);
+    } on TimeoutException catch (e) {
+      debugPrint('HOME_RECENT: timeout, fallback to cache: $e');
+      userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.currentUserId)
+          .get(const GetOptions(source: Source.cache));
+    }
+
+    final recent = (userDoc.data()?['Recent_Course'] is Map)
+        ? Map<String, dynamic>.from(userDoc.data()!['Recent_Course'] as Map)
+        : null;
+
+    if (recent == null) return null;
+
+    final sourceDocId = (recent['source_doc_id'] ?? recent['course_id'] ?? '')
+        .toString();
+    if (sourceDocId.isEmpty) return recent;
+
+    try {
+      DocumentSnapshot<Map<String, dynamic>> courseDoc;
+      try {
+        courseDoc = await FirebaseFirestore.instance
+            .collection('courses')
+            .doc(sourceDocId)
+            .get()
+            .timeout(_recentTimeout);
+      } on TimeoutException {
+        debugPrint('HOME_RECENT: source course timeout, fallback to cache');
+        courseDoc = await FirebaseFirestore.instance
+            .collection('courses')
+            .doc(sourceDocId)
+            .get(const GetOptions(source: Source.cache));
+      }
+      final courseData = courseDoc.data();
+      if (courseData == null) return recent;
+
+      final merged = Map<String, dynamic>.from(recent);
+      merged['course_details'] = courseData['course_details'] is List
+          ? courseData['course_details']
+          : courseData['details'] is List
+          ? courseData['details']
+          : recent['course_details'] is List
+          ? recent['course_details']
+          : const [];
+      merged['starter_questions'] = courseData['starter_questions'] is List
+          ? courseData['starter_questions']
+          : recent['starter_questions'] is List
+          ? recent['starter_questions']
+          : const [];
+      merged['course_title'] ??=
+          courseData['course_title'] ?? courseData['title'];
+      merged['course_instructor'] ??=
+          courseData['course_instructor'] ?? courseData['instructor'];
+      merged['course_description'] ??=
+          courseData['course_description'] ?? courseData['description'];
+      return merged;
+    } catch (e) {
+      debugPrint('Error loading recent course source details: $e');
+      return recent;
+    }
+  }
 
   DocumentReference<Map<String, dynamic>> _favoriteDocRef({
     required String uid,
@@ -561,6 +686,7 @@ class _RecentCourseSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final currentUserId = widget.currentUserId;
     if (currentUserId == null) {
       return Container(
         width: double.infinity,
@@ -575,17 +701,51 @@ class _RecentCourseSection extends StatelessWidget {
         ),
       );
     }
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .snapshots(),
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _recentCourseFuture,
       builder: (context, snapshot) {
-        final data = snapshot.data?.data();
-        final recent = (data?['Recent_Course'] is Map)
-            ? Map<String, dynamic>.from(data!['Recent_Course'] as Map)
-            : null;
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Could not load recent course.',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _recentCourseFuture = _loadRecentCourse();
+                    });
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final recent = snapshot.data;
 
         if (recent == null) {
           return Container(
@@ -607,13 +767,18 @@ class _RecentCourseSection extends StatelessWidget {
         final courseKey = (recent['course_id'] ?? sourceDocId).toString();
         final canFavorite = courseKey.isNotEmpty;
 
-        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: canFavorite
-              ? _favoriteDocRef(
+        final favFuture = canFavorite
+            ? _favFutures.putIfAbsent(
+                courseKey,
+                () => _favoriteDocRef(
                   uid: currentUserId!,
                   courseKey: courseKey,
-                ).snapshots()
-              : null,
+                ).get(),
+              )
+            : null;
+
+        return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          future: favFuture,
           builder: (context, favoriteSnapshot) {
             final isFavorite = favoriteSnapshot.data?.exists == true;
             return FirebaseCourseCard(
@@ -651,10 +816,43 @@ class _RecentCourseSection extends StatelessWidget {
   }
 }
 
-class _ExploreCoursesSection extends StatelessWidget {
+class _ExploreCoursesSection extends StatefulWidget {
   final VoidCallback? onViewMoreCourses;
 
   const _ExploreCoursesSection({this.onViewMoreCourses});
+
+  @override
+  State<_ExploreCoursesSection> createState() => _ExploreCoursesSectionState();
+}
+
+class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
+  static const Duration _coursesTimeout = Duration(seconds: 10);
+  Future<QuerySnapshot<Map<String, dynamic>>>? _coursesFuture;
+  final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
+  _favFutures = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _coursesFuture = _loadCourses();
+  }
+
+  Future<QuerySnapshot<Map<String, dynamic>>> _loadCourses() async {
+    debugPrint('HOME_EXPLORE: loading courses');
+    try {
+      return await FirebaseFirestore.instance
+          .collection('courses')
+          .limit(10)
+          .get()
+          .timeout(_coursesTimeout);
+    } on TimeoutException catch (e) {
+      debugPrint('HOME_EXPLORE: timeout, fallback to cache: $e');
+      return FirebaseFirestore.instance
+          .collection('courses')
+          .limit(10)
+          .get(const GetOptions(source: Source.cache));
+    }
+  }
 
   DocumentReference<Map<String, dynamic>> _favoriteDocRef({
     required String uid,
@@ -713,11 +911,8 @@ class _ExploreCoursesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('courses')
-          .limit(10)
-          .snapshots(),
+    return FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      future: _coursesFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Padding(
@@ -727,11 +922,24 @@ class _ExploreCoursesSection extends StatelessWidget {
         }
 
         if (snapshot.hasError) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Could not load courses.',
-              style: TextStyle(color: Colors.redAccent),
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Could not load courses.',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _coursesFuture = _loadCourses();
+                    });
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
             ),
           );
         }
@@ -768,24 +976,35 @@ class _ExploreCoursesSection extends StatelessWidget {
 
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                  stream: _favoriteDocRef(
-                    uid: currentUser.uid,
-                    courseKey: courseKey,
-                  ).snapshots(),
-                  builder: (context, favoriteSnapshot) {
-                    final isFavorite = favoriteSnapshot.data?.exists == true;
-                    return FirebaseCourseCard(
-                      courseData: data,
-                      docId: doc.id,
-                      isFavorite: isFavorite,
-                      onFavoriteTap: () => _toggleFavorite(
-                        context: context,
+                child: Builder(
+                  builder: (context) {
+                    final favFuture = _favFutures.putIfAbsent(
+                      courseKey,
+                      () => _favoriteDocRef(
+                        uid: currentUser.uid,
                         courseKey: courseKey,
-                        isFavorite: isFavorite,
-                        data: data,
-                        sourceDocId: doc.id,
-                      ),
+                      ).get(),
+                    );
+                    return FutureBuilder<
+                      DocumentSnapshot<Map<String, dynamic>>
+                    >(
+                      future: favFuture,
+                      builder: (context, favoriteSnapshot) {
+                        final isFavorite =
+                            favoriteSnapshot.data?.exists == true;
+                        return FirebaseCourseCard(
+                          courseData: data,
+                          docId: doc.id,
+                          isFavorite: isFavorite,
+                          onFavoriteTap: () => _toggleFavorite(
+                            context: context,
+                            courseKey: courseKey,
+                            isFavorite: isFavorite,
+                            data: data,
+                            sourceDocId: doc.id,
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -796,7 +1015,7 @@ class _ExploreCoursesSection extends StatelessWidget {
               alignment: Alignment.center,
               child: TextButton(
                 onPressed:
-                    onViewMoreCourses ??
+                    widget.onViewMoreCourses ??
                     () {
                       Navigator.push(
                         context,

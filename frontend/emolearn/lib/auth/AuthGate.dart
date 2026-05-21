@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -7,18 +9,20 @@ import 'LoginPage.dart';
 import 'camera_permission_manager.dart';
 
 // change the main call ***********************
-class AuthGate extends StatefulWidget {
+class AuthGate1 extends StatefulWidget {
   final User? initialUser;
   final DocumentSnapshot? initialUserDoc;
 
-  const AuthGate({super.key, this.initialUser, this.initialUserDoc});
+  const AuthGate1({super.key, this.initialUser, this.initialUserDoc});
 
   @override
-  State<AuthGate> createState() => _AuthGateState();
+  State<AuthGate1> createState() => _AuthGate1State();
 }
 
-class _AuthGateState extends State<AuthGate> {
+class _AuthGate1State extends State<AuthGate1> {
   final Map<String, Future<void>> _permissionFutures = {};
+  final Map<String, Future<DocumentSnapshot>> _userDocFutures = {};
+  static const Duration _userDocTimeout = Duration(seconds: 12);
 
   static const double kMobileBreakpoint = 600;
 
@@ -27,6 +31,53 @@ class _AuthGateState extends State<AuthGate> {
       userId,
       () => CameraPermissionManager.ensureAskedForUser(userId),
     );
+  }
+
+  Future<DocumentSnapshot> _loadUserDoc(String uid) async {
+    debugPrint('AUTHGATE: loading user doc for $uid');
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get()
+          .timeout(_userDocTimeout);
+      debugPrint('AUTHGATE: user doc loaded. exists=${doc.exists}');
+      return doc;
+    } on TimeoutException catch (e) {
+      debugPrint('AUTHGATE: user doc timeout: $e');
+      try {
+        final cached = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get(const GetOptions(source: Source.cache));
+        debugPrint(
+          'AUTHGATE: user doc cache fallback. exists=${cached.exists}',
+        );
+        return cached;
+      } catch (cacheError) {
+        debugPrint('AUTHGATE: user doc cache error: $cacheError');
+      }
+      rethrow;
+    } catch (e) {
+      debugPrint('AUTHGATE: user doc error: $e');
+      try {
+        final cached = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get(const GetOptions(source: Source.cache));
+        debugPrint(
+          'AUTHGATE: user doc cache fallback. exists=${cached.exists}',
+        );
+        return cached;
+      } catch (cacheError) {
+        debugPrint('AUTHGATE: user doc cache error: $cacheError');
+      }
+      rethrow;
+    }
+  }
+
+  Future<DocumentSnapshot> _getUserDocFuture(String uid) {
+    return _userDocFutures.putIfAbsent(uid, () => _loadUserDoc(uid));
   }
 
   @override
@@ -46,12 +97,10 @@ class _AuthGateState extends State<AuthGate> {
           return const LoginScreen();
         }
 
+        final uid = snapshot.data!.uid;
         return FutureBuilder<DocumentSnapshot>(
           initialData: widget.initialUserDoc,
-          future: FirebaseFirestore.instance
-              .collection('users')
-              .doc(snapshot.data!.uid)
-              .get(),
+          future: _getUserDocFuture(uid),
           builder: (context, userSnapshot) {
             // Use initialData if provided and connection is still waiting
             final doc = userSnapshot.data;
@@ -64,7 +113,6 @@ class _AuthGateState extends State<AuthGate> {
             }
 
             if (doc != null && doc.exists) {
-              final uid = snapshot.data!.uid;
               return FutureBuilder<void>(
                 future: _ensureCameraPermissionOnce(uid),
                 builder: (context, permissionSnapshot) {
@@ -85,6 +133,39 @@ class _AuthGateState extends State<AuthGate> {
                     },
                   );
                 },
+              );
+            }
+
+            if (userSnapshot.hasError) {
+              return Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: Colors.redAccent,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Failed to load your profile. Please try again.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.black87),
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: () {
+                            _userDocFutures.remove(uid);
+                            setState(() {});
+                          },
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               );
             }
 
