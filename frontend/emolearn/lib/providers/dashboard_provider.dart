@@ -21,6 +21,7 @@ class DashboardProvider extends ChangeNotifier {
   String? _error;
   DateTime? _lastUpdatedAt;
   Timer? _pollingTimer;
+  bool _isDisposed = false;
 
   DashboardSnapshot? get snapshot => _snapshot;
   bool get isLoading => _isLoading;
@@ -28,6 +29,7 @@ class DashboardProvider extends ChangeNotifier {
   DateTime? get lastUpdatedAt => _lastUpdatedAt;
 
   Future<void> initialize() async {
+    if (_isDisposed) return;
     print('[LEADERBOARD] 🚀 Provider initialized — userId: $userId');
     // Provide an immediate zero-initialized snapshot so UI can render optimistically.
     _snapshot = _emptySnapshot();
@@ -125,6 +127,7 @@ class DashboardProvider extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    if (_isDisposed) return;
     final stopwatch = Stopwatch()..start();
     print('[LEADERBOARD] 🔄 Starting Firebase fetch...');
     print(
@@ -149,11 +152,14 @@ class DashboardProvider extends ChangeNotifier {
     } finally {
       stopwatch.stop();
       _isLoading = false;
-      notifyListeners();
+      if (!_isDisposed) {
+        notifyListeners();
+      }
     }
   }
 
   Future<void> refresh() async {
+    if (_isDisposed) return;
     final stopwatch = Stopwatch()..start();
     print('[LEADERBOARD] 🔄 Refresh requested — userId: $userId');
     try {
@@ -165,13 +171,17 @@ class DashboardProvider extends ChangeNotifier {
       print(
         '[LEADERBOARD] ⏱ Fetch duration: ${stopwatch.elapsedMilliseconds}ms',
       );
-      notifyListeners();
+      if (!_isDisposed) {
+        notifyListeners();
+      }
     } catch (e, stackTrace) {
       _error = e.toString();
       print('[LEADERBOARD] ❌ Fetch failed — error: $e');
       print('[LEADERBOARD] ❌ Stack trace: $stackTrace');
       print('[LEADERBOARD] 🔄 Falling back to mock data');
-      notifyListeners();
+      if (!_isDisposed) {
+        notifyListeners();
+      }
     } finally {
       stopwatch.stop();
     }
@@ -214,6 +224,7 @@ class DashboardProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
     _pollingTimer?.cancel();
     super.dispose();
   }

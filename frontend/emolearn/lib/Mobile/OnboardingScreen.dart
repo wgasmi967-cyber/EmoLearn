@@ -4,12 +4,12 @@ import '../../providers/onboarding_provider.dart';
 import '../../models/onboarding_model.dart';
 import 'Component/AppThemeProvider.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step1_welcome.dart';
-import 'package:emolearn/Mobile/Onboarding/onboarding_step3_emotion.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step4_categories.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step5_learning_style.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step6_keywords.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step7_daily_goal.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step8_summary.dart';
+import 'package:emolearn/auth/LoginPage.dart';
 
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback? onOnboardingComplete;
@@ -55,34 +55,33 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       case 1:
         return OnboardingStep1Welcome(onNext: () => provider.nextStep());
       case 2:
-        return OnboardingStep3Emotion(
-          onNext: () => provider.nextStep(),
-          onBack: () => provider.previousStep(),
-        );
-      case 3:
         return OnboardingStep4Categories(
           onNext: () => provider.nextStep(),
           onBack: () => provider.previousStep(),
         );
-      case 4:
+      case 3:
         return OnboardingStep5LearningStyle(
           onNext: () => provider.nextStep(),
           onBack: () => provider.previousStep(),
         );
-      case 5:
+      case 4:
         return OnboardingStep6Keywords(
           onNext: () => provider.nextStep(),
           onBack: () => provider.previousStep(),
         );
-      case 6:
+      case 5:
         return OnboardingStep7DailyGoal(
           onNext: () => provider.nextStep(),
           onBack: () => provider.previousStep(),
         );
-      case 7:
+      case 6:
         return OnboardingStep8Summary(
           onComplete: () {
             widget.onOnboardingComplete?.call();
+            if (!mounted) return;
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const LoginScreen()),
+            );
           },
           onBack: () => provider.previousStep(),
         );
@@ -125,7 +124,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         widthFactor: (provider.currentStep == 1)
                             ? 0.1
                             : (provider.currentStep - 1) /
-                                  6, // Adjusted for 7 total steps (1 welcome + 6 active)
+                                  5, // Adjusted for 6 total steps (1 welcome + 5 active)
                         child: Container(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
@@ -171,7 +170,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             ),
                           ),
                           Text(
-                            'Step ${provider.currentStep} of 7',
+                            'Step ${provider.currentStep} of 6',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,

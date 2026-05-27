@@ -513,6 +513,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     classroomId: widget.courseId,
                     pdfId: pdfId,
                     userId: widget.uid,
+                    courseData: data,
                   );
             } catch (e) {
               throw Exception(_mapGenerationError(e));
@@ -568,6 +569,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 classroomId: widget.courseId,
                 pdfId: pdfId,
                 userId: widget.uid,
+                courseData: data,
               );
             } catch (e) {
               throw Exception(_mapGenerationError(e));
@@ -633,6 +635,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         'session_id': sessionId,
         'course_id': documentId,
         'quiz_id': quizId,
+        'course_title': title,
+        'course_description': data['description'] ?? '',
+        'course_details': data['course_details'] ?? const [],
       }),
     );
 

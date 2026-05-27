@@ -1,15 +1,20 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shimmer/shimmer.dart';
-import '../../auth/AuthGate.dart';
-import '../../auth/camera_permission_manager.dart';
-import '../Component/AppThemeProvider.dart';
 import 'package:provider/provider.dart';
-import '../../main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shimmer/shimmer.dart';
+
+import '../../auth/LoginPage.dart';
+import '../../Mobile/Settings/Dashboard.dart';
+import '../../providers/home_bootstrap_provider.dart';
+import '../../responsive_entry.dart';
+import '../Component/AppThemeProvider.dart';
+import '../OnboardingScreen.dart';
 import '../../services/inapp_notification_handler.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -26,6 +31,12 @@ class _SplashScreenState extends State<SplashScreen>
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
   late Animation<double> _floatAnimation;
+
+  void _logTiming(String label, Stopwatch watch) {
+    if (kDebugMode) {
+      debugPrint('SPLASH_TIMING: $label took ${watch.elapsedMilliseconds}ms');
+    }
+  }
 
   @override
   void initState() {
@@ -60,27 +71,69 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Start initialization and navigation logic
-    _initializeAndNavigate();
+    // Defer initialization so provider notifications happen after the first build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _initializeAndNavigate();
+      }
+    });
   }
 
   Future<void> _initializeAndNavigate() async {
-    final startTime = DateTime.now();
+    final totalWatch = Stopwatch()..start();
     final initialUser = FirebaseAuth.instance.currentUser;
 
-    // 4. Ensure minimum splash time (branding)
-    final elapsed = DateTime.now().difference(startTime);
-    const minSplashTime = Duration(seconds: 3);
-    if (elapsed < minSplashTime) {
-      await Future.delayed(minSplashTime - elapsed);
+    if (kDebugMode) {
+      debugPrint(
+        'SPLASH_TIMING: init start user=${initialUser?.uid ?? 'none'}',
+      );
+    }
+
+    final prefsWatch = Stopwatch()..start();
+    final prefsFuture = SharedPreferences.getInstance();
+    final bootstrapProvider = context.read<HomeBootstrapProvider>();
+    final tasks = <Future<void>>[];
+
+    if (initialUser != null) {
+      tasks.add(bootstrapProvider.preloadForUser(initialUser.uid));
+    }
+
+    final prefs = await prefsFuture;
+    prefsWatch.stop();
+    _logTiming('SharedPreferences.getInstance', prefsWatch);
+
+    final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
+
+    if (kDebugMode) {
+      debugPrint(
+        'SPLASH_TIMING: onboarding_complete=$onboardingComplete, preloads=${tasks.length}',
+      );
+    }
+
+    if (tasks.isNotEmpty) {
+      final preloadWatch = Stopwatch()..start();
+      await Future.wait(tasks);
+      preloadWatch.stop();
+      _logTiming('HomeBootstrapProvider.preloadForUser', preloadWatch);
     }
 
     if (!mounted) return;
 
+    final hasPendingBadgeNavigation =
+        initialUser != null &&
+        InAppNotificationHandler.instance.consumePendingBadgeNavigation();
+
+    final Widget nextScreen = initialUser != null
+        ? (hasPendingBadgeNavigation
+              ? const Dashboard(initialScreen: 'badges')
+              : const ResponsiveEntry())
+        : onboardingComplete
+        ? const LoginScreen()
+        : const OnboardingScreen();
+
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            AuthGate1(initialUser: initialUser),
+        pageBuilder: (context, animation, secondaryAnimation) => nextScreen,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
@@ -88,24 +141,8 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
 
-    /*if (mounted) {
-      Navigator.of(context).pushReplacement(
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              NotificationInitializerWrapper(
-                inAppHandler: InAppNotificationHandler(),
-                child: AuthGate(
-                  initialUser: initialUser,
-                  initialUserDoc: initialUserDoc,
-                ),
-              ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return FadeTransition(opacity: animation, child: child);
-          },
-          transitionDuration: const Duration(milliseconds: 1000),
-        ),
-      );
-    }*/
+    totalWatch.stop();
+    _logTiming('Splash total decision', totalWatch);
   }
 
   @override

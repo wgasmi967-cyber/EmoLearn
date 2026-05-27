@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/gamification_provider.dart';
+import '../providers/home_bootstrap_provider.dart';
 import '../models/player_state_model.dart';
 import 'Component/Component.dart';
 import 'Component/AppThemeProvider.dart';
@@ -74,7 +75,13 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
   @override
   void initState() {
     super.initState();
-    _loadUserData();
+    final bootstrap = context.read<HomeBootstrapProvider>();
+    if (bootstrap.userData != null) {
+      _userData = bootstrap.userData;
+      _isLoadingUser = false;
+    } else {
+      _loadUserData();
+    }
     _scrollController.addListener(() {
       // Logic for scroll if needed, but no setState if not used in build
     });
@@ -466,6 +473,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     final languageProvider = Provider.of<AppLanguageProvider>(context);
+    final bootstrap = Provider.of<HomeBootstrapProvider>(context);
 
     return AnimatedOpacity(
       opacity: animate ? 1 : 0,
@@ -508,11 +516,17 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 6),
               MyText(text: languageProvider.translate('recent_course')),
               const SizedBox(height: 8),
-              _RecentCourseSection(currentUserId: currentUserId),
+              _RecentCourseSection(
+                currentUserId: currentUserId,
+                initialRecentCourse: bootstrap.recentCourse,
+              ),
               const SizedBox(height: 16),
               MyText(text: languageProvider.translate('explore')),
               const SizedBox(height: 6),
-              _ExploreCoursesSection(onViewMoreCourses: onViewMoreCourses),
+              _ExploreCoursesSection(
+                onViewMoreCourses: onViewMoreCourses,
+                initialCourses: bootstrap.exploreCourses,
+              ),
             ],
           ),
         ),
@@ -523,8 +537,12 @@ class _Header extends StatelessWidget {
 
 class _RecentCourseSection extends StatefulWidget {
   final String? currentUserId;
+  final Map<String, dynamic>? initialRecentCourse;
 
-  const _RecentCourseSection({required this.currentUserId});
+  const _RecentCourseSection({
+    required this.currentUserId,
+    this.initialRecentCourse,
+  });
 
   @override
   State<_RecentCourseSection> createState() => _RecentCourseSectionState();
@@ -533,30 +551,89 @@ class _RecentCourseSection extends StatefulWidget {
 class _RecentCourseSectionState extends State<_RecentCourseSection> {
   static const Duration _recentTimeout = Duration(seconds: 10);
   Future<Map<String, dynamic>?>? _recentCourseFuture;
+  Map<String, dynamic>? _prefetchedRecentCourse;
   final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
   _favFutures = {};
 
   @override
   void initState() {
     super.initState();
+    _prefetchedRecentCourse = widget.initialRecentCourse;
     _updateRecentCourseFuture();
   }
 
   @override
   void didUpdateWidget(covariant _RecentCourseSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentUserId != widget.currentUserId) {
+    if (oldWidget.currentUserId != widget.currentUserId ||
+        oldWidget.initialRecentCourse != widget.initialRecentCourse) {
+      _prefetchedRecentCourse = widget.initialRecentCourse;
       _updateRecentCourseFuture();
       _favFutures.clear();
     }
   }
 
   void _updateRecentCourseFuture() {
-    if (widget.currentUserId == null) {
+    if (_prefetchedRecentCourse != null) {
+      _recentCourseFuture = null;
+    } else if (widget.currentUserId == null) {
       _recentCourseFuture = null;
     } else {
       _recentCourseFuture = _loadRecentCourse();
     }
+  }
+
+  Widget _buildRecentCourseContent(Map<String, dynamic> recent) {
+    final currentUserId = widget.currentUserId;
+    final sourceDocId = (recent['source_doc_id'] ?? recent['course_id'] ?? '')
+        .toString();
+    final courseKey = (recent['course_id'] ?? sourceDocId).toString();
+    final canFavorite = currentUserId != null && courseKey.isNotEmpty;
+
+    final favFuture = canFavorite
+        ? _favFutures.putIfAbsent(
+            courseKey,
+            () => _favoriteDocRef(
+              uid: currentUserId!,
+              courseKey: courseKey,
+            ).get(),
+          )
+        : null;
+
+    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      future: favFuture,
+      builder: (context, favoriteSnapshot) {
+        final isFavorite = favoriteSnapshot.data?.exists == true;
+        return FirebaseCourseCard(
+          courseData: recent,
+          docId: sourceDocId,
+          showFavorite: canFavorite,
+          isFavorite: isFavorite,
+          onFavoriteTap: canFavorite
+              ? () => _toggleFavorite(
+                  context: context,
+                  courseKey: courseKey,
+                  isFavorite: isFavorite,
+                  data: recent,
+                  sourceDocId: sourceDocId,
+                )
+              : null,
+          onTap: sourceDocId.isEmpty
+              ? null
+              : () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FirebaseCourseDetailScreen(
+                        docId: sourceDocId,
+                        courseData: recent,
+                      ),
+                    ),
+                  );
+                },
+        );
+      },
+    );
   }
 
   Future<Map<String, dynamic>?> _loadRecentCourse() async {
@@ -701,6 +778,11 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
         ),
       );
     }
+
+    if (_prefetchedRecentCourse != null) {
+      return _buildRecentCourseContent(_prefetchedRecentCourse!);
+    }
+
     return FutureBuilder<Map<String, dynamic>?>(
       future: _recentCourseFuture,
       builder: (context, snapshot) {
@@ -762,55 +844,7 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
           );
         }
 
-        final sourceDocId =
-            (recent['source_doc_id'] ?? recent['course_id'] ?? '').toString();
-        final courseKey = (recent['course_id'] ?? sourceDocId).toString();
-        final canFavorite = courseKey.isNotEmpty;
-
-        final favFuture = canFavorite
-            ? _favFutures.putIfAbsent(
-                courseKey,
-                () => _favoriteDocRef(
-                  uid: currentUserId!,
-                  courseKey: courseKey,
-                ).get(),
-              )
-            : null;
-
-        return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          future: favFuture,
-          builder: (context, favoriteSnapshot) {
-            final isFavorite = favoriteSnapshot.data?.exists == true;
-            return FirebaseCourseCard(
-              courseData: recent,
-              docId: sourceDocId,
-              showFavorite: canFavorite,
-              isFavorite: isFavorite,
-              onFavoriteTap: canFavorite
-                  ? () => _toggleFavorite(
-                      context: context,
-                      courseKey: courseKey,
-                      isFavorite: isFavorite,
-                      data: recent,
-                      sourceDocId: sourceDocId,
-                    )
-                  : null,
-              onTap: sourceDocId.isEmpty
-                  ? null
-                  : () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => FirebaseCourseDetailScreen(
-                            docId: sourceDocId,
-                            courseData: recent,
-                          ),
-                        ),
-                      );
-                    },
-            );
-          },
-        );
+        return _buildRecentCourseContent(recent);
       },
     );
   }
@@ -818,8 +852,9 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
 
 class _ExploreCoursesSection extends StatefulWidget {
   final VoidCallback? onViewMoreCourses;
+  final List<Map<String, dynamic>>? initialCourses;
 
-  const _ExploreCoursesSection({this.onViewMoreCourses});
+  const _ExploreCoursesSection({this.onViewMoreCourses, this.initialCourses});
 
   @override
   State<_ExploreCoursesSection> createState() => _ExploreCoursesSectionState();
@@ -828,13 +863,24 @@ class _ExploreCoursesSection extends StatefulWidget {
 class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
   static const Duration _coursesTimeout = Duration(seconds: 10);
   Future<QuerySnapshot<Map<String, dynamic>>>? _coursesFuture;
+  List<Map<String, dynamic>>? _prefetchedCourses;
   final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
   _favFutures = {};
 
   @override
   void initState() {
     super.initState();
+    _prefetchedCourses = widget.initialCourses;
     _coursesFuture = _loadCourses();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExploreCoursesSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialCourses != widget.initialCourses) {
+      _prefetchedCourses = widget.initialCourses;
+      _favFutures.clear();
+    }
   }
 
   Future<QuerySnapshot<Map<String, dynamic>>> _loadCourses() async {
@@ -852,6 +898,94 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
           .limit(10)
           .get(const GetOptions(source: Source.cache));
     }
+  }
+
+  Widget _buildCoursesList(List<Map<String, dynamic>> courses) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+
+    if (courses.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+          'No courses available yet.',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...courses.map((data) {
+          final docId = (data['docId'] ?? data['course_id'] ?? '').toString();
+          final courseKey = (data['course_id'] ?? docId).toString();
+
+          if (currentUser == null || courseKey.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: FirebaseCourseCard(
+                courseData: data,
+                docId: docId,
+                showFavorite: false,
+              ),
+            );
+          }
+
+          final favFuture = _favFutures.putIfAbsent(
+            courseKey,
+            () => _favoriteDocRef(
+              uid: currentUser.uid,
+              courseKey: courseKey,
+            ).get(),
+          );
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              future: favFuture,
+              builder: (context, favoriteSnapshot) {
+                final isFavorite = favoriteSnapshot.data?.exists == true;
+                return FirebaseCourseCard(
+                  courseData: data,
+                  docId: docId,
+                  isFavorite: isFavorite,
+                  onFavoriteTap: () => _toggleFavorite(
+                    context: context,
+                    courseKey: courseKey,
+                    isFavorite: isFavorite,
+                    data: data,
+                    sourceDocId: docId,
+                  ),
+                );
+              },
+            ),
+          );
+        }),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.center,
+          child: TextButton(
+            onPressed:
+                widget.onViewMoreCourses ??
+                () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const CourseScreen()),
+                  );
+                },
+            child: Text(
+              'View more',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Provider.of<AppThemeProvider>(
+                  context,
+                ).currentTheme.primaryColor,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   DocumentReference<Map<String, dynamic>> _favoriteDocRef({
@@ -911,6 +1045,11 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
   @override
   Widget build(BuildContext context) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
+
+    if (_prefetchedCourses != null) {
+      return _buildCoursesList(_prefetchedCourses!);
+    }
+
     return FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
       future: _coursesFuture,
       builder: (context, snapshot) {
@@ -945,93 +1084,10 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
         }
 
         final docs = snapshot.data?.docs ?? const [];
-        if (docs.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'No courses available yet.',
-              style: TextStyle(color: Colors.grey),
-            ),
-          );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ...docs.map((doc) {
-              final data = doc.data();
-              final courseKey = (data['course_id'] ?? doc.id).toString();
-              final currentUser = FirebaseAuth.instance.currentUser;
-
-              if (currentUser == null) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: FirebaseCourseCard(
-                    courseData: data,
-                    docId: doc.id,
-                    showFavorite: false,
-                  ),
-                );
-              }
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Builder(
-                  builder: (context) {
-                    final favFuture = _favFutures.putIfAbsent(
-                      courseKey,
-                      () => _favoriteDocRef(
-                        uid: currentUser.uid,
-                        courseKey: courseKey,
-                      ).get(),
-                    );
-                    return FutureBuilder<
-                      DocumentSnapshot<Map<String, dynamic>>
-                    >(
-                      future: favFuture,
-                      builder: (context, favoriteSnapshot) {
-                        final isFavorite =
-                            favoriteSnapshot.data?.exists == true;
-                        return FirebaseCourseCard(
-                          courseData: data,
-                          docId: doc.id,
-                          isFavorite: isFavorite,
-                          onFavoriteTap: () => _toggleFavorite(
-                            context: context,
-                            courseKey: courseKey,
-                            isFavorite: isFavorite,
-                            data: data,
-                            sourceDocId: doc.id,
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              );
-            }),
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.center,
-              child: TextButton(
-                onPressed:
-                    widget.onViewMoreCourses ??
-                    () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const CourseScreen()),
-                      );
-                    },
-                child: Text(
-                  'View more',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: appColors.primaryColor,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        return _buildCoursesList(
+          docs
+              .map((doc) => <String, dynamic>{...doc.data(), 'docId': doc.id})
+              .toList(),
         );
       },
     );

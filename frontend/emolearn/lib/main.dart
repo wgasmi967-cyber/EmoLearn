@@ -6,20 +6,18 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'Mobile/Pages/SplashScreen.dart';
-import 'Mobile/MobileLayout.dart';
-import 'Web/WebLayout.dart';
 import 'globals.dart';
-import 'auth/AuthGate.dart';
 import 'Mobile/Component/AppThemeProvider.dart';
 import 'Mobile/Component/AppLanguageProvider.dart';
 import 'providers/gamification_provider.dart';
+import 'providers/home_bootstrap_provider.dart';
 import 'services/fcm_token_service.dart';
 import 'services/inapp_notification_handler.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'services/app_navigation_service.dart';
 
 // Handle notifications when app is in background or terminated
 import 'providers/onboarding_provider.dart';
-import 'Mobile/OnboardingGate.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -45,13 +43,12 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  late InAppNotificationHandler _inAppHandler;
   StreamSubscription<User?>? _authSubscription;
 
   @override
   void initState() {
     super.initState();
-    _inAppHandler = InAppNotificationHandler();
+    unawaited(InAppNotificationHandler.instance.initialize());
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (!mounted || user == null) return;
       FCMTokenService().initializeNotifications(context: context);
@@ -71,11 +68,14 @@ class _MyAppState extends State<MyApp> {
         ChangeNotifierProvider(create: (_) => AppThemeProvider()),
         ChangeNotifierProvider(create: (_) => AppLanguageProvider()),
         ChangeNotifierProvider(create: (_) => GamificationProvider()),
+        ChangeNotifierProvider(create: (_) => HomeBootstrapProvider()),
         ChangeNotifierProvider(create: (_) => OnboardingProvider()),
       ],
       child: Consumer2<AppThemeProvider, AppLanguageProvider>(
         builder: (context, themeProvider, languageProvider, _) {
           return MaterialApp(
+            navigatorKey: appNavigatorKey,
+            navigatorObservers: [InAppNotificationHandler.instance],
             scaffoldMessengerKey: scaffoldMessengerKey,
             title: 'EmoLearn',
             debugShowCheckedModeBanner: false,
@@ -89,7 +89,7 @@ class _MyAppState extends State<MyApp> {
             supportedLocales: AppLanguageProvider.supportedLanguages
                 .map((l) => Locale(l.code))
                 .toList(),
-            home: const OnboardingGate(),
+            home: const SplashScreen(),
           );
         },
       ),
@@ -139,31 +139,12 @@ class _NotificationInitializerState extends State<_NotificationInitializer> {
     // Initialize FCM token service
     await FCMTokenService().initializeNotifications(context: context);
 
-    // Setup foreground notification listener
-    if (mounted) {
-      widget.inAppHandler.setupForegroundNotificationListener(context: context);
-    }
+    // Centralized FCM listeners are initialized by InAppNotificationHandler.instance.
+    await widget.inAppHandler.initialize();
   }
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-class ResponsiveEntry extends StatelessWidget {
-  const ResponsiveEntry({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth > 600) {
-          return WebLayout();
-        } else {
-          return MobileLayout();
-        }
-      },
-    );
-  }
 }
 
 class PlaceholderWidget extends StatelessWidget {

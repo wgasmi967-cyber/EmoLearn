@@ -1,8 +1,37 @@
 import firebase_admin
 from firebase_admin import credentials, firestore
 import os
+from pathlib import Path
 
 _db = None
+
+
+def _resolve_key_path() -> Path:
+    configured_key_path = os.getenv("FIREBASE_ADMIN_CREDENTIALS", "").strip()
+    if not configured_key_path:
+        configured_key_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    if configured_key_path:
+        return Path(configured_key_path).expanduser().resolve()
+
+    secrets_dir = Path(__file__).resolve().parents[2] / "secrets"
+    expected = secrets_dir / "emolearn-d5826-firebase-admins.json"
+    if expected.exists():
+        return expected
+
+    json_keys = sorted(secrets_dir.glob("*.json"))
+    if len(json_keys) == 1:
+        return json_keys[0]
+
+    if not json_keys:
+        raise FileNotFoundError(
+            "Firebase admin credential JSON not found. Put the service-account "
+            f"JSON in {secrets_dir} or set FIREBASE_ADMIN_CREDENTIALS."
+        )
+
+    raise FileNotFoundError(
+        "Multiple Firebase admin JSON files found. Set FIREBASE_ADMIN_CREDENTIALS "
+        "to the exact service-account file."
+    )
 
 def get_db():
     global _db
@@ -11,15 +40,7 @@ def get_db():
         return _db
 
     if not firebase_admin._apps:
-        # Path relative to project root (API/)
-        key_path = os.path.join(
-            os.path.dirname(__file__),   # app/services/
-            "..",                         # app/
-            "..",                         # API/
-            "secrets",
-            "emolearn-d5826-firebase-admins.json"  # your exact filename hnr 
-        )
-        cred = credentials.Certificate(os.path.abspath(key_path))
+        cred = credentials.Certificate(str(_resolve_key_path()))
         firebase_admin.initialize_app(cred)
 
     _db = firestore.client()

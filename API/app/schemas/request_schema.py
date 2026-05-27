@@ -146,6 +146,18 @@ class SessionStartRequest(BaseModel):
         default=None,
         description="Quiz session ID used for prepared-question lookup",
     )
+    course_title: Optional[str] = Field(
+        default=None,
+        description="Optional fallback course title when Firebase metadata is unavailable",
+    )
+    course_description: Optional[str] = Field(
+        default=None,
+        description="Optional fallback course description when Firebase metadata is unavailable",
+    )
+    course_details: List[str] = Field(
+        default_factory=list,
+        description="Optional fallback course details when Firebase metadata is unavailable",
+    )
 
     class Config:
         json_schema_extra = {
@@ -241,3 +253,20 @@ class FlashcardProgressRequest(BaseModel):
                 "totalCards": 12,
             }
         }
+
+
+class ClassroomPdfActionRequest(BaseModel):
+    """Request body for classroom PDF flashcard/summary generation."""
+
+    user_id: str = Field(alias="userId", description="Requesting user identifier")
+    force_regenerate: bool = Field(
+        default=False,
+        alias="force_regenerate",
+        description="Force regeneration even if cached content exists",
+    )
+    course_title: Optional[str] = Field(default=None, alias="courseTitle")
+    course_description: Optional[str] = Field(default=None, alias="courseDescription")
+    course_details: List[str] = Field(default_factory=list, alias="courseDetails")
+
+    class Config:
+        populate_by_name = True

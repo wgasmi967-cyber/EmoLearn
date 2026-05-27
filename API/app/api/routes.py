@@ -18,11 +18,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 
 from app.rag.vector_store import VectorStoreManager
+from app.schemas.course_schema import CourseMetadata
 from app.schemas.quiz_schema import (
     DocumentUploadResponse,
     DocumentUploadResponse,
 )
 from app.schemas.request_schema import (
+    ClassroomPdfActionRequest,
     CourseSummaryRequest,
     FlashcardProgressRequest,
     FlashcardRequest,
@@ -33,7 +35,7 @@ from app.services.course_summary_service import get_course_summary_service
 from app.services.document_processor import DocumentProcessor
 from app.services.flashcard_service import get_flashcard_service
 from app.services.knowledge_state_service import get_knowledge_state_service
-from app.services.question_registry import get_question_registry
+from app.services.question_registry import get_question_registry, infer_skill_from_question_text
 from app.services.question_delivery_service import get_delivery_service
 from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
 from app.services.session_manager import SessionManager
@@ -117,12 +119,21 @@ async def session_start(
     course_service = await get_course_service()
     course_schema = await course_service.get_metadata_from_firebase(request.course_id)
     if course_schema is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Course schema not found for course_id={request.course_id}.",
-        )
+        if request.course_title:
+            course_schema = CourseMetadata(
+                course_id=request.course_id,
+                course_title=request.course_title,
+                course_instructor=None,
+                course_description=request.course_description or request.course_title,
+                course_details=request.course_details,
+                starter_questions=[],
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Course schema not found for course_id={request.course_id}.",
+            )
 
-    registry = await get_question_registry()
     redis_client = await get_redis()
     queue_key = f"qsess:{request.session_id}"
     await redis_client.delete(queue_key)
@@ -140,7 +151,34 @@ async def session_start(
             detail="Failed to initialize question queue.",
         )
     
-    queued_count = 2  # Calibration questions pre-seeded
+    registry = await get_question_registry()
+    queued_count = 0
+    for index, question in enumerate(course_schema.starter_questions[:2], start=1):
+        question_payload = question.model_dump(mode="json")
+        question_id = question_payload.get("question_id") or question.question_id
+        is_last_question = bool(question_payload.get("is_last_question", False))
+        queued_question = {
+            "question_order": index,
+            "question_id": question_id,
+            "question_payload": question_payload,
+            "is_last_question": is_last_question,
+        }
+        await registry.register(
+            question_id=question_id,
+            quiz_id=ks.current_quiz_id,
+            course_id=course_schema.course_id,
+            difficulty="medium",
+            skill=infer_skill_from_question_text(question_payload.get("question", "")),
+            question_order=index,
+            question_payload=question_payload,
+            is_last_question=is_last_question,
+        )
+        await redis_client.rpush(
+            queue_key,
+            json.dumps(queued_question),
+            ttl=TTL_QUIZ_REGISTRY,
+        )
+        queued_count += 1
     
     return {
         "status": "started",
@@ -173,6 +211,19 @@ async def create_course_summary(
         )
 
     summary_service = await get_course_summary_service()
+    metadata_override = None
+    if request.course_id and request.user_id:
+        # If Firebase metadata is unavailable, the route can still work when the
+        # frontend sends a fallback payload.
+        if hasattr(request, "course_title") and request.course_title:
+            metadata_override = CourseMetadata(
+                course_id=course_id,
+                course_title=request.course_title,
+                course_instructor=None,
+                course_description=getattr(request, "course_description", None) or request.course_title,
+                course_details=list(getattr(request, "course_details", []) or []),
+                starter_questions=[],
+            )
 
     try:
         summary = await summary_service.get_summary(
@@ -180,6 +231,7 @@ async def create_course_summary(
             user_id=request.user_id,
             language=request.language,
             force_regenerate=request.force_regenerate,
+            metadata_override=metadata_override,
         )
         return summary.model_dump(by_alias=True)
     except FileNotFoundError as e:
@@ -212,6 +264,17 @@ async def create_course_flashcards(
         )
 
     flashcard_service = await get_flashcard_service()
+    metadata_override = None
+    if request.course_id and request.user_id:
+        if hasattr(request, "course_title") and request.course_title:
+            metadata_override = CourseMetadata(
+                course_id=course_id,
+                course_title=request.course_title,
+                course_instructor=None,
+                course_description=getattr(request, "course_description", None) or request.course_title,
+                course_details=list(getattr(request, "course_details", []) or []),
+                starter_questions=[],
+            )
 
     try:
         flashcards = await flashcard_service.get_flashcards(
@@ -220,6 +283,7 @@ async def create_course_flashcards(
             language=request.language,
             difficulty=request.difficulty,
             force_regenerate=request.force_regenerate,
+            metadata_override=metadata_override,
         )
         return flashcards.model_dump(by_alias=True)
     except FileNotFoundError as e:
@@ -230,6 +294,108 @@ async def create_course_flashcards(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not generate flashcards.",
         )
+
+
+@router.post(
+    "/api/classroom/{classroom_id}/pdf/{pdf_id}/flashcards/generate",
+    tags=["Courses"],
+    summary="Generate or load classroom PDF flashcards",
+    description=(
+        "Compatibility endpoint for classroom PDFs. It reuses the existing course flashcard cache/generation logic."
+    ),
+)
+async def generate_classroom_pdf_flashcards(
+    classroom_id: str,
+    pdf_id: str,
+    request: ClassroomPdfActionRequest,
+) -> dict:
+    flashcard_service = await get_flashcard_service()
+    metadata_override = None
+    if request.course_title:
+        metadata_override = CourseMetadata(
+            course_id=pdf_id,
+            course_title=request.course_title,
+            course_instructor=None,
+            course_description=request.course_description or request.course_title,
+            course_details=list(request.course_details or []),
+            starter_questions=[],
+        )
+
+    candidate_course_ids = [pdf_id]
+    if classroom_id not in candidate_course_ids:
+        candidate_course_ids.append(classroom_id)
+
+    last_error: Exception | None = None
+    for course_id in candidate_course_ids:
+        try:
+            flashcards = await flashcard_service.get_flashcards(
+                course_id=course_id,
+                user_id=request.user_id,
+                force_regenerate=request.force_regenerate,
+                metadata_override=metadata_override,
+            )
+            payload = flashcards.model_dump(by_alias=True)
+            payload["classroom_id"] = classroom_id
+            payload["pdf_id"] = pdf_id
+            return payload
+        except FileNotFoundError as e:
+            last_error = e
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=str(last_error) if last_error else f"Flashcards not found for pdf_id={pdf_id}.",
+    )
+
+
+@router.post(
+    "/api/classroom/{classroom_id}/pdf/{pdf_id}/summary/generate",
+    tags=["Courses"],
+    summary="Generate or load classroom PDF summary",
+    description=(
+        "Compatibility endpoint for classroom PDFs. It reuses the existing course summary cache/generation logic."
+    ),
+)
+async def generate_classroom_pdf_summary(
+    classroom_id: str,
+    pdf_id: str,
+    request: ClassroomPdfActionRequest,
+) -> dict:
+    summary_service = await get_course_summary_service()
+    metadata_override = None
+    if request.course_title:
+        metadata_override = CourseMetadata(
+            course_id=pdf_id,
+            course_title=request.course_title,
+            course_instructor=None,
+            course_description=request.course_description or request.course_title,
+            course_details=list(request.course_details or []),
+            starter_questions=[],
+        )
+
+    candidate_course_ids = [pdf_id]
+    if classroom_id not in candidate_course_ids:
+        candidate_course_ids.append(classroom_id)
+
+    last_error: Exception | None = None
+    for course_id in candidate_course_ids:
+        try:
+            summary = await summary_service.get_summary(
+                course_id=course_id,
+                user_id=request.user_id,
+                force_regenerate=request.force_regenerate,
+                metadata_override=metadata_override,
+            )
+            payload = summary.model_dump(by_alias=True)
+            payload["classroom_id"] = classroom_id
+            payload["pdf_id"] = pdf_id
+            return payload
+        except FileNotFoundError as e:
+            last_error = e
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=str(last_error) if last_error else f"Summary not found for pdf_id={pdf_id}.",
+    )
 
 
 @router.post(

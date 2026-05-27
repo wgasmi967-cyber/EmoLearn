@@ -25,6 +25,7 @@ class ClassroomPdfFlashcardService {
     required String pdfId,
     required String userId,
     bool forceRegenerate = false,
+    Map<String, dynamic>? courseData,
   }) {
     final cached = _cache[pdfId];
     if (cached != null && !forceRegenerate) {
@@ -41,6 +42,7 @@ class ClassroomPdfFlashcardService {
       pdfId: pdfId,
       userId: userId,
       forceRegenerate: forceRegenerate,
+      courseData: courseData,
     );
     _inFlight[pdfId] = future;
     return future.whenComplete(() => _inFlight.remove(pdfId));
@@ -51,6 +53,7 @@ class ClassroomPdfFlashcardService {
     required String pdfId,
     required String userId,
     required bool forceRegenerate,
+    Map<String, dynamic>? courseData,
   }) async {
     final uri = Uri.parse(
       '${BackendConfig.baseUrl}/api/classroom/$classroomId/pdf/$pdfId/flashcards/generate',
@@ -62,6 +65,12 @@ class ClassroomPdfFlashcardService {
           body: jsonEncode({
             'userId': userId,
             'force_regenerate': forceRegenerate,
+            if (courseData != null) ...{
+              'courseTitle': courseData['course_title'] ?? courseData['title'],
+              'courseDescription':
+                  courseData['course_description'] ?? courseData['description'],
+              'courseDetails': courseData['course_details'] ?? const [],
+            },
           }),
         )
         .timeout(_timeout);
@@ -112,6 +121,7 @@ class ClassroomPdfSummaryService {
     required String pdfId,
     required String userId,
     bool forceRegenerate = false,
+    Map<String, dynamic>? courseData,
   }) {
     final cached = _cache[pdfId];
     if (cached != null && !forceRegenerate) {
@@ -128,6 +138,7 @@ class ClassroomPdfSummaryService {
       pdfId: pdfId,
       userId: userId,
       forceRegenerate: forceRegenerate,
+      courseData: courseData,
     );
     _inFlight[pdfId] = future;
     return future.whenComplete(() => _inFlight.remove(pdfId));
@@ -138,6 +149,7 @@ class ClassroomPdfSummaryService {
     required String pdfId,
     required String userId,
     required bool forceRegenerate,
+    Map<String, dynamic>? courseData,
   }) async {
     final uri = Uri.parse(
       '${BackendConfig.baseUrl}/api/classroom/$classroomId/pdf/$pdfId/summary/generate',
@@ -149,6 +161,12 @@ class ClassroomPdfSummaryService {
           body: jsonEncode({
             'userId': userId,
             'force_regenerate': forceRegenerate,
+            if (courseData != null) ...{
+              'courseTitle': courseData['course_title'] ?? courseData['title'],
+              'courseDescription':
+                  courseData['course_description'] ?? courseData['description'],
+              'courseDetails': courseData['course_details'] ?? const [],
+            },
           }),
         )
         .timeout(_timeout);

@@ -155,6 +155,7 @@ class CourseSummaryService {
   CourseSummaryService._();
 
   static final CourseSummaryService instance = CourseSummaryService._();
+  static const Duration _summaryTimeout = Duration(minutes: 1);
 
   final Map<String, CourseSummaryData> _cache = {};
   final Map<String, Future<CourseSummaryData>> _inFlight = {};
@@ -209,7 +210,7 @@ class CourseSummaryService {
             'forceRegenerate': forceRegenerate,
           }),
         )
-        .timeout(const Duration(seconds: 25));
+        .timeout(_summaryTimeout);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw CourseSummaryException(_extractMessage(response.body));

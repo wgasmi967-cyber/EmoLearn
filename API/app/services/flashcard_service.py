@@ -7,27 +7,30 @@ and records per-user progress for resume support and gamification.
 
 from __future__ import annotations
 
+# pyright: reportMissingImports=false, reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
+
 import json
 import re
-from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import cast
 
-from app.rag.rag_agent import RAGAgent
-from app.rag.retriever import DocumentRetriever
-from app.rag.vector_store import get_vector_store_manager_with_fallback
-from app.schemas.course_schema import CourseMetadata
-from app.schemas.flashcard_schema import (
+from google.cloud.firestore import DocumentSnapshot
+
+from ..rag.rag_agent import RAGAgent
+from ..rag.retriever import DocumentRetriever
+from ..rag.vector_store import get_vector_store_manager_with_fallback
+from ..schemas.course_schema import CourseMetadata
+from ..schemas.flashcard_schema import (
     FlashcardItem,
     FlashcardProgressRecord,
     FlashcardResponse,
     FlashcardStored,
 )
-from app.schemas.quiz_schema import QuestionType
-from app.services.course_service import get_course_service
-from app.services.firebase_client import get_db
-from app.services.gamification_service import get_gamification_service
-from app.utils.logger import logger
+from ..schemas.quiz_schema import QuestionType
+from .course_service import get_course_service
+from .firebase_client import get_db
+from .gamification_service import get_gamification_service
+from loguru import logger
 
 
 class FlashcardService:
@@ -66,23 +69,44 @@ class FlashcardService:
             "Include key definitions, true/false facts, fill-in-the-blank cues, and applied examples."
         )
 
-    def _extract_json(self, raw_text: str) -> dict[str, Any]:
+    def _extract_json(self, raw_text: str) -> dict[str, object]:
         cleaned_text = re.sub(r"```(?:json)?|```", "", raw_text).strip()
 
         try:
-            parsed = json.loads(cleaned_text)
+            parsed = cast(object, json.loads(cleaned_text))
             if isinstance(parsed, dict):
-                return parsed
+                return cast(dict[str, object], parsed)
         except json.JSONDecodeError:
             pass
 
         match = re.search(r"\{[\s\S]*\}", cleaned_text)
         if match:
-            parsed = json.loads(match.group(0))
+            parsed = cast(object, json.loads(match.group(0)))
             if isinstance(parsed, dict):
-                return parsed
+                return cast(dict[str, object], parsed)
 
         raise ValueError("No valid JSON found in flashcard response")
+
+    def _payload_str(self, payload: dict[str, object], key: str, default: str = "") -> str:
+        value = payload.get(key, default)
+        if value is None:
+            return default
+        return str(value)
+
+    def _payload_int(self, payload: dict[str, object], key: str, default: int) -> int:
+        value = payload.get(key)
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str):
+            try:
+                return int(value)
+            except ValueError:
+                return default
+        return default
+
+    def _payload_list(self, payload: dict[str, object], key: str) -> list[object]:
+        value = payload.get(key)
+        return cast(list[object], value) if isinstance(value, list) else []
 
     def _build_prompt(
         self,
@@ -135,7 +159,7 @@ COURSE CONTENT:
 
 Return only JSON. [/INST]"""
 
-    def _fallback_cards(self, metadata: CourseMetadata, course_text: str, difficulty: str) -> FlashcardResponse:
+    def _fallback_cards(self, metadata: CourseMetadata, difficulty: str) -> FlashcardResponse:
         topics = [item for item in metadata.course_details if str(item).strip()]
         if not topics:
             topics = [metadata.course_description or metadata.course_title]
@@ -165,7 +189,7 @@ Return only JSON. [/INST]"""
             topics_covered=topics[:8],
         )
 
-    def _coerce_type(self, value: Any, index: int) -> str:
+    def _coerce_type(self, value: object | None, index: int) -> str:
         raw = str(value or "").strip().lower()
         if raw in {item.value for item in QuestionType}:
             return raw
@@ -173,30 +197,30 @@ Return only JSON. [/INST]"""
 
     def _response_from_payload(
         self,
-        payload: dict[str, Any],
+        payload: dict[str, object],
         metadata: CourseMetadata,
-        course_text: str,
         difficulty: str,
     ) -> FlashcardResponse:
-        raw_cards = payload.get("flashcards", []) if isinstance(payload, dict) else []
+        raw_cards = self._payload_list(payload, "flashcards")
         cards: list[FlashcardItem] = []
         for index, item in enumerate(raw_cards, start=1):
             if not isinstance(item, dict):
                 continue
+            card = cast(dict[str, object], item)
             cards.append(
                 FlashcardItem(
-                    id=int(item.get("id") or index),
-                    type=self._coerce_type(item.get("type"), index - 1),
-                    front=str(item.get("front", ""))[:80],
-                    back=str(item.get("back", ""))[:120],
-                    hint=(str(item.get("hint"))[:28] if item.get("hint") else None),
-                    difficulty=self._normalize_difficulty(str(item.get("difficulty", difficulty))),
-                    emoji=str(item.get("emoji") or self._topic_emoji(index - 1))[:4],
+                    id=self._payload_int(card, "id", index),
+                    type=self._coerce_type(card.get("type"), index - 1),
+                    front=self._payload_str(card, "front")[:80],
+                    back=self._payload_str(card, "back")[:120],
+                    hint=(self._payload_str(card, "hint")[:28] if card.get("hint") else None),
+                    difficulty=self._normalize_difficulty(self._payload_str(card, "difficulty", difficulty)),
+                    emoji=self._payload_str(card, "emoji", self._topic_emoji(index - 1))[:4],
                 )
             )
 
         if not cards:
-            return self._fallback_cards(metadata, course_text, difficulty)
+            return self._fallback_cards(metadata, difficulty)
 
         generated_at = payload.get("generated_at") or datetime.now(timezone.utc).isoformat()
         if isinstance(generated_at, str):
@@ -207,20 +231,20 @@ Return only JSON. [/INST]"""
         else:
             generated_at_value = datetime.now(timezone.utc)
 
-        topics_covered = [str(item) for item in payload.get("topics_covered", metadata.course_details)]
+        raw_topics = self._payload_list(payload, "topics_covered")
+        topics_covered = [str(item) for item in raw_topics] if raw_topics else [str(item) for item in metadata.course_details]
         topics_covered = [item for item in topics_covered if item.strip()][:12]
 
         return FlashcardResponse(
-            courseId=str(payload.get("courseId", metadata.course_id)),
-            title=str(payload.get("title", metadata.course_title)),
+            courseId=self._payload_str(payload, "courseId", metadata.course_id),
+            title=self._payload_str(payload, "title", metadata.course_title),
             generated_at=generated_at_value,
             total_cards=len(cards),
             flashcards=cards,
-            estimated_study_time_seconds=int(
-                payload.get(
-                    "estimated_study_time_seconds",
-                    self._estimated_study_time_seconds(len(cards)),
-                )
+            estimated_study_time_seconds=self._payload_int(
+                payload,
+                "estimated_study_time_seconds",
+                self._estimated_study_time_seconds(len(cards)),
             ),
             topics_covered=topics_covered,
         )
@@ -233,10 +257,11 @@ Return only JSON. [/INST]"""
         language: str = "en",
         difficulty: str = "medium",
         force_regenerate: bool = False,
+        metadata_override: CourseMetadata | None = None,
     ) -> FlashcardStored:
         db = get_db()
         doc_ref = db.collection("courses").document(course_id)
-        doc = doc_ref.get()
+        doc = cast(DocumentSnapshot, doc_ref.get())
 
         if not doc.exists:
             raise FileNotFoundError(f"Course not found: {course_id}")
@@ -247,10 +272,12 @@ Return only JSON. [/INST]"""
             logger.info("Flashcard cache hit | course_id={}", course_id)
             return FlashcardStored.model_validate(cached)
 
-        course_service = await get_course_service()
-        metadata = await course_service.get_metadata_from_firebase(course_id)
+        metadata = metadata_override
         if metadata is None:
-            raise FileNotFoundError(f"Course metadata not found: {course_id}")
+            course_service = await get_course_service()
+            metadata = await course_service.get_metadata_from_firebase(course_id)
+            if metadata is None:
+                raise FileNotFoundError(f"Course metadata not found: {course_id}")
 
         normalized_language = self._normalize_language(language)
         normalized_difficulty = self._normalize_difficulty(difficulty)
@@ -283,10 +310,10 @@ Return only JSON. [/INST]"""
         try:
             raw_output = await rag_agent.generate_from_prompt(prompt)
             payload = self._extract_json(raw_output)
-            response = self._response_from_payload(payload, metadata, course_text, normalized_difficulty)
+            response = self._response_from_payload(payload, metadata, normalized_difficulty)
         except Exception as exc:
             logger.warning("Flashcard generation fallback used | course_id={} | error={}", course_id, exc)
-            response = self._fallback_cards(metadata, course_text, normalized_difficulty)
+            response = self._fallback_cards(metadata, normalized_difficulty)
 
         stored_flashcards = response.model_dump(by_alias=True)
         stored_flashcards["created_by_user_id"] = user_id
@@ -340,7 +367,7 @@ Return only JSON. [/INST]"""
         learning_cards: list[int],
         total_cards_reviewed: int,
         total_cards: int,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         progress = await self.store_progress(
             course_id=course_id,
             user_id=user_id,
@@ -366,7 +393,7 @@ Return only JSON. [/INST]"""
         }
 
 
-_flashcard_service_instance: Optional[FlashcardService] = None
+_flashcard_service_instance: FlashcardService | None = None
 
 
 async def get_flashcard_service() -> FlashcardService:

@@ -116,9 +116,11 @@ class DocumentAnalysisResult {
 
 class ChatProvider extends ChangeNotifier {
   static const Duration _startSessionTimeout = Duration(seconds: 15);
+  static const Duration _probeTimeout = Duration(seconds: 2);
 
   final String userId;
   String? _conversationId;
+  String? _resolvedBackendBaseUrl;
   final List<ChatMessage> _messages = [];
   // Session / version control support
   final List<Map<String, dynamic>> _sessions = [];
@@ -147,7 +149,49 @@ class ChatProvider extends ChangeNotifier {
   List<Map<String, dynamic>> get sessions => List.unmodifiable(_sessions);
 
   String get _backendBaseUrl {
-    return BackendConfig.baseUrl;
+    return _resolvedBackendBaseUrl ?? BackendConfig.baseUrl;
+  }
+
+  List<String> get _backendCandidates {
+    final configured = BackendConfig.baseUrl;
+    final candidates = <String>[
+      configured,
+      'http://192.168.1.116:8000',
+      'http://10.0.2.2:8000',
+      'http://localhost:8000',
+      'http://127.0.0.1:8000',
+    ];
+
+    final unique = <String>[];
+    for (final candidate in candidates) {
+      if (!unique.contains(candidate)) {
+        unique.add(candidate);
+      }
+    }
+    return unique;
+  }
+
+  Future<void> _resolveBackendBaseUrl() async {
+    if (_resolvedBackendBaseUrl != null) return;
+
+    for (final candidate in _backendCandidates) {
+      try {
+        final response = await http
+            .get(Uri.parse(candidate))
+            .timeout(_probeTimeout);
+        if (response.statusCode >= 200 && response.statusCode < 500) {
+          _resolvedBackendBaseUrl = candidate;
+          if (kDebugMode) {
+            debugPrint('Chat backend resolved to $candidate');
+          }
+          return;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+
+    _resolvedBackendBaseUrl = BackendConfig.baseUrl;
   }
 
   Future<void> _loadConversationId() async {
@@ -168,6 +212,7 @@ class ChatProvider extends ChangeNotifier {
     if (_conversationId != null) return;
 
     try {
+      await _resolveBackendBaseUrl();
       final response = await http.post(
         Uri.parse('$_backendBaseUrl/chat/start'),
         headers: {'Content-Type': 'application/json'},

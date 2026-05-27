@@ -10,14 +10,22 @@ import 'Screens/badges_screen.dart';
 import 'Screens/leaderboard_screen.dart';
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key});
+  final String initialScreen;
+
+  const Dashboard({super.key, this.initialScreen = 'home'});
 
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
 class _DashboardState extends State<Dashboard> {
-  String _currentScreen = 'home';
+  late String _currentScreen;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentScreen = widget.initialScreen;
+  }
 
   void _navigateTo(String screenName) {
     setState(() => _currentScreen = screenName);

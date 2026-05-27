@@ -60,7 +60,6 @@ class CourseService:
         async with httpx.AsyncClient(timeout=120.0) as client:
             for attempt in range(1, 4):
                 logger.info(f"HF call attempt {attempt}/3")
-                logger.info(f"HUGGINGFACE_TOKEN loaded: '{settings.HUGGINGFACE_TOKEN}'")
                 response = await client.post(url=url, headers=self.headers, json=payload)
                 logger.info(f"HF raw response ({response.status_code}): {response.text[:200]}")
                 data = response.json()
@@ -81,9 +80,10 @@ class CourseService:
                     continue
 
                 elif response.status_code == 401:
-                    import asyncio
-                    await asyncio.sleep(60)
-                    continue
+                    raise RuntimeError(
+                        "HuggingFace API: 401 Unauthorized. "
+                        "Set a valid HUGGINGFACE_TOKEN in API/.env."
+                    )
 
                 elif response.status_code == 429:
                     import asyncio

@@ -12,12 +12,13 @@ import '../../providers/gamification_provider.dart';
 import 'course_summary_bottom_sheet.dart';
 import 'flashcards_bottom_sheet.dart';
 import 'QuizScreen.dart';
+import 'package:emolearn/Mobile/Component/generation_loading_screen.dart';
 import 'package:emolearn/services/emotion_service.dart';
 import 'package:emolearn/services/session_question_service.dart';
 import 'package:emolearn/services/backend_config.dart';
+import 'package:emolearn/services/my_learning_service.dart';
 import 'package:emolearn/services/course_summary_service.dart';
 import 'package:emolearn/services/course_flashcard_service.dart';
-import 'package:emolearn/services/my_learning_service.dart';
 
 enum _SummaryButtonState { idle, loading, loaded, error }
 
@@ -41,6 +42,9 @@ class FirebaseCourseDetailScreen extends StatefulWidget {
 class _FirebaseCourseDetailScreenState
     extends State<FirebaseCourseDetailScreen> {
   static const Duration _startSessionTimeout = Duration(seconds: 15);
+  static const Duration _quizGenerationTimeout = Duration(minutes: 2);
+  static const Duration _summaryGenerationTimeout = Duration(minutes: 1);
+  static const Duration _flashcardGenerationTimeout = Duration(minutes: 2);
 
   bool _startingSession = false;
   bool _favoriteBusy = false;
@@ -49,14 +53,20 @@ class _FirebaseCourseDetailScreenState
   Map<String, dynamic>? _sessionData;
   Future<List<dynamic>>? _topicsFuture;
   final SessionQuestionService _questionService = SessionQuestionService();
-  final CourseSummaryService _summaryService = CourseSummaryService.instance;
   final CourseFlashcardService _flashcardService =
       CourseFlashcardService.instance;
+  final CourseSummaryService _summaryService = CourseSummaryService.instance;
 
   String get _courseKey {
     final courseId = _value('course_id', fallback: '');
     if (courseId.isNotEmpty) return courseId;
     return widget.docId;
+  }
+
+  List<dynamic> get _courseDetails {
+    final details = _list('course_details');
+    if (details.isNotEmpty) return details;
+    return _list('details');
   }
 
   Map<String, dynamic> get _trackingCourseData {
@@ -166,7 +176,7 @@ class _FirebaseCourseDetailScreenState
             fallback: 'Unknown instructor',
           ),
           'course_description': _value('course_description', fallback: ''),
-          'course_details': _list('course_details'),
+          'course_details': _courseDetails,
           'starter_questions': _list('starter_questions'),
           'extracted_at': _value('extracted_at'),
           'saved_at': FieldValue.serverTimestamp(),
@@ -277,7 +287,7 @@ class _FirebaseCourseDetailScreenState
           fallback: 'Unknown instructor',
         ),
         'course_description': _value('course_description', fallback: ''),
-        'course_details': _list('course_details'),
+        'course_details': _courseDetails,
         'starter_questions': _list('starter_questions'),
         'extracted_at': _value('extracted_at'),
         'saved_at': FieldValue.serverTimestamp(),
@@ -320,15 +330,26 @@ class _FirebaseCourseDetailScreenState
     }
   }
 
-  Future<void> _startSession() async {
-    if (_startingSession) return;
+  Future<void> _trackCourseIfPossible({required String userId}) async {
+    try {
+      await MyLearningService.instance.ensureCourseTracked(
+        userId: userId,
+        courseId: _courseKey,
+        courseData: _trackingCourseData,
+      );
+    } catch (e) {
+      debugPrint('Error tracking course in MyLearning: $e');
+    }
+  }
+
+  Future<_QuizStartResult> _startCourseQuiz() async {
+    if (_startingSession) {
+      throw Exception('Quiz session is already starting.');
+    }
 
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please sign in first.')));
-      return;
+      throw Exception('Please sign in first.');
     }
 
     final userId = currentUser.uid;
@@ -337,16 +358,12 @@ class _FirebaseCourseDetailScreenState
     final sessionId = 'session_${userId}_$now';
     final quizId = 'quiz_${courseId}_$now';
 
-    setState(() => _startingSession = true);
+    _startingSession = true;
 
     try {
       // Unified background logic (Recent Course + Timer + Visitors)
       await _onLearningStarted(userId: userId);
-      await MyLearningService.instance.ensureCourseTracked(
-        userId: userId,
-        courseId: _courseKey,
-        courseData: _trackingCourseData,
-      );
+      await _trackCourseIfPossible(userId: userId);
 
       // Step 1: Call /session/start
       final startResponse = await http
@@ -358,22 +375,19 @@ class _FirebaseCourseDetailScreenState
               'session_id': sessionId,
               'course_id': courseId,
               'quiz_id': quizId,
+              'course_title': _trackingCourseData['course_title'],
+              'course_description': _value('course_description', fallback: ''),
+              'course_details': _courseDetails,
             }),
           )
           .timeout(_startSessionTimeout);
 
-      if (!mounted) return;
-
       if (startResponse.statusCode != 200 && startResponse.statusCode != 201) {
         String details = 'Request failed (${startResponse.statusCode}).';
         details = _extractErrorMessage(startResponse.body);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not start session: $details')),
-        );
-        return;
+        throw Exception('Could not start session: $details');
       }
 
-      // Store session data from /start response
       _sessionData = {
         'user_id': userId,
         'session_id': sessionId,
@@ -390,59 +404,58 @@ class _FirebaseCourseDetailScreenState
         // Continue even if parsing fails
       }
 
-      // Step 2: Wait for /session/next to return first question.
-      try {
-        final questionData = await _questionService.fetchNextQuestionWithRetry(
-          userId: userId,
-          sessionId: sessionId,
-          documentId: courseId,
-          quizId: quizId,
-        );
-
-        if (!mounted) return;
-
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => QuizScreen(
-              sessionData: _sessionData!,
-              questionData: questionData,
-            ),
-          ),
-        );
-      } on SessionQuestionTimeoutException catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
-      } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error loading question: $e')));
-      }
-    } on TimeoutException {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Could not reach backend at $_backendBaseUrl. Check server and phone network.',
-          ),
-        ),
+      final questionData = await _questionService.fetchNextQuestionWithRetry(
+        userId: userId,
+        sessionId: sessionId,
+        documentId: courseId,
+        quizId: quizId,
       );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not start session: $e')));
+
+      return _QuizStartResult(
+        sessionData: _sessionData!,
+        questionData: questionData,
+      );
+    } on TimeoutException {
+      throw Exception(
+        'Could not reach backend at $_backendBaseUrl. Check server and phone network.',
+      );
     } finally {
-      if (mounted) {
-        setState(() => _startingSession = false);
-      }
+      _startingSession = false;
     }
   }
 
-  void _openSummarySheet({required bool forceRegenerate}) async {
+  Future<void> _startQuizWithLoading() async {
+    final result = await Navigator.of(context).push<_QuizStartResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenerationLoadingScreen<_QuizStartResult>(
+          title: 'Creating your quiz... 🧠',
+          messages: const [
+            'Preparing your course...',
+            'Crafting questions...',
+            'Almost ready!',
+          ],
+          task: _startCourseQuiz,
+          timeout: _quizGenerationTimeout,
+          cancelMessage: 'Are you sure? Generation will be cancelled.',
+        ),
+      ),
+    );
+
+    if (!mounted || result == null) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => QuizScreen(
+          sessionData: result.sessionData,
+          questionData: result.questionData,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSummarySheet({required bool forceRegenerate}) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
       ScaffoldMessenger.of(
@@ -456,21 +469,81 @@ class _FirebaseCourseDetailScreenState
 
     // Unified background logic (Recent Course + Timer + Visitors)
     await _onLearningStarted(userId: userId);
-    await MyLearningService.instance.ensureCourseTracked(
-      userId: userId,
-      courseId: _courseKey,
-      courseData: _trackingCourseData,
-    );
+    await _trackCourseIfPossible(userId: userId);
 
     final cachedSummary = _summaryService.getCachedSummary(courseId);
-
-    if (cachedSummary != null && !forceRegenerate) {
-      setState(() => _summaryButtonState = _SummaryButtonState.loaded);
-    } else {
-      setState(() => _summaryButtonState = _SummaryButtonState.loading);
+    if (mounted) {
+      setState(() {
+        _summaryButtonState = cachedSummary != null && !forceRegenerate
+            ? _SummaryButtonState.loaded
+            : _SummaryButtonState.loading;
+      });
     }
 
     if (!mounted) return;
+
+    if (cachedSummary != null && !forceRegenerate) {
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) {
+          return CourseSummaryBottomSheet(
+            courseId: courseId,
+            userId: userId,
+            myLearningCourseId: _courseKey,
+            myLearningCourseData: _trackingCourseData,
+            initialSummary: cachedSummary,
+            forceRegenerate: false,
+            onLoaded: () {
+              if (mounted) {
+                setState(
+                  () => _summaryButtonState = _SummaryButtonState.loaded,
+                );
+              }
+            },
+            onError: () {
+              if (mounted) {
+                setState(() => _summaryButtonState = _SummaryButtonState.error);
+              }
+            },
+          );
+        },
+      );
+      return;
+    }
+
+    final summary = await Navigator.of(context).push<CourseSummaryData>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenerationLoadingScreen<CourseSummaryData>(
+          title: 'Creating your summary... 📋',
+          messages: const [
+            'Reading course content...',
+            'Extracting key points...',
+            'Almost ready!',
+          ],
+          task: () => _summaryService.fetchSummary(
+            courseId: courseId,
+            userId: userId,
+            language: 'en',
+            forceRegenerate: forceRegenerate,
+          ),
+          timeout: _summaryGenerationTimeout,
+          cancelMessage: 'Are you sure? Generation will be cancelled.',
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    if (summary == null) {
+      setState(() => _summaryButtonState = _SummaryButtonState.idle);
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _summaryButtonState = _SummaryButtonState.loaded);
+    }
 
     showModalBottomSheet(
       context: context,
@@ -482,8 +555,8 @@ class _FirebaseCourseDetailScreenState
           userId: userId,
           myLearningCourseId: _courseKey,
           myLearningCourseData: _trackingCourseData,
-          initialSummary: cachedSummary,
-          forceRegenerate: forceRegenerate,
+          initialSummary: summary,
+          forceRegenerate: false,
           onLoaded: () {
             if (mounted) {
               setState(() => _summaryButtonState = _SummaryButtonState.loaded);
@@ -499,7 +572,7 @@ class _FirebaseCourseDetailScreenState
     );
   }
 
-  void _openFlashcardsScreen({required bool forceRegenerate}) async {
+  Future<void> _openFlashcardsScreen({required bool forceRegenerate}) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
       ScaffoldMessenger.of(
@@ -513,21 +586,79 @@ class _FirebaseCourseDetailScreenState
 
     // Unified background logic (Recent Course + Timer + Visitors)
     await _onLearningStarted(userId: userId);
-    await MyLearningService.instance.ensureCourseTracked(
-      userId: userId,
-      courseId: _courseKey,
-      courseData: _trackingCourseData,
-    );
+    await _trackCourseIfPossible(userId: userId);
 
     final cachedDeck = _flashcardService.getCachedDeck(courseId);
-
-    setState(() {
-      _flashcardButtonState = cachedDeck != null && !forceRegenerate
-          ? _FlashcardButtonState.loaded
-          : _FlashcardButtonState.loading;
-    });
+    if (mounted) {
+      setState(() {
+        _flashcardButtonState = cachedDeck != null && !forceRegenerate
+            ? _FlashcardButtonState.loaded
+            : _FlashcardButtonState.loading;
+      });
+    }
 
     if (!mounted) return;
+
+    if (cachedDeck != null && !forceRegenerate) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) {
+            return FlashcardsScreen(
+              courseId: courseId,
+              courseTitle: _value(
+                'course_title',
+                fallback: _value('title', fallback: 'Untitled course'),
+              ),
+              language: 'en',
+              difficulty: 'medium',
+              initialDeck: cachedDeck,
+              forceRegenerate: false,
+              myLearningCourseId: _courseKey,
+              myLearningCourseData: _trackingCourseData,
+            );
+          },
+        ),
+      ).then((_) {
+        if (mounted) {
+          setState(() => _flashcardButtonState = _FlashcardButtonState.loaded);
+        }
+      });
+      return;
+    }
+
+    final deck = await Navigator.of(context).push<FlashcardDeckData>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenerationLoadingScreen<FlashcardDeckData>(
+          title: 'Creating your flashcards... 🃏',
+          messages: const [
+            'Scanning course content...',
+            'Building cards...',
+            'Almost ready!',
+          ],
+          task: () => _flashcardService.fetchFlashcards(
+            courseId: courseId,
+            userId: userId,
+            language: 'en',
+            difficulty: 'medium',
+            forceRegenerate: forceRegenerate,
+          ),
+          timeout: _flashcardGenerationTimeout,
+          cancelMessage: 'Are you sure? Generation will be cancelled.',
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    if (deck == null) {
+      setState(() => _flashcardButtonState = _FlashcardButtonState.idle);
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _flashcardButtonState = _FlashcardButtonState.loaded);
+    }
 
     Navigator.push(
       context,
@@ -541,8 +672,8 @@ class _FirebaseCourseDetailScreenState
             ),
             language: 'en',
             difficulty: 'medium',
-            initialDeck: forceRegenerate ? null : cachedDeck,
-            forceRegenerate: forceRegenerate,
+            initialDeck: deck,
+            forceRegenerate: false,
             myLearningCourseId: _courseKey,
             myLearningCourseData: _trackingCourseData,
           );
@@ -550,9 +681,7 @@ class _FirebaseCourseDetailScreenState
       ),
     ).then((_) {
       if (mounted) {
-        setState(() {
-          _flashcardButtonState = _FlashcardButtonState.loaded;
-        });
+        setState(() => _flashcardButtonState = _FlashcardButtonState.loaded);
       }
     });
   }
@@ -563,22 +692,32 @@ class _FirebaseCourseDetailScreenState
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (context) {
+        void runAfterDismiss(Future<void> Function() action) {
+          Navigator.of(context).pop();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(action());
+          });
+        }
+
         return _ExploreActionSheet(
           onQuiz: () {
-            Navigator.pop(context);
-            _startSession();
+            runAfterDismiss(_startQuizWithLoading);
           },
           onFlashcards: () {
-            Navigator.pop(context);
-            _openFlashcardsScreen(
-              forceRegenerate:
-                  _flashcardButtonState == _FlashcardButtonState.error,
+            runAfterDismiss(
+              () => _openFlashcardsScreen(
+                forceRegenerate:
+                    _flashcardButtonState == _FlashcardButtonState.error,
+              ),
             );
           },
           onSummary: () {
-            Navigator.pop(context);
-            _openSummarySheet(
-              forceRegenerate: _summaryButtonState == _SummaryButtonState.error,
+            runAfterDismiss(
+              () => _openSummarySheet(
+                forceRegenerate:
+                    _summaryButtonState == _SummaryButtonState.error,
+              ),
             );
           },
         );
@@ -819,22 +958,23 @@ class _FirebaseCourseDetailScreenState
                           const SizedBox(height: 14),
                           SizedBox(
                             width: double.infinity,
-                            child: ElevatedButton.icon(
+                            child: ElevatedButton(
                               onPressed: _showExploreActions,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: appColors.primaryColor,
                                 foregroundColor: Colors.white,
                                 elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                  horizontal: 16,
-                                ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
                                 ),
                               ),
-                              icon: const Icon(Icons.explore_rounded),
-                              label: const Text('Explore'),
+                              child: const Text(
+                                'Explore',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
                             ),
                           ),
                         ],
@@ -866,54 +1006,54 @@ class _ExploreActionSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: Color(0xFF1E1B2E),
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: SafeArea(
         top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 42,
-              height: 5,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(999),
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
             const SizedBox(height: 14),
             const Text(
               'Explore this course',
               style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF141B34),
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 14),
-            _ExploreActionTile(
+            const SizedBox(height: 16),
+            _ExploreActionRow(
               icon: Icons.play_circle_fill_rounded,
-              title: 'Quiz',
-              subtitle: 'Start a guided quiz session',
+              label: 'Quiz',
               color: Color(0xFF6C63FF),
               onTap: onQuiz,
             ),
             const SizedBox(height: 10),
-            _ExploreActionTile(
+            _ExploreActionRow(
               icon: Icons.style_rounded,
-              title: 'Flashcards',
-              subtitle: 'Generate a flashcard deck',
+              label: 'Flashcards',
               color: Color(0xFF43E6C5),
               onTap: onFlashcards,
             ),
             const SizedBox(height: 10),
-            _ExploreActionTile(
+            _ExploreActionRow(
               icon: Icons.menu_book_rounded,
-              title: 'Summary',
-              subtitle: 'Create a quick course summary',
+              label: 'Summary',
               color: Color(0xFFF59E0B),
               onTap: onSummary,
             ),
@@ -924,74 +1064,69 @@ class _ExploreActionSheet extends StatelessWidget {
   }
 }
 
-class _ExploreActionTile extends StatelessWidget {
+class _ExploreActionRow extends StatelessWidget {
   final IconData icon;
-  final String title;
-  final String subtitle;
+  final String label;
   final Color color;
   final VoidCallback onTap;
 
-  const _ExploreActionTile({
+  const _ExploreActionRow({
     required this.icon,
-    required this.title,
-    required this.subtitle,
+    required this.label,
     required this.color,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: color.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: Colors.white),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withOpacity(0.08)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.2),
+                shape: BoxShape.circle,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF141B34),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.black54,
-                      ),
-                    ),
-                  ],
+              child: Icon(icon, color: color),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: Colors.black45),
-            ],
-          ),
+            ),
+            Icon(Icons.chevron_right, color: Colors.white.withOpacity(0.6)),
+          ],
         ),
       ),
     );
   }
+}
+
+class _QuizStartResult {
+  final Map<String, dynamic> sessionData;
+  final Map<String, dynamic> questionData;
+
+  const _QuizStartResult({
+    required this.sessionData,
+    required this.questionData,
+  });
 }
 
 class _SectionCard extends StatelessWidget {

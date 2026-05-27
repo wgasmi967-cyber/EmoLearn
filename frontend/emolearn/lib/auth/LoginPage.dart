@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../globals.dart';
+import '../responsive_entry.dart';
 import 'RegisterScreen.dart';
 
 // ─────────────────────────────────────────────────────
@@ -89,10 +90,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // ── Email Sign In ────────────────────────────────────
   Future<void> _signInWithEmail() async {
-    setState(() { _emailTouched = true; _passwordTouched = true; });
+    setState(() {
+      _emailTouched = true;
+      _passwordTouched = true;
+    });
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() { _isLoading = true; _errorMessage = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     final email = _emailController.text.trim();
     final password = _passwordController.text;
     try {
@@ -107,7 +114,7 @@ class _LoginScreenState extends State<LoginScreen> {
         email: email,
         password: password,
       );
-      // AuthGate reacts automatically via authStateChanges()
+      _goToApp();
     } on FirebaseAuthException catch (e) {
       setState(() {
         _errorMessage = _friendlyError(e.code);
@@ -121,7 +128,10 @@ class _LoginScreenState extends State<LoginScreen> {
   // Always shows the account picker — intentional.
   // The user tapped the button, they may want to pick a different account.
   Future<void> _signInWithGoogle() async {
-    setState(() { _isLoading = true; _errorMessage = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
       UserCredential? credential;
@@ -170,10 +180,13 @@ class _LoginScreenState extends State<LoginScreen> {
         // AuthGate remounts LoginScreen which reads pendingAuthError in initState
         return;
       }
-      // Use case 1/3: success → AuthGate navigates to home automatically
-
+      _goToApp();
     } on FirebaseAuthException catch (e) {
-      if (mounted) setState(() { _errorMessage = _friendlyError(e.code); _isLoading = false; });
+      if (mounted)
+        setState(() {
+          _errorMessage = _friendlyError(e.code);
+          _isLoading = false;
+        });
     } on PlatformException catch (e) {
       // Use case 6: network or platform error
       if (mounted) {
@@ -188,11 +201,12 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         final s = e.toString().toLowerCase();
         setState(() {
-          _errorMessage = s.contains('network') || s.contains('api exception: 7')
+          _errorMessage =
+              s.contains('network') || s.contains('api exception: 7')
               ? 'A network error occurred. Check your connection.'
               : s.contains('canceled') || s.contains('cancelled')
-                  ? null // use case 7: cancelled silently
-                  : 'An unexpected error occurred. Please try again.';
+              ? null // use case 7: cancelled silently
+              : 'An unexpected error occurred. Please try again.';
           _isLoading = false;
         });
       }
@@ -201,13 +215,22 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _goToApp() {
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const ResponsiveEntry()),
+    );
+  }
+
   // ── Forgot Password ──────────────────────────────────
   // Use case 10
   Future<void> _forgotPassword() async {
     final email = _emailController.text.trim();
     if (email.isEmpty || !email.contains('@')) {
-      setState(() => _errorMessage =
-          'Enter your email above first, then tap Forgot Password.');
+      setState(
+        () => _errorMessage =
+            'Enter your email above first, then tap Forgot Password.',
+      );
       return;
     }
     try {
@@ -267,13 +290,19 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Text(
                       'Welcome back',
                       style: TextStyle(
-                        color: Colors.white, fontSize: 28,
-                        fontWeight: FontWeight.bold, letterSpacing: -0.5),
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: -0.5,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'Sign in to continue to emoLearn',
-                      style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 14),
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.45),
+                        fontSize: 14,
+                      ),
                     ),
                     const SizedBox(height: 36),
 
@@ -313,13 +342,16 @@ class _LoginScreenState extends State<LoginScreen> {
                           _obscurePassword
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
-                          color: Colors.white38, size: 20,
+                          color: Colors.white38,
+                          size: 20,
                         ),
-                        onPressed: () =>
-                            setState(() => _obscurePassword = !_obscurePassword),
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
                       ),
                       validator: (v) {
-                        if (v == null || v.isEmpty) return 'Password is required';
+                        if (v == null || v.isEmpty)
+                          return 'Password is required';
                         if (v.length < 6) return 'At least 6 characters';
                         return null;
                       },
@@ -334,8 +366,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           padding: EdgeInsets.zero,
                           minimumSize: const Size(0, 36),
                         ),
-                        child: const Text('Forgot password?',
-                            style: TextStyle(fontSize: 13)),
+                        child: const Text(
+                          'Forgot password?',
+                          style: TextStyle(fontSize: 13),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -363,19 +397,23 @@ class _LoginScreenState extends State<LoginScreen> {
                           Text(
                             "Don't have an account? ",
                             style: TextStyle(
-                                color: Colors.white.withOpacity(0.45), fontSize: 14),
+                              color: Colors.white.withOpacity(0.45),
+                              fontSize: 14,
+                            ),
                           ),
                           GestureDetector(
                             onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute(
-                                  builder: (_) => const RegisterScreen()),
+                                builder: (_) => const RegisterScreen(),
+                              ),
                             ),
                             child: const Text(
                               'Register',
                               style: TextStyle(
                                 color: Color(0xFF4F8EF7),
-                                fontSize: 14, fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -396,7 +434,9 @@ class _LoginScreenState extends State<LoginScreen> {
     text,
     style: TextStyle(
       color: Colors.white.withOpacity(0.7),
-      fontSize: 13, fontWeight: FontWeight.w500, letterSpacing: 0.2,
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      letterSpacing: 0.2,
     ),
   );
 
@@ -412,8 +452,10 @@ class _LoginScreenState extends State<LoginScreen> {
         const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(message,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+          child: Text(
+            message,
+            style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+          ),
         ),
         GestureDetector(
           onTap: () => setState(() => _errorMessage = null),
@@ -428,9 +470,10 @@ class _LoginScreenState extends State<LoginScreen> {
       Expanded(child: Divider(color: Colors.white.withOpacity(0.08))),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Text('or continue with',
-            style: TextStyle(
-                color: Colors.white.withOpacity(0.35), fontSize: 12)),
+        child: Text(
+          'or continue with',
+          style: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 12),
+        ),
       ),
       Expanded(child: Divider(color: Colors.white.withOpacity(0.08))),
     ],
@@ -440,60 +483,61 @@ class _LoginScreenState extends State<LoginScreen> {
     required String label,
     required bool isLoading,
     required VoidCallback onPressed,
-  }) =>
-      SizedBox(
-        width: double.infinity,
-        height: 52,
-        child: ElevatedButton(
-          onPressed: isLoading ? null : onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF4F8EF7),
-            foregroundColor: Colors.white,
-            disabledBackgroundColor:
-                const Color(0xFF4F8EF7).withOpacity(0.5),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14)),
-            elevation: 0,
-          ),
-          child: isLoading
-              ? const SizedBox(
-                  width: 20, height: 20,
-                  child: CircularProgressIndicator(
-                      color: Colors.white, strokeWidth: 2))
-              : Text(label,
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w600)),
-        ),
-      );
+  }) => SizedBox(
+    width: double.infinity,
+    height: 52,
+    child: ElevatedButton(
+      onPressed: isLoading ? null : onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: const Color(0xFF4F8EF7),
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: const Color(0xFF4F8EF7).withOpacity(0.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 0,
+      ),
+      child: isLoading
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                color: Colors.white,
+                strokeWidth: 2,
+              ),
+            )
+          : Text(
+              label,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+    ),
+  );
 
   Widget _buildGoogleButton({
     required String label,
     required bool isLoading,
     required VoidCallback onPressed,
-  }) =>
-      SizedBox(
-        width: double.infinity,
-        height: 52,
-        child: OutlinedButton(
-          onPressed: isLoading ? null : onPressed,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            side: BorderSide(color: Colors.white.withOpacity(0.12)),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14)),
+  }) => SizedBox(
+    width: double.infinity,
+    height: 52,
+    child: OutlinedButton(
+      onPressed: isLoading ? null : onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.white,
+        side: BorderSide(color: Colors.white.withOpacity(0.12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.g_mobiledata, size: 22, color: Colors.white70),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.g_mobiledata, size: 22, color: Colors.white70),
-              const SizedBox(width: 10),
-              Text(label,
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w500)),
-            ],
-          ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
 
   Widget _buildTextField({
     required TextEditingController controller,
@@ -506,56 +550,48 @@ class _LoginScreenState extends State<LoginScreen> {
     TextInputType? keyboardType,
     ValueChanged<String>? onChanged,
     String? Function(String?)? validator,
-  }) =>
-      TextFormField(
-        controller: controller,
-        focusNode: focusNode,
-        obscureText: obscure,
-        keyboardType: keyboardType,
-        onChanged: onChanged,
-        autovalidateMode: showError
-            ? AutovalidateMode.always
-            : AutovalidateMode.disabled,
-        validator: validator,
-        style: const TextStyle(color: Colors.white, fontSize: 15),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: TextStyle(color: Colors.white.withOpacity(0.2)),
-          prefixIcon: Icon(icon, color: Colors.white38, size: 20),
-          suffixIcon: suffixIcon,
-          filled: true,
-          fillColor: Colors.white.withOpacity(0.05),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide:
-                BorderSide(color: Colors.white.withOpacity(0.08)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide:
-                BorderSide(color: Colors.white.withOpacity(0.08)),
-          ),
-          focusedBorder: const OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(14)),
-            borderSide:
-                BorderSide(color: Color(0xFF4F8EF7), width: 1.5),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(
-                color: Colors.red.withOpacity(0.6), width: 1),
-          ),
-          focusedErrorBorder: const OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(14)),
-            borderSide:
-                BorderSide(color: Colors.redAccent, width: 1.5),
-          ),
-          errorStyle: const TextStyle(
-              color: Colors.redAccent, fontSize: 11.5),
-          contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16, vertical: 16),
-        ),
-      );
+  }) => TextFormField(
+    controller: controller,
+    focusNode: focusNode,
+    obscureText: obscure,
+    keyboardType: keyboardType,
+    onChanged: onChanged,
+    autovalidateMode: showError
+        ? AutovalidateMode.always
+        : AutovalidateMode.disabled,
+    validator: validator,
+    style: const TextStyle(color: Colors.white, fontSize: 15),
+    decoration: InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: Colors.white.withOpacity(0.2)),
+      prefixIcon: Icon(icon, color: Colors.white38, size: 20),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: Colors.white.withOpacity(0.05),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+      ),
+      focusedBorder: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+        borderSide: BorderSide(color: Color(0xFF4F8EF7), width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.red.withOpacity(0.6), width: 1),
+      ),
+      focusedErrorBorder: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+        borderSide: BorderSide(color: Colors.redAccent, width: 1.5),
+      ),
+      errorStyle: const TextStyle(color: Colors.redAccent, fontSize: 11.5),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    ),
+  );
 
   Widget _buildInfoDialog({
     required IconData icon,
@@ -564,54 +600,61 @@ class _LoginScreenState extends State<LoginScreen> {
     required String message,
     required String buttonText,
     required VoidCallback onPressed,
-  }) =>
-      AlertDialog(
-        backgroundColor: const Color(0xFF131929),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 56, height: 56,
-              decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.12),
-                  shape: BoxShape.circle),
-              child: Icon(icon, color: iconColor, size: 28),
-            ),
-            const SizedBox(height: 16),
-            Text(title,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(height: 10),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: Colors.white.withOpacity(0.55),
-                    fontSize: 13.5)),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: onPressed,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: iconColor,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 14),
-                ),
-                child: Text(buttonText,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ],
+  }) => AlertDialog(
+    backgroundColor: const Color(0xFF131929),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 8),
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: iconColor.withOpacity(0.12),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: iconColor, size: 28),
         ),
-      );
+        const SizedBox(height: 16),
+        Text(
+          title,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white.withOpacity(0.55),
+            fontSize: 13.5,
+          ),
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: onPressed,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: iconColor,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            child: Text(
+              buttonText,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

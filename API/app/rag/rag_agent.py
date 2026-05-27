@@ -86,7 +86,6 @@ class RAGAgent:
         async with httpx.AsyncClient(timeout=120.0) as client:
             for attempt in range(1, 4):
                 logger.info(f"API call attempt {attempt}/3")
-                logger.info(f"HUGGINGFACE_TOKEN loaded: '{settings.HUGGINGFACE_TOKEN}'")
 
                 response = await client.post(
                     url=url,

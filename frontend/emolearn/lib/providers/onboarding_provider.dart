@@ -25,10 +25,15 @@ class OnboardingProvider extends ChangeNotifier {
     try {
       // 1. Try to load from local cache first
       final prefs = await SharedPreferences.getInstance();
+      final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
       final cached = prefs.getString('onboarding_data');
 
       if (cached != null) {
         _data = OnboardingData.fromJson(jsonDecode(cached));
+      }
+
+      if (onboardingComplete) {
+        _data = _data.copyWith(onboardingCompleted: true);
       }
 
       // 2. If user is logged in, prioritize Firebase data
@@ -116,7 +121,7 @@ class OnboardingProvider extends ChangeNotifier {
   }
 
   void nextStep() {
-    if (_currentStep < 7) {
+    if (_currentStep < 6) {
       _currentStep++;
       notifyListeners();
     }
@@ -168,6 +173,8 @@ class OnboardingProvider extends ChangeNotifier {
 
       // Also save to local storage
       await saveLocal();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('onboarding_complete', true);
 
       _isLoading = false;
       notifyListeners();
@@ -186,6 +193,9 @@ class OnboardingProvider extends ChangeNotifier {
     _data = OnboardingData();
     _currentStep = 1;
     _error = null;
+    SharedPreferences.getInstance().then(
+      (prefs) => prefs.remove('onboarding_complete'),
+    );
     notifyListeners();
   }
 }

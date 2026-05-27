@@ -222,6 +222,7 @@ Return only JSON. [/INST]"""
         user_id: str,
         language: str = "en",
         force_regenerate: bool = False,
+        metadata_override: CourseMetadata | None = None,
     ) -> CourseSummaryStored:
         db = get_db()
         doc_ref = db.collection("courses").document(course_id)
@@ -236,10 +237,12 @@ Return only JSON. [/INST]"""
             logger.info("Summary cache hit | course_id={}", course_id)
             return CourseSummaryStored.model_validate(cached)
 
-        course_service = await get_course_service()
-        metadata = await course_service.get_metadata_from_firebase(course_id)
+        metadata = metadata_override
         if metadata is None:
-            raise FileNotFoundError(f"Course metadata not found: {course_id}")
+            course_service = await get_course_service()
+            metadata = await course_service.get_metadata_from_firebase(course_id)
+            if metadata is None:
+                raise FileNotFoundError(f"Course metadata not found: {course_id}")
 
         normalized_language = self._normalize_language(language)
 
