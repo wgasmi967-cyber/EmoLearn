@@ -27,11 +27,62 @@ from app.schemas.gamification_schema import (
     XPChange,
     LeaderboardResponse,
     BADGE_DEFINITIONS,
+    StoreItem,
 )
 from app.services.gamification_service import get_gamification_service, GamificationService
 
 
 router = APIRouter(prefix="/gamification", tags=["Gamification"])
+
+@router.get("/store/items", response_model=list[StoreItem])
+async def get_store_items(
+    service: GamificationService = Depends(get_gamification_service),
+):
+    return await service.get_store_items()
+
+@router.get("/player/{user_id}/inventory", response_model=list[str])
+async def get_player_inventory(
+    user_id: str,
+    service: GamificationService = Depends(get_gamification_service),
+):
+    state = await service.get_player_state(user_id)
+    return state.owned_encouragement_pack_ids
+
+@router.post("/player/{user_id}/coins/award")
+async def award_coins(
+    user_id: str,
+    amount: int,
+    reason: str,
+    event_id: str,
+    service: GamificationService = Depends(get_gamification_service),
+):
+    balance = await service.award_coins(user_id, amount, reason, event_id)
+    return {"coin_balance": balance}
+
+@router.post("/player/{user_id}/store/purchase")
+async def purchase_item(
+    user_id: str,
+    item_id: str,
+    service: GamificationService = Depends(get_gamification_service),
+):
+    success = await service.purchase_item(user_id, item_id)
+    return {"success": success}
+
+@router.post("/player/{user_id}/store/equip")
+async def equip_item(
+    user_id: str,
+    item_id: str,
+    service: GamificationService = Depends(get_gamification_service),
+):
+    success = await service.equip_item(user_id, item_id)
+    return {"success": success}
+
+@router.get("/player/{user_id}/wrong-tip")
+async def get_latest_wrong_tip(
+    user_id: str,
+    service: GamificationService = Depends(get_gamification_service),
+):
+    return await service.get_or_generate_wrong_tip(user_id)
 
 
 @router.get(

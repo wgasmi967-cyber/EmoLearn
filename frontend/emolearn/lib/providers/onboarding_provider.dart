@@ -1,61 +1,110 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
 import '../models/onboarding_model.dart';
 
 class OnboardingProvider extends ChangeNotifier {
+  static const Duration _firebaseTimeout = Duration(seconds: 15);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
+
   OnboardingData _data = OnboardingData();
   bool _isLoading = false;
   String? _error;
   int _currentStep = 1;
+  String? _loadedUserId;
 
   OnboardingData get data => _data;
   bool get isLoading => _isLoading;
   String? get error => _error;
   int get currentStep => _currentStep;
 
+  String _completeKey(String uid) => 'onboarding_complete_$uid';
+  String _dataKey(String uid) => 'onboarding_data_$uid';
+
+  bool isInitializedFor(String uid) => _loadedUserId == uid && !_isLoading;
+
   // Initialize from local storage and Firebase
   Future<void> initialize() async {
     final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid;
     _isLoading = true;
+    _error = null;
+    _currentStep = 1;
+    _data = OnboardingData();
+    _loadedUserId = uid;
     notifyListeners();
 
     try {
       // 1. Try to load from local cache first
       final prefs = await SharedPreferences.getInstance();
-      final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
-      final cached = prefs.getString('onboarding_data');
+      final localComplete = uid == null
+          ? false
+          : prefs.getBool(_completeKey(uid)) ?? false;
+      final cached = uid == null ? null : prefs.getString(_dataKey(uid));
 
       if (cached != null) {
         _data = OnboardingData.fromJson(jsonDecode(cached));
       }
 
-      if (onboardingComplete) {
+      if (localComplete) {
         _data = _data.copyWith(onboardingCompleted: true);
       }
 
       // 2. If user is logged in, prioritize Firebase data
-      if (user != null) {
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
+      if (uid != null) {
+        DocumentSnapshot<Map<String, dynamic>>? doc;
+        try {
+          doc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .get()
+              .timeout(_firebaseTimeout);
+        } on TimeoutException catch (e) {
+          debugPrint('ONBOARDING: Firebase load timed out: $e');
+          try {
+            doc = await FirebaseFirestore.instance
+                .collection('users')
+                .doc(uid)
+                .get(const GetOptions(source: Source.cache))
+                .timeout(_cacheTimeout);
+          } catch (cacheError) {
+            debugPrint('ONBOARDING: cache fallback failed: $cacheError');
+          }
+        } catch (e) {
+          debugPrint('ONBOARDING: Firebase load failed: $e');
+          try {
+            doc = await FirebaseFirestore.instance
+                .collection('users')
+                .doc(uid)
+                .get(const GetOptions(source: Source.cache))
+                .timeout(_cacheTimeout);
+          } catch (cacheError) {
+            debugPrint('ONBOARDING: cache fallback failed: $cacheError');
+          }
+        }
 
-        if (doc.exists && doc.data() != null) {
+        if (doc != null && doc.exists && doc.data() != null) {
           final firestoreData = doc.data()!;
-          // If Firestore says completed, but local doesn't, sync them
-          if (firestoreData['onboarding_completed'] == true) {
-            _data = OnboardingData.fromJson(firestoreData);
-            await saveLocal(); // Sync local cache
+          final completionValue = firestoreData['onboarding_completed'];
+          if (completionValue == true) {
+            _data = OnboardingData.fromJson(
+              firestoreData,
+            ).copyWith(onboardingCompleted: true);
+            await _saveLocalForUser(uid);
+            await prefs.setBool(_completeKey(uid), true);
           } else {
-            // Document exists but onboarding is NOT completed
-            _data = OnboardingData.fromJson(firestoreData);
+            _data = OnboardingData.fromJson(
+              firestoreData,
+            ).copyWith(onboardingCompleted: false);
+            await prefs.setBool(_completeKey(uid), false);
           }
         } else {
-          // Document does not exist or has no data, ensure we know it's not completed
-          _data = _data.copyWith(onboardingCompleted: false);
+          // If Firestore is unavailable, keep a completed local cache as a fallback.
+          _data = _data.copyWith(onboardingCompleted: localComplete);
         }
       }
 
@@ -142,26 +191,29 @@ class OnboardingProvider extends ChangeNotifier {
   // Save to local storage
   Future<void> saveLocal() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('onboarding_data', jsonEncode(_data.toJson()));
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+      await _saveLocalForUser(user.uid);
     } catch (e) {
       _error = e.toString();
       notifyListeners();
     }
   }
 
+  Future<void> _saveLocalForUser(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_dataKey(uid), jsonEncode(_data.toJson()));
+  }
+
   // Save to Firebase
   Future<void> saveToFirebase() async {
-    _isLoading = true;
-    notifyListeners();
-
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
         throw 'User not authenticated';
       }
 
-      _data = _data.copyWith(
+      final completedData = _data.copyWith(
         onboardingCompleted: true,
         completedAt: DateTime.now(),
       );
@@ -169,19 +221,20 @@ class OnboardingProvider extends ChangeNotifier {
       await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
-          .set(_data.toJson(), SetOptions(merge: true));
+          .set(completedData.toJson(), SetOptions(merge: true))
+          .timeout(_firebaseTimeout);
 
-      // Also save to local storage
-      await saveLocal();
+      _data = completedData;
+      await _saveLocalForUser(user.uid);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('onboarding_complete', true);
+      await prefs.setBool(_completeKey(user.uid), true);
 
-      _isLoading = false;
       notifyListeners();
     } catch (e) {
       _error = e.toString();
       _isLoading = false;
       notifyListeners();
+      rethrow;
     }
   }
 
@@ -190,12 +243,17 @@ class OnboardingProvider extends ChangeNotifier {
 
   // Reset onboarding (for testing)
   void reset() {
+    final user = FirebaseAuth.instance.currentUser;
     _data = OnboardingData();
     _currentStep = 1;
     _error = null;
-    SharedPreferences.getInstance().then(
-      (prefs) => prefs.remove('onboarding_complete'),
-    );
+    _loadedUserId = user?.uid;
+    SharedPreferences.getInstance().then((prefs) {
+      if (user != null) {
+        prefs.remove(_completeKey(user.uid));
+        prefs.remove(_dataKey(user.uid));
+      }
+    });
     notifyListeners();
   }
 }

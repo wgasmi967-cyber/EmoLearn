@@ -13,6 +13,7 @@ import 'providers/gamification_provider.dart';
 import 'providers/home_bootstrap_provider.dart';
 import 'services/fcm_token_service.dart';
 import 'services/inapp_notification_handler.dart';
+import 'services/connectivity_probe_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'services/app_navigation_service.dart';
 
@@ -28,6 +29,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  unawaited(ConnectivityProbeService.runDebugProbe());
 
   // Setup background message handler
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);

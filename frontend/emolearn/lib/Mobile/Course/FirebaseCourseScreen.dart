@@ -45,6 +45,7 @@ class _FirebaseCourseDetailScreenState
   static const Duration _quizGenerationTimeout = Duration(minutes: 2);
   static const Duration _summaryGenerationTimeout = Duration(minutes: 1);
   static const Duration _flashcardGenerationTimeout = Duration(minutes: 2);
+  static const Duration _firestoreBestEffortTimeout = Duration(seconds: 3);
 
   bool _startingSession = false;
   bool _favoriteBusy = false;
@@ -91,6 +92,9 @@ class _FirebaseCourseDetailScreenState
   void initState() {
     super.initState();
     _topicsFuture = _loadCourseTopics();
+    unawaited(_incrementCourseVisitors().catchError((e) {
+      debugPrint('Error incrementing visitors: $e');
+    }));
   }
 
   @override
@@ -113,7 +117,8 @@ class _FirebaseCourseDetailScreenState
       final snapshot = await FirebaseFirestore.instance
           .collection('courses')
           .doc(sourceDocId)
-          .get();
+          .get()
+          .timeout(_firestoreBestEffortTimeout);
       final data = snapshot.data();
       if (data == null) return const [];
 
@@ -292,7 +297,7 @@ class _FirebaseCourseDetailScreenState
         'extracted_at': _value('extracted_at'),
         'saved_at': FieldValue.serverTimestamp(),
       },
-    }, SetOptions(merge: true));
+    }, SetOptions(merge: true)).timeout(_firestoreBestEffortTimeout);
   }
 
   Future<void> _incrementCourseVisitors() async {
@@ -301,18 +306,38 @@ class _FirebaseCourseDetailScreenState
         .doc(widget.docId)
         .set({
           'visitors_count': FieldValue.increment(1),
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: true))
+        .timeout(_firestoreBestEffortTimeout);
+  }
+
+  Future<void> _incrementCourseLearnersOnce({required String userId}) async {
+    final learnerRef = FirebaseFirestore.instance
+        .collection('courses')
+        .doc(widget.docId)
+        .collection('learners')
+        .doc(userId);
+
+    await FirebaseFirestore.instance
+        .runTransaction((transaction) async {
+          final snapshot = await transaction.get(learnerRef);
+          if (snapshot.exists) return;
+          transaction.set(learnerRef, {'started_at': FieldValue.serverTimestamp()});
+          transaction.set(
+            FirebaseFirestore.instance.collection('courses').doc(widget.docId),
+            {'learners_count': FieldValue.increment(1)},
+            SetOptions(merge: true),
+          );
+        })
+        .timeout(_firestoreBestEffortTimeout);
   }
 
   Future<void> _onLearningStarted({required String userId}) async {
-    // 1. Put course on Recent Course
-    try {
-      await _saveRecentCourse(uid: userId, courseId: _courseKey);
-    } catch (e) {
-      debugPrint('Error saving recent course: $e');
-    }
+    unawaited(
+      _saveRecentCourse(uid: userId, courseId: _courseKey).catchError((e) {
+        debugPrint('Error saving recent course: $e');
+      }),
+    );
 
-    // 2. Start timer to calculate learning today
     try {
       Provider.of<GamificationProvider>(
         context,
@@ -322,24 +347,45 @@ class _FirebaseCourseDetailScreenState
       debugPrint('Error starting quiz session timer: $e');
     }
 
-    // 3. Increment visitors (from Start Quiz logic)
-    try {
-      await _incrementCourseVisitors();
-    } catch (e) {
-      debugPrint('Error incrementing visitors: $e');
-    }
+    unawaited(
+      _incrementCourseLearnersOnce(userId: userId).catchError((e) {
+        debugPrint('Error incrementing learners: $e');
+      }),
+    );
   }
 
-  Future<void> _trackCourseIfPossible({required String userId}) async {
+  Future<void> _trackCourseIfPossible({
+    required String userId,
+    required String module,
+  }) async {
     try {
       await MyLearningService.instance.ensureCourseTracked(
         userId: userId,
         courseId: _courseKey,
         courseData: _trackingCourseData,
-      );
+      ).timeout(_firestoreBestEffortTimeout);
+      await MyLearningService.instance.markModuleStarted(
+        userId: userId,
+        courseId: _courseKey,
+        module: module,
+        courseData: _trackingCourseData,
+      ).timeout(_firestoreBestEffortTimeout);
     } catch (e) {
       debugPrint('Error tracking course in MyLearning: $e');
     }
+  }
+
+  void _startBackgroundTracking({required String userId, required String module}) {
+    unawaited(
+      _onLearningStarted(userId: userId).catchError((e) {
+        debugPrint('Error starting background learning updates: $e');
+      }),
+    );
+    unawaited(
+      _trackCourseIfPossible(userId: userId, module: module).catchError((e) {
+        debugPrint('Error starting background course tracking: $e');
+      }),
+    );
   }
 
   Future<_QuizStartResult> _startCourseQuiz() async {
@@ -361,9 +407,7 @@ class _FirebaseCourseDetailScreenState
     _startingSession = true;
 
     try {
-      // Unified background logic (Recent Course + Timer + Visitors)
-      await _onLearningStarted(userId: userId);
-      await _trackCourseIfPossible(userId: userId);
+      _startBackgroundTracking(userId: userId, module: 'quiz');
 
       // Step 1: Call /session/start
       final startResponse = await http
@@ -467,9 +511,7 @@ class _FirebaseCourseDetailScreenState
     final userId = currentUser.uid;
     final courseId = _courseKey;
 
-    // Unified background logic (Recent Course + Timer + Visitors)
-    await _onLearningStarted(userId: userId);
-    await _trackCourseIfPossible(userId: userId);
+    _startBackgroundTracking(userId: userId, module: 'summary');
 
     final cachedSummary = _summaryService.getCachedSummary(courseId);
     if (mounted) {
@@ -584,9 +626,7 @@ class _FirebaseCourseDetailScreenState
     final userId = currentUser.uid;
     final courseId = _courseKey;
 
-    // Unified background logic (Recent Course + Timer + Visitors)
-    await _onLearningStarted(userId: userId);
-    await _trackCourseIfPossible(userId: userId);
+    _startBackgroundTracking(userId: userId, module: 'flashcards');
 
     final cachedDeck = _flashcardService.getCachedDeck(courseId);
     if (mounted) {

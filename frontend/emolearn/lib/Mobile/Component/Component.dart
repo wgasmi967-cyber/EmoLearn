@@ -251,6 +251,7 @@ class StandardCourseCard extends StatelessWidget {
   final bool showFavorite;
   final VoidCallback? onTap;
   final VoidCallback? onFavoriteTap;
+  final List<Widget> extraChips;
 
   const StandardCourseCard({
     super.key,
@@ -263,6 +264,7 @@ class StandardCourseCard extends StatelessWidget {
     this.showFavorite = true,
     this.onTap,
     this.onFavoriteTap,
+    this.extraChips = const [],
   });
 
   @override
@@ -347,7 +349,10 @@ class StandardCourseCard extends StatelessWidget {
                   icon: Icons.menu_book_outlined,
                   label: '$topicsCount topics',
                 ),
-                
+                for (final chip in extraChips) ...[
+                  const SizedBox(width: 8),
+                  chip,
+                ],
                 const Spacer(),
                 Icon(Icons.chevron_right, color: Colors.grey.shade400, size: 20),
               ],
@@ -395,6 +400,9 @@ class FirebaseCourseCard extends StatelessWidget {
     final detailsCount = details is List ? details.length : 0;
     final questionsCount =
         starterQuestions is List ? starterQuestions.length : 0;
+    final showPopularStats = courseData['show_popular_stats'] == true;
+    final visitorsCount = (courseData['visitors_count'] as num?)?.toInt() ?? 0;
+    final learnersCount = (courseData['learners_count'] as num?)?.toInt() ?? 0;
 
     return StandardCourseCard(
       title: title,
@@ -402,6 +410,18 @@ class FirebaseCourseCard extends StatelessWidget {
       description: description,
       topicsCount: detailsCount,
       starterQuestionsCount: questionsCount,
+      extraChips: showPopularStats
+          ? [
+              CourseStatChip(
+                icon: Icons.visibility_outlined,
+                label: '$visitorsCount views',
+              ),
+              CourseStatChip(
+                icon: Icons.people_alt_outlined,
+                label: '$learnersCount learners',
+              ),
+            ]
+          : const [],
       isFavorite: isFavorite,
       showFavorite: showFavorite,
       onFavoriteTap: onFavoriteTap,

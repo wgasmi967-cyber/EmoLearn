@@ -39,7 +39,7 @@ class FavoriteCoursesScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
 
-        if (snapshot.hasError) {
+        if (snapshot.hasError && !snapshot.hasData) {
           return Center(
             child: Text(
               'Failed to load favorites: ${snapshot.error}',

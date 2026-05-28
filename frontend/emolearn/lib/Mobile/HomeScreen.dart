@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../providers/gamification_provider.dart';
 import '../providers/home_bootstrap_provider.dart';
 import '../models/player_state_model.dart';
+import '../services/dashboard_api_service.dart';
 import 'Component/Component.dart';
 import 'Component/AppThemeProvider.dart';
 import 'Chat/ChatScreen.dart';
@@ -71,6 +72,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
   Map<String, dynamic>? _userData;
   bool _isLoadingUser = true;
   static const Duration _userDocTimeout = Duration(seconds: 10);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
 
   @override
   void initState() {
@@ -114,7 +116,8 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
           final cached = await FirebaseFirestore.instance
               .collection('users')
               .doc(user.uid)
-              .get(const GetOptions(source: Source.cache));
+              .get(const GetOptions(source: Source.cache))
+              .timeout(_cacheTimeout);
           debugPrint('HOME: user data cache fallback loaded');
           if (mounted) {
             setState(() {
@@ -135,7 +138,8 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
           final cached = await FirebaseFirestore.instance
               .collection('users')
               .doc(user.uid)
-              .get(const GetOptions(source: Source.cache));
+              .get(const GetOptions(source: Source.cache))
+              .timeout(_cacheTimeout);
           debugPrint('HOME: user data cache fallback loaded after error');
           if (mounted) {
             setState(() {
@@ -489,29 +493,9 @@ class _Header extends StatelessWidget {
             children: [
               MyText(text: languageProvider.translate('tip_of_day')),
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(4),
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.white,
-                      spreadRadius: 2,
-                      blurRadius: 4,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
-                  color: appColors.accentColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: Color.fromARGB(255, 100, 100, 100),
-                    fontWeight: FontWeight.w500,
-                  ),
-                  'Congratulations, you solved 5+3 perfectly. Unfortunately, the question was 9/5+3. PEMDAS called, it wants an apology.',
-                ),
+              _WrongTipCard(
+                userId: currentUserId,
+                accentColor: appColors.accentColor,
               ),
               const SizedBox(height: 6),
               MyText(text: languageProvider.translate('recent_course')),
@@ -525,12 +509,88 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 6),
               _ExploreCoursesSection(
                 onViewMoreCourses: onViewMoreCourses,
-                initialCourses: bootstrap.exploreCourses,
+                initialCourses:
+                    bootstrap.isLoading && bootstrap.exploreCourses.isEmpty
+                    ? null
+                    : bootstrap.exploreCourses,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _WrongTipCard extends StatefulWidget {
+  final String? userId;
+  final Color accentColor;
+
+  const _WrongTipCard({required this.userId, required this.accentColor});
+
+  @override
+  State<_WrongTipCard> createState() => _WrongTipCardState();
+}
+
+class _WrongTipCardState extends State<_WrongTipCard> {
+  late Future<String?> _tipFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _tipFuture = _loadTip();
+  }
+
+  @override
+  void didUpdateWidget(covariant _WrongTipCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userId != widget.userId) {
+      _tipFuture = _loadTip();
+    }
+  }
+
+  Future<String?> _loadTip() {
+    final userId = widget.userId;
+    if (userId == null || userId.isEmpty) {
+      return Future.value(null);
+    }
+    return DashboardApiService().fetchLatestWrongTip(userId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: _tipFuture,
+      builder: (context, snapshot) {
+        final tip = snapshot.data?.trim().isNotEmpty == true
+            ? snapshot.data!.trim()
+            : 'No wrong answers yet. Suspiciously powerful behavior.';
+
+        return Container(
+          padding: const EdgeInsets.all(12),
+          width: double.infinity,
+          decoration: BoxDecoration(
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.white,
+                spreadRadius: 2,
+                blurRadius: 4,
+                offset: Offset(0, 2),
+              ),
+            ],
+            color: widget.accentColor.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            tip,
+            style: const TextStyle(
+              fontSize: 15,
+              color: Color.fromARGB(255, 100, 100, 100),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -550,6 +610,7 @@ class _RecentCourseSection extends StatefulWidget {
 
 class _RecentCourseSectionState extends State<_RecentCourseSection> {
   static const Duration _recentTimeout = Duration(seconds: 10);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
   Future<Map<String, dynamic>?>? _recentCourseFuture;
   Map<String, dynamic>? _prefetchedRecentCourse;
   final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
@@ -650,7 +711,8 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
       userDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(widget.currentUserId)
-          .get(const GetOptions(source: Source.cache));
+          .get(const GetOptions(source: Source.cache))
+          .timeout(_cacheTimeout);
     }
 
     final recent = (userDoc.data()?['Recent_Course'] is Map)
@@ -676,7 +738,8 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
         courseDoc = await FirebaseFirestore.instance
             .collection('courses')
             .doc(sourceDocId)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
       }
       final courseData = courseDoc.data();
       if (courseData == null) return recent;
@@ -862,6 +925,7 @@ class _ExploreCoursesSection extends StatefulWidget {
 
 class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
   static const Duration _coursesTimeout = Duration(seconds: 10);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
   Future<QuerySnapshot<Map<String, dynamic>>>? _coursesFuture;
   List<Map<String, dynamic>>? _prefetchedCourses;
   final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
@@ -896,7 +960,8 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
       return FirebaseFirestore.instance
           .collection('courses')
           .limit(10)
-          .get(const GetOptions(source: Source.cache));
+          .get(const GetOptions(source: Source.cache))
+          .timeout(_cacheTimeout);
     }
   }
 

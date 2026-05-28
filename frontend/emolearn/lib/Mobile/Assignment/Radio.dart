@@ -34,10 +34,12 @@ class _RadioState extends State<Radio> {
     return Column(
       children: [
         ...List.generate(widget.options.length, (i) {
+          final label = String.fromCharCode(65 + i); // A, B, C...
           return Padding(
-            padding: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.only(bottom: 12),
             child: Option(
               text: widget.options[i],
+              label: label,
               isSelected: selectedIndex == i,
               onTap: () => _onOptionTap(i),
             ),

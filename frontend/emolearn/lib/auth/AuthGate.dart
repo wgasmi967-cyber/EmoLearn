@@ -23,13 +23,19 @@ class _AuthGate1State extends State<AuthGate1> {
   final Map<String, Future<void>> _permissionFutures = {};
   final Map<String, Future<DocumentSnapshot>> _userDocFutures = {};
   static const Duration _userDocTimeout = Duration(seconds: 12);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
+  static const Duration _permissionTimeout = Duration(seconds: 3);
 
   static const double kMobileBreakpoint = 600;
 
   Future<void> _ensureCameraPermissionOnce(String userId) {
     return _permissionFutures.putIfAbsent(
       userId,
-      () => CameraPermissionManager.ensureAskedForUser(userId),
+      () => CameraPermissionManager.ensureAskedForUser(userId)
+          .timeout(_permissionTimeout)
+          .catchError((e) {
+            debugPrint('AUTHGATE: camera permission check skipped: $e');
+          }),
     );
   }
 
@@ -49,7 +55,8 @@ class _AuthGate1State extends State<AuthGate1> {
         final cached = await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
         debugPrint(
           'AUTHGATE: user doc cache fallback. exists=${cached.exists}',
         );
@@ -64,7 +71,8 @@ class _AuthGate1State extends State<AuthGate1> {
         final cached = await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
         debugPrint(
           'AUTHGATE: user doc cache fallback. exists=${cached.exists}',
         );
@@ -88,9 +96,7 @@ class _AuthGate1State extends State<AuthGate1> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             snapshot.data == null) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const LoginScreen();
         }
 
         if (!snapshot.hasData || snapshot.data == null) {
@@ -172,8 +178,13 @@ class _AuthGate1State extends State<AuthGate1> {
             // If we're not waiting and doc doesn't exist or isn't there yet
             if (userSnapshot.connectionState == ConnectionState.done &&
                 (doc == null || !doc.exists)) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth >= kMobileBreakpoint) {
+                    return WebLayout();
+                  }
+                  return MobileLayout();
+                },
               );
             }
 

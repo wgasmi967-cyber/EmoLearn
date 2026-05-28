@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class MyLearningService {
   MyLearningService._();
 
   static final MyLearningService instance = MyLearningService._();
+  static const Duration _firestoreTimeout = Duration(seconds: 6);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
 
   CollectionReference<Map<String, dynamic>> get _collection =>
       FirebaseFirestore.instance.collection('my_learning');
@@ -91,7 +95,8 @@ class MyLearningService {
       final snapshot = await FirebaseFirestore.instance
           .collection('courses')
           .doc(courseId)
-          .get();
+          .get()
+          .timeout(_firestoreTimeout);
       final data = snapshot.data();
       if (data != null) {
         return {
@@ -122,7 +127,45 @@ class MyLearningService {
           ], fallback: sourceDocId),
         };
       }
-    } catch (_) {}
+    } catch (_) {
+      try {
+        final snapshot = await FirebaseFirestore.instance
+            .collection('courses')
+            .doc(courseId)
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
+        final data = snapshot.data();
+        if (data != null) {
+          return {
+            'courseTitle': _firstText(data, const [
+              'course_title',
+              'title',
+              'name',
+            ], fallback: title),
+            'courseThumbnail': _firstText(data, const [
+              'course_thumbnail',
+              'thumbnail',
+              'image_url',
+              'image',
+              'cover',
+              'cover_image',
+            ], fallback: thumbnail),
+            'courseCategory': _firstText(data, const [
+              'course_category',
+              'category',
+              'domain',
+              'track',
+              'subject',
+            ], fallback: category),
+            'sourceDocId': _firstText(data, const [
+              'source_doc_id',
+              'sourceDocId',
+              'docId',
+            ], fallback: sourceDocId),
+          };
+        }
+      } catch (_) {}
+    }
 
     return {
       'courseTitle': title,
@@ -173,7 +216,15 @@ class MyLearningService {
   String _statusFor(Map<String, dynamic> data, int overall) {
     final existingStatus = _stringValue(data['status']);
     if (existingStatus == 'completed' || overall >= 100) return 'completed';
-    if (overall > 0) return 'in_progress';
+    final progress = _mapValue(data['progress']);
+    final quiz = _mapValue(progress['quiz']);
+    final flashcards = _mapValue(progress['flashcards']);
+    final summary = _mapValue(progress['summary']);
+    final hasStarted =
+        quiz['started'] == true ||
+        flashcards['started'] == true ||
+        summary['started'] == true;
+    if (overall > 0 || hasStarted) return 'in_progress';
     return 'not_started';
   }
 
@@ -206,6 +257,7 @@ class MyLearningService {
       'last_accessed_at': now,
       'progress': {
         'quiz': {
+          'started': quiz['started'] == true,
           'total_questions_answered': _intValue(
             quiz['total_questions_answered'],
           ),
@@ -214,6 +266,7 @@ class MyLearningService {
           'last_score_percent': _intValue(quiz['last_score_percent']),
         },
         'flashcards': {
+          'started': flashcards['started'] == true,
           'total_cards_seen': _intValue(flashcards['total_cards_seen']),
           'sessions_completed': _intValue(flashcards['sessions_completed']),
           'fully_completed_sessions': _intValue(
@@ -221,6 +274,7 @@ class MyLearningService {
           ),
         },
         'summary': {
+          'started': summary['started'] == true,
           'total_time_spent_seconds': _intValue(
             summary['total_time_spent_seconds'],
           ),
@@ -246,12 +300,14 @@ class MyLearningService {
     builder,
   }) async {
     final ref = _docRef(userId, courseId);
-    await FirebaseFirestore.instance.runTransaction((transaction) async {
-      final snapshot = await transaction.get(ref);
-      final existing = snapshot.data();
-      final merged = builder(existing);
-      transaction.set(ref, merged, SetOptions(merge: true));
-    });
+    await FirebaseFirestore.instance
+        .runTransaction((transaction) async {
+          final snapshot = await transaction.get(ref);
+          final existing = snapshot.data();
+          final merged = builder(existing);
+          transaction.set(ref, merged, SetOptions(merge: true));
+        })
+        .timeout(_firestoreTimeout);
   }
 
   Future<void> ensureCourseTracked({
@@ -274,6 +330,48 @@ class MyLearningService {
         meta: meta,
         existing: existing,
       ),
+    );
+  }
+
+  Future<void> markModuleStarted({
+    required String userId,
+    required String courseId,
+    required String module,
+    Map<String, dynamic>? courseData,
+  }) async {
+    final trimmed = module.trim().toLowerCase();
+    final normalized = trimmed == 'summary'
+        ? 'summary'
+        : (trimmed == 'flashcard' || trimmed == 'flashcards')
+        ? 'flashcards'
+        : 'quiz';
+    final meta = await _resolveCourseMeta(
+      courseId: courseId,
+      courseData: courseData,
+    );
+
+    await _upsert(
+      userId: userId,
+      courseId: courseId,
+      meta: meta,
+      builder: (existing) {
+        final merged = _buildBaseRecord(
+          userId: userId,
+          courseId: courseId,
+          meta: meta,
+          existing: existing,
+        );
+        final progress = _mapValue(merged['progress']);
+        final moduleProgress = _mapValue(progress[normalized]);
+        moduleProgress['started'] = true;
+        moduleProgress['started_at'] ??= DateTime.now().toIso8601String();
+        progress[normalized] = moduleProgress;
+        merged['progress'] = progress;
+        final overall = _overallProgress(merged);
+        merged['overall_progress_percent'] = overall;
+        merged['status'] = _statusFor(merged, overall);
+        return merged;
+      },
     );
   }
 
@@ -537,13 +635,14 @@ class MyLearningService {
     required String userId,
     required String courseId,
   }) async {
-    await _docRef(userId, courseId).delete();
+    await _docRef(userId, courseId).delete().timeout(_firestoreTimeout);
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> watchUserCourses(String userId) {
     return _collection
         .where('userId', isEqualTo: userId)
         .orderBy('last_accessed_at', descending: true)
-        .snapshots();
+        .snapshots()
+        .timeout(_firestoreTimeout);
   }
 }

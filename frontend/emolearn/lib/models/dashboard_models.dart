@@ -8,6 +8,8 @@ class PlayerStateModel {
   final int longestStreak;
   final String? lastLoginDate;
   final int totalStudyMinutes;
+  final int totalQuestionsAnswered;
+  final int totalCorrectAnswers;
   final List<String> unlockedBadges;
   final int uploadedDocumentsCount;
   final int completedCoursesCount;
@@ -20,6 +22,11 @@ class PlayerStateModel {
   final String? monthlyXpResetAt;
   final Map<String, int> courseXp;
 
+  final int coinBalance;
+  final int coinLifetimeEarned;
+  final List<String> ownedEncouragementPackIds;
+  final String activeEncouragementPackId;
+
   const PlayerStateModel({
     required this.userId,
     required this.xpTotal,
@@ -30,6 +37,8 @@ class PlayerStateModel {
     required this.longestStreak,
     required this.lastLoginDate,
     required this.totalStudyMinutes,
+    required this.totalQuestionsAnswered,
+    required this.totalCorrectAnswers,
     required this.unlockedBadges,
     required this.uploadedDocumentsCount,
     required this.completedCoursesCount,
@@ -41,6 +50,10 @@ class PlayerStateModel {
     required this.monthlyXp,
     required this.monthlyXpResetAt,
     required this.courseXp,
+    required this.coinBalance,
+    required this.coinLifetimeEarned,
+    required this.ownedEncouragementPackIds,
+    required this.activeEncouragementPackId,
   });
 
   factory PlayerStateModel.fromJson(Map<String, dynamic> json) {
@@ -65,6 +78,10 @@ class PlayerStateModel {
       longestStreak: (json['longest_streak'] as num?)?.toInt() ?? 0,
       lastLoginDate: json['last_login_date']?.toString(),
       totalStudyMinutes: (json['total_study_minutes'] as num?)?.toInt() ?? 0,
+      totalQuestionsAnswered:
+          (json['total_questions_answered'] as num?)?.toInt() ?? 0,
+      totalCorrectAnswers:
+          (json['total_correct_answers'] as num?)?.toInt() ?? 0,
       unlockedBadges: (json['unlocked_badges'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
@@ -82,6 +99,44 @@ class PlayerStateModel {
       monthlyXp: (json['monthly_xp'] as num?)?.toInt() ?? 0,
       monthlyXpResetAt: json['monthly_xp_reset_at']?.toString(),
       courseXp: courseXp,
+      coinBalance: (json['coin_balance'] as num?)?.toInt() ?? 0,
+      coinLifetimeEarned: (json['coin_lifetime_earned'] as num?)?.toInt() ?? 0,
+      ownedEncouragementPackIds: (json['owned_encouragement_pack_ids'] as List<dynamic>? ?? const ["classic_coach", "focus_pulse", "streak_sparks", "calm_reset"])
+          .map((e) => e.toString())
+          .toList(),
+      activeEncouragementPackId: json['active_encouragement_pack_id']?.toString() ?? "classic_coach",
+    );
+  }
+}
+
+class StoreItemModel {
+  final String id;
+  final String name;
+  final String description;
+  final int price;
+  final String category;
+  final String previewColor;
+  final String animationType;
+
+  const StoreItemModel({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.price,
+    required this.category,
+    required this.previewColor,
+    required this.animationType,
+  });
+
+  factory StoreItemModel.fromJson(Map<String, dynamic> json) {
+    return StoreItemModel(
+      id: json['id'] ?? '',
+      name: json['name'] ?? '',
+      description: json['description'] ?? '',
+      price: json['price'] ?? 0,
+      category: json['category'] ?? 'encouragement_pack',
+      previewColor: json['preview_color'] ?? '#4CAF50',
+      animationType: json['animation_type'] ?? 'pulse',
     );
   }
 }

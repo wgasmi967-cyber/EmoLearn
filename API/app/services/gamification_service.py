@@ -34,7 +34,20 @@ from app.schemas.gamification_schema import (
     LeaderboardResponse,
     BADGE_DEFINITIONS,
     BadgeDefinition,
+    StoreItem,
+    CoinEvent,
 )
+
+STORE_ITEMS = {
+    "classic_coach": StoreItem(id="classic_coach", name="Classic Coach", description="Original encouraging voice.", price=0, preview_color="#4CAF50"),
+    "focus_pulse": StoreItem(id="focus_pulse", name="Focus Pulse", description="Gentle focus reminders.", price=0, preview_color="#2196F3"),
+    "streak_sparks": StoreItem(id="streak_sparks", name="Streak Sparks", description="Fiery celebrations.", price=0, preview_color="#FF9800"),
+    "calm_reset": StoreItem(id="calm_reset", name="Calm Reset", description="Peaceful feedback.", price=0, preview_color="#9C27B0"),
+    "neon_vibe": StoreItem(id="neon_vibe", name="Neon Vibe", description="Electrifying feedback.", price=500, preview_color="#E91E63", animation_type="sparkle"),
+    "zen_master": StoreItem(id="zen_master", name="Zen Master", description="Deeply focused feedback.", price=750, preview_color="#00BCD4", animation_type="fade"),
+    "galactic_hero": StoreItem(id="galactic_hero", name="Galactic Hero", description="Out of this world feedback.", price=1000, preview_color="#3F51B5", animation_type="bounce"),
+}
+
 from app.api.notifications import _create_and_send
 from app.services.firebase_client import get_db
 from app.utils.logger import logger
@@ -84,7 +97,7 @@ class GamificationService:
 
         return level, xp_current, xp_needed
 
-    def _check_monthly_reset(self, state: PlayerState) -> None:   #becomes weekly 
+    def _check_monthly_reset(self, state: PlayerState) -> None:   #becomes weekly
         """Check if monthly XP needs reset."""
         now = datetime.utcnow()
         if state.monthly_xp_reset_at is None:
@@ -95,6 +108,67 @@ class GamificationService:
         if now.month != reset_date.month or now.year != reset_date.year:
             state.monthly_xp = 0
             state.monthly_xp_reset_at = now.isoformat()
+
+    async def award_coins(self, user_id: str, amount: int, reason: str, event_id: str) -> int:
+        """Award coins to player, idempotent via event_id."""
+        db = get_db()
+        event_ref = db.collection("player_states").document(user_id).collection("coin_events").document(event_id)
+
+        # Check if event already processed
+        if event_ref.get().exists:
+            state = await self.get_player_state(user_id)
+            return state.coin_balance
+
+        # Record event
+        event = CoinEvent(event_id=event_id, user_id=user_id, amount=amount, reason=reason)
+        event_ref.set(event.model_dump())
+
+        # Update balance
+        state = await self.get_player_state(user_id)
+        state.coin_balance += amount
+        state.coin_lifetime_earned += amount
+        await self._save_player_state(state)
+
+        logger.info(f"Awarded {amount} coins to {user_id} for {reason}")
+        return state.coin_balance
+
+    async def get_store_items(self) -> list[StoreItem]:
+        """Return all available store items."""
+        return list(STORE_ITEMS.values())
+
+    async def purchase_item(self, user_id: str, item_id: str) -> bool:
+        """Purchase an item from the store."""
+        if item_id not in STORE_ITEMS:
+            return False
+
+        item = STORE_ITEMS[item_id]
+        state = await self.get_player_state(user_id)
+
+        if item_id in state.owned_encouragement_pack_ids:
+            return True # Already owned
+
+        if state.coin_balance < item.price:
+            return False # Not enough coins
+
+        state.coin_balance -= item.price
+        state.owned_encouragement_pack_ids.append(item_id)
+        await self._save_player_state(state)
+
+        logger.info(f"User {user_id} purchased {item_id}")
+        return True
+
+    async def equip_item(self, user_id: str, item_id: str) -> bool:
+        """Equip an owned item."""
+        state = await self.get_player_state(user_id)
+
+        if item_id not in state.owned_encouragement_pack_ids:
+            return False
+
+        state.active_encouragement_pack_id = item_id
+        await self._save_player_state(state)
+
+        logger.info(f"User {user_id} equipped {item_id}")
+        return True
 
     async def _add_xp(self, state: PlayerState, amount: int, reason: str) -> XPChange:
         """Add XP and return change info."""
@@ -120,7 +194,7 @@ class GamificationService:
             new_badges=[],
         )
 
-    def _check_streak_badge(self, state: PlayerState) -> list[str]: #wait for front end dev to give me the badges 
+    def _check_streak_badge(self, state: PlayerState) -> list[str]: #wait for front end dev to give me the badges
         """Check for streak-based badge unlocks."""
         badges = []
         streak = state.current_streak
@@ -243,6 +317,8 @@ class GamificationService:
         user_id: str,
         correct: bool,
         used_hint: bool = False,
+        question_id: Optional[str] = None,
+        skill: Optional[str] = None,
     ) -> XPChange:
         """
         Handle answer submission.
@@ -252,11 +328,13 @@ class GamificationService:
 
         xp_amount = 0
         reason = ""
+        state.total_questions_answered += 1
 
         if correct:
             xp_amount += 10
             reason = "correct_answer"
             state.consecutive_correct += 1
+            state.total_correct_answers += 1
 
             if not used_hint:
                 xp_amount += 15
@@ -269,6 +347,12 @@ class GamificationService:
 
             state.consecutive_correct = 0
             state.last_answer_correct = False
+            state.last_wrong_answer = {
+                "question_id": question_id or "",
+                "skill": skill or "UNK",
+                "used_hint": used_hint,
+                "answered_at": datetime.utcnow().isoformat(),
+            }
 
         state.last_answer_used_hint = used_hint
 
@@ -290,6 +374,41 @@ class GamificationService:
         logger.info(f"Answer submitted for {user_id}: correct={correct}, xp={xp_amount}")
         return result
 
+    async def get_or_generate_wrong_tip(self, user_id: str) -> dict:
+        """Return a cached playful tip for the latest wrong answer."""
+        state = await self.get_player_state(user_id)
+        wrong = state.last_wrong_answer or {}
+        question_id = str(wrong.get("question_id") or "")
+
+        if not question_id:
+            return {
+                "tip": "No wrong answers yet. Suspiciously powerful behavior.",
+                "question_id": "",
+                "generated": False,
+            }
+
+        cached = state.latest_wrong_tip or {}
+        if cached.get("question_id") == question_id and cached.get("tip"):
+            return {
+                "tip": cached["tip"],
+                "question_id": question_id,
+                "generated": False,
+            }
+
+        skill = str(wrong.get("skill") or "this topic")
+        tip = (
+            f"That {skill} question pulled a tiny prank on you. "
+            "Next time, slow down for one breath and check the trickiest word first."
+        )
+        state.latest_wrong_tip = {
+            "question_id": question_id,
+            "skill": skill,
+            "tip": tip,
+            "generated_at": datetime.utcnow().isoformat(),
+        }
+        await self._save_player_state(state)
+        return {"tip": tip, "question_id": question_id, "generated": True}
+
     async def on_session_completed(
         self,
         user_id: str,
@@ -299,13 +418,13 @@ class GamificationService:
     ) -> XPChange:
         """
         Handle session completion using SessionKnowledgeState data.
-        
+
         XP Awards from SKS:
         - +25 for session completion
         - +10 per correct answer (session_correct_count)
         - +15 per first-try correct (session_first_try_correct)
         - +5 per perfect session (100% accuracy)
-        
+
         Args:
             user_id: User identifier
             session_ks: SessionKnowledgeState from Redis (contains gamification tracking)
@@ -326,14 +445,14 @@ class GamificationService:
             correct_count = getattr(session_ks, 'session_correct_count', 0) or 0
             first_try_count = getattr(session_ks, 'session_first_try_correct', 0) or 0
             accuracy = getattr(session_ks, 'recent_accuracy', 0.0) or 0.0
-            
+
             # +10 per correct answer
             if correct_count > 0:
                 correct_xp = correct_count * 10
                 xp_amount += correct_xp
                 reasons.append(f"{correct_count}_correct_answers")
                 state.consecutive_correct = correct_count
-                
+
             # +15 per first-try correct (bonus)
             if first_try_count > 0:
                 first_try_xp = first_try_count * 15
@@ -348,7 +467,7 @@ class GamificationService:
             # Track comeback count
             comeback_count = getattr(session_ks, 'session_wrong_then_correct', 0) or 0
             state.failed_then_aced_count += comeback_count
-            
+
             # Track max consecutive correct
             max_consecutive = getattr(session_ks, 'session_consecutive_correct', 0) or 0
             if max_consecutive > state.consecutive_correct:

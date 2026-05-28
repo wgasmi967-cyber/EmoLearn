@@ -8,7 +8,7 @@ import '../Component/AppThemeProvider.dart';
 // Removed confetti; no extra imports needed
 
 class OnboardingStep8Summary extends StatefulWidget {
-  final VoidCallback onComplete;
+  final Future<void> Function() onComplete;
   final VoidCallback onBack;
 
   const OnboardingStep8Summary({
@@ -25,7 +25,7 @@ class _OnboardingStep8SummaryState extends State<OnboardingStep8Summary>
     with TickerProviderStateMixin {
   late AnimationController _cardController;
   late AnimationController _buttonController;
-  
+  bool _isCompleting = false;
 
   @override
   void initState() {
@@ -61,218 +61,240 @@ class _OnboardingStep8SummaryState extends State<OnboardingStep8Summary>
     return Consumer<OnboardingProvider>(
       builder: (context, provider, _) {
         return SingleChildScrollView(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.06),
-                child: Column(
-                  children: [
-                    SizedBox(height: screenHeight * 0.06),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.06),
+            child: Column(
+              children: [
+                SizedBox(height: screenHeight * 0.06),
 
-                    // Title
-                    Text(
-                      "Here's your\nEmoLearn Profile",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        color: themeProvider.isDarkMode
-                            ? Colors.white
-                            : Colors.black,
-                        height: 1.3,
-                      ),
+                // Title
+                Text(
+                  "Here's your\nEmoLearn Profile",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                    color: themeProvider.isDarkMode
+                        ? Colors.white
+                        : Colors.black,
+                    height: 1.3,
+                  ),
+                ),
+
+                SizedBox(height: screenHeight * 0.06),
+
+                // Summary card with animation
+                ScaleTransition(
+                  scale: Tween<double>(begin: 0.5, end: 1.0).animate(
+                    CurvedAnimation(
+                      parent: _cardController,
+                      curve: Curves.elasticOut,
                     ),
-
-                    SizedBox(height: screenHeight * 0.06),
-
-                    // Summary card with animation
-                    ScaleTransition(
-                      scale: Tween<double>(begin: 0.5, end: 1.0).animate(
-                        CurvedAnimation(
-                          parent: _cardController,
-                          curve: Curves.elasticOut,
-                        ),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white.withOpacity(0.12),
+                          Colors.white.withOpacity(0.06),
+                        ],
                       ),
-                      child: Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withOpacity(0.12),
-                              Colors.white.withOpacity(0.06),
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.2),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF6C63FF).withOpacity(0.2),
-                              blurRadius: 20,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.white.withOpacity(0.2)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6C63FF).withOpacity(0.2),
+                          blurRadius: 20,
+                          offset: const Offset(0, 10),
                         ),
-                        child: Column(
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        // Name and emoji
+                        Row(
                           children: [
-                            // Name and emoji
-                            Row(
-                              children: [
-                                Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [
-                                        const Color(0xFF6C63FF),
-                                        const Color(0xFF43E6C5),
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: const Center(
-                                    child: Text(
-                                      '👤',
-                                      style: TextStyle(fontSize: 36),
-                                    ),
-                                  ),
+                            Container(
+                              width: 64,
+                              height: 64,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    const Color(0xFF6C63FF),
+                                    const Color(0xFF43E6C5),
+                                  ],
                                 ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                                        future: FirebaseFirestore.instance
-                                            .collection('users')
-                                            .doc(FirebaseAuth.instance.currentUser?.uid)
-                                            .get(),
-                                        builder: (context, snapshot) {
-                                          String name = provider.data.name ?? 'Learner';
-                                          if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
-                                            final data = snapshot.data!.data();
-                                            if (data != null) {
-                                              name = data['fullName'] ?? data['name'] ?? FirebaseAuth.instance.currentUser?.displayName ?? name;
-                                            }
-                                          } else if (FirebaseAuth.instance.currentUser?.displayName != null) {
-                                            name = FirebaseAuth.instance.currentUser!.displayName!;
-                                          }
-                                          return Text(
-                                            name,
-                                            style: TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.w900,
-                                              color: themeProvider.isDarkMode
-                                                  ? Colors.white
-                                                  : Colors.black,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Ready to learn!',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: Colors.grey,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: 24),
-
-                            // Profile details (icons removed)
-                            _buildDetailRow(
-                              icon: null,
-                              label: 'Learning Style',
-                              value: _getStyleLabel(
-                                provider.data.learningStyle,
+                                borderRadius: BorderRadius.circular(16),
                               ),
-                              isDark: themeProvider.isDarkMode,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildDetailRow(
-                              icon: null,
-                              label: 'Learning Vibe',
-                              value: provider.data.learningEmotion ?? 'Neutral',
-                              isDark: themeProvider.isDarkMode,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildDetailRow(
-                              icon: null,
-                              label: 'Daily Goal',
-                              value:
-                                  '${provider.data.dailyGoalMinutes} minutes',
-                              isDark: themeProvider.isDarkMode,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildDetailRow(
-                              icon: null,
-                              label: 'Topics',
-                              value: provider.data.preferredCategories.join(
-                                ', ',
-                              ),
-                              isDark: themeProvider.isDarkMode,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildDetailRow(
-                              icon: null,
-                              label: 'Focus',
-                              value: provider.data.focusKeywords
-                                  .take(3)
-                                  .join(', '),
-                              isDark: themeProvider.isDarkMode,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    SizedBox(height: screenHeight * 0.08),
-
-                    // Start learning button
-                    ScaleTransition(
-                      scale: _buttonController,
-                      child: GestureDetector(
-                        onTap: () async {
-                          // Save to Firebase
-                          await provider.saveToFirebase();
-                          provider.setStep(1); // Reset for any future use
-                          widget.onComplete();
-                        },
-                        child: Container(
-                          height: 56,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                const Color(0xFF6C63FF),
-                                const Color(0xFF43E6C5),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF6C63FF).withOpacity(0.4),
-                                blurRadius: 15,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () async {
-                                await provider.saveToFirebase();
-                                provider.setStep(1);
-                                widget.onComplete();
-                              },
-                              borderRadius: BorderRadius.circular(16),
                               child: const Center(
                                 child: Text(
+                                  '👤',
+                                  style: TextStyle(fontSize: 36),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  FutureBuilder<
+                                    DocumentSnapshot<Map<String, dynamic>>
+                                  >(
+                                    future: FirebaseFirestore.instance
+                                        .collection('users')
+                                        .doc(
+                                          FirebaseAuth
+                                              .instance
+                                              .currentUser
+                                              ?.uid,
+                                        )
+                                        .get(),
+                                    builder: (context, snapshot) {
+                                      String name =
+                                          provider.data.name ?? 'Learner';
+                                      if (snapshot.connectionState ==
+                                              ConnectionState.done &&
+                                          snapshot.hasData) {
+                                        final data = snapshot.data!.data();
+                                        if (data != null) {
+                                          name =
+                                              data['fullName'] ??
+                                              data['name'] ??
+                                              FirebaseAuth
+                                                  .instance
+                                                  .currentUser
+                                                  ?.displayName ??
+                                              name;
+                                        }
+                                      } else if (FirebaseAuth
+                                              .instance
+                                              .currentUser
+                                              ?.displayName !=
+                                          null) {
+                                        name = FirebaseAuth
+                                            .instance
+                                            .currentUser!
+                                            .displayName!;
+                                      }
+                                      return Text(
+                                        name,
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w900,
+                                          color: themeProvider.isDarkMode
+                                              ? Colors.white
+                                              : Colors.black,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Ready to learn!',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        // Profile details (icons removed)
+                        _buildDetailRow(
+                          icon: null,
+                          label: 'Learning Style',
+                          value: _getStyleLabel(provider.data.learningStyle),
+                          isDark: themeProvider.isDarkMode,
+                        ),
+                        const SizedBox(height: 16),
+                        _buildDetailRow(
+                          icon: null,
+                          label: 'Learning Vibe',
+                          value: provider.data.learningEmotion ?? 'Neutral',
+                          isDark: themeProvider.isDarkMode,
+                        ),
+                        const SizedBox(height: 16),
+                        _buildDetailRow(
+                          icon: null,
+                          label: 'Daily Goal',
+                          value: '${provider.data.dailyGoalMinutes} minutes',
+                          isDark: themeProvider.isDarkMode,
+                        ),
+                        const SizedBox(height: 16),
+                        _buildDetailRow(
+                          icon: null,
+                          label: 'Topics',
+                          value: provider.data.preferredCategories.join(', '),
+                          isDark: themeProvider.isDarkMode,
+                        ),
+                        const SizedBox(height: 16),
+                        _buildDetailRow(
+                          icon: null,
+                          label: 'Focus',
+                          value: provider.data.focusKeywords.take(3).join(', '),
+                          isDark: themeProvider.isDarkMode,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                SizedBox(height: screenHeight * 0.08),
+
+                // Start learning button
+                ScaleTransition(
+                  scale: _buttonController,
+                  child: Container(
+                    height: 56,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          const Color(0xFF6C63FF),
+                          const Color(0xFF43E6C5),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6C63FF).withOpacity(0.4),
+                          blurRadius: 15,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () async {
+                          if (_isCompleting) return;
+                          setState(() => _isCompleting = true);
+                          try {
+                            await widget.onComplete();
+                          } finally {
+                            if (mounted) {
+                              setState(() => _isCompleting = false);
+                            }
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(16),
+                        child: Center(
+                          child: _isCompleting
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text(
                                   'Start Learning!',
                                   style: TextStyle(
                                     fontSize: 18,
@@ -281,18 +303,16 @@ class _OnboardingStep8SummaryState extends State<OnboardingStep8Summary>
                                     letterSpacing: 0.5,
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
                         ),
                       ),
                     ),
-
-                    SizedBox(height: screenHeight * 0.04),
-                  ],
+                  ),
                 ),
-              ),
-            
+
+                SizedBox(height: screenHeight * 0.04),
+              ],
+            ),
+          ),
         );
       },
     );

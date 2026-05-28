@@ -99,6 +99,78 @@ class DashboardApiService {
     return AffectHealthModel.fromJson(json);
   }
 
+  // ── Gamification Store & Coins ──
+
+  Future<List<StoreItemModel>> fetchStoreItems() async {
+    final response = await _client.get(
+      _uri('/gamification/store/items'),
+      headers: const {'Accept': 'application/json'},
+    );
+    if (response.statusCode != 200) return [];
+    final List<dynamic> list = jsonDecode(response.body);
+    return list.map((e) => StoreItemModel.fromJson(e)).toList();
+  }
+
+  Future<List<String>> fetchPlayerInventory(String userId) async {
+    final response = await _client.get(
+      _uri('/gamification/player/$userId/inventory'),
+      headers: const {'Accept': 'application/json'},
+    );
+    if (response.statusCode != 200) return [];
+    final List<dynamic> list = jsonDecode(response.body);
+    return list.map((e) => e.toString()).toList();
+  }
+
+  Future<int> awardCoins({
+    required String userId,
+    required int amount,
+    required String reason,
+    required String eventId,
+  }) async {
+    final response = await _client.post(
+      _uri('/gamification/player/$userId/coins/award', {
+        'amount': amount,
+        'reason': reason,
+        'event_id': eventId,
+      }),
+    );
+    if (response.statusCode != 200) return 0;
+    final json = jsonDecode(response.body);
+    return (json['coin_balance'] as num).toInt();
+  }
+
+  Future<bool> purchaseItem(String userId, String itemId) async {
+    final response = await _client.post(
+      _uri('/gamification/player/$userId/store/purchase', {'item_id': itemId}),
+    );
+    if (response.statusCode != 200) return false;
+    final json = jsonDecode(response.body);
+    return json['success'] == true;
+  }
+
+  Future<bool> equipItem(String userId, String itemId) async {
+    final response = await _client.post(
+      _uri('/gamification/player/$userId/store/equip', {'item_id': itemId}),
+    );
+    if (response.statusCode != 200) return false;
+    final json = jsonDecode(response.body);
+    return json['success'] == true;
+  }
+
+  Future<String?> fetchLatestWrongTip(String userId) async {
+    final response = await _client.get(
+      _uri('/gamification/player/$userId/wrong-tip'),
+      headers: const {'Accept': 'application/json'},
+    );
+    if (response.statusCode != 200) return null;
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) {
+      final tip = decoded['tip']?.toString().trim();
+      return tip == null || tip.isEmpty ? null : tip;
+    }
+    return null;
+  }
+
   Future<DashboardSnapshot> fetchDashboardSnapshot(
     String userId, {
     int leaderboardLimit = 20,

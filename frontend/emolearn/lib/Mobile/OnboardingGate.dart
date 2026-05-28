@@ -2,9 +2,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/onboarding_provider.dart';
-import 'Pages/SplashScreen.dart';
 import 'OnboardingScreen.dart';
 import '../auth/LoginPage.dart';
+import '../responsive_entry.dart';
 
 /// Gate that checks if onboarding is completed
 /// Logic:
@@ -12,34 +12,43 @@ import '../auth/LoginPage.dart';
 /// 2. If Logged In, check if Onboarding is Completed
 /// 3. If Not Logged In, show LoginScreen
 class OnboardingGate extends StatefulWidget {
-  const OnboardingGate({super.key});
+  final Widget? completedScreen;
+
+  const OnboardingGate({super.key, this.completedScreen});
 
   @override
   State<OnboardingGate> createState() => _OnboardingGateState();
 }
 
 class _OnboardingGateState extends State<OnboardingGate> {
-  @override
-  void initState() {
-    super.initState();
-    // Initialize onboarding provider on startup if user exists
+  String? _initializingUserId;
+
+  void _ensureInitializedFor(User user, OnboardingProvider provider) {
+    if (provider.isInitializedFor(user.uid) ||
+        _initializingUserId == user.uid) {
+      return;
+    }
+
+    _initializingUserId = user.uid;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (FirebaseAuth.instance.currentUser != null) {
-        Provider.of<OnboardingProvider>(context, listen: false).initialize();
-      }
+      if (!mounted || _initializingUserId != user.uid) return;
+      provider.initialize().whenComplete(() {
+        if (!mounted || _initializingUserId != user.uid) return;
+        _initializingUserId = null;
+      });
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
+      initialData: FirebaseAuth.instance.currentUser,
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, authSnapshot) {
         // 1. Check Auth Connection
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+        if (authSnapshot.connectionState == ConnectionState.waiting &&
+            authSnapshot.data == null) {
+          return const LoginScreen();
         }
 
         // 2. If not logged in -> Show Login
@@ -50,25 +59,36 @@ class _OnboardingGateState extends State<OnboardingGate> {
         // 3. User is logged in -> Check Onboarding Status
         return Consumer<OnboardingProvider>(
           builder: (context, onboardingProvider, _) {
+            _ensureInitializedFor(authSnapshot.data!, onboardingProvider);
+
             // Wait for onboarding data to load
-            if (onboardingProvider.isLoading) {
+            if (onboardingProvider.isLoading ||
+                !onboardingProvider.isInitializedFor(authSnapshot.data!.uid)) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
             }
 
-            // If onboarding is completed, proceed to normal app (SplashScreen -> AuthGate)
             if (onboardingProvider.isOnboardingCompleted) {
-              return const SplashScreen();
+              return widget.completedScreen ?? const ResponsiveEntry();
             }
 
-            // Otherwise, show the onboarding flow for this specific logged-in user
             return OnboardingScreen(
               onOnboardingComplete: () async {
-                // Save and refresh status
-                await onboardingProvider.saveToFirebase();
-                // Ensure state is updated so we move to SplashScreen
-                if (mounted) setState(() {});
+                try {
+                  await onboardingProvider.saveToFirebase();
+                  if (!mounted) return;
+                  setState(() {});
+                } catch (_) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not finish onboarding. Please check your connection and try again.',
+                      ),
+                    ),
+                  );
+                }
               },
             );
           },

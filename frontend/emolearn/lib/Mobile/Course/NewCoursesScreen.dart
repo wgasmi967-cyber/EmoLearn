@@ -7,6 +7,7 @@ import 'course_search.dart';
 
 class NewCoursesScreen extends StatelessWidget {
   final String searchQuery;
+  static const Duration _favoriteWriteTimeout = Duration(seconds: 6);
 
   const NewCoursesScreen({super.key, this.searchQuery = ''});
 
@@ -40,7 +41,7 @@ class NewCoursesScreen extends StatelessWidget {
 
     try {
       if (isFavorite) {
-        await docRef.delete();
+        await docRef.delete().timeout(_favoriteWriteTimeout);
       } else {
         await docRef.set({
           'course_id': (data['course_id'] ?? sourceDocId).toString(),
@@ -59,7 +60,7 @@ class NewCoursesScreen extends StatelessWidget {
               : const [],
           'extracted_at': (data['extracted_at'] ?? '').toString(),
           'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: true)).timeout(_favoriteWriteTimeout);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -133,14 +134,21 @@ class NewCoursesScreen extends StatelessWidget {
     dated.sort((a, b) => b.value.compareTo(a.value));
 
     final latestUploadedAt = dated.first.value;
-    final cutoff = latestUploadedAt.subtract(const Duration(days: 7));
+    final latestDay = DateTime(
+      latestUploadedAt.year,
+      latestUploadedAt.month,
+      latestUploadedAt.day,
+    );
 
     final recent = dated
-        .where(
-          (entry) =>
-              !entry.value.isBefore(cutoff) &&
-              !entry.value.isAfter(latestUploadedAt),
-        )
+        .where((entry) {
+          final day = DateTime(
+            entry.value.year,
+            entry.value.month,
+            entry.value.day,
+          );
+          return day == latestDay;
+        })
         .map((entry) => entry.key)
         .toList();
 
@@ -166,7 +174,7 @@ class NewCoursesScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
 
-        if (snapshot.hasError) {
+        if (snapshot.hasError && !snapshot.hasData) {
           return Center(
             child: Text(
               'Failed to load courses: ${snapshot.error}',
@@ -182,7 +190,7 @@ class NewCoursesScreen extends StatelessWidget {
         if (recentDocs.isEmpty) {
           return const Center(
             child: Text(
-              'No new courses in the last 7 days.',
+              'No new courses available yet.',
               style: TextStyle(color: Colors.grey),
             ),
           );

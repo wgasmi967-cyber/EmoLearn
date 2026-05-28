@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -6,6 +8,8 @@ import 'course_search.dart';
 
 class PopularCoursesScreen extends StatelessWidget {
   final String searchQuery;
+  static const Duration _favoriteWriteTimeout = Duration(seconds: 6);
+  static const Duration _counterWriteTimeout = Duration(seconds: 6);
 
   const PopularCoursesScreen({super.key, this.searchQuery = ''});
 
@@ -39,7 +43,7 @@ class PopularCoursesScreen extends StatelessWidget {
 
     try {
       if (isFavorite) {
-        await docRef.delete();
+        await docRef.delete().timeout(_favoriteWriteTimeout);
       } else {
         await docRef.set({
           'course_id': (data['course_id'] ?? sourceDocId).toString(),
@@ -58,7 +62,7 @@ class PopularCoursesScreen extends StatelessWidget {
               : const [],
           'extracted_at': (data['extracted_at'] ?? '').toString(),
           'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: true)).timeout(_favoriteWriteTimeout);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -84,20 +88,22 @@ class PopularCoursesScreen extends StatelessWidget {
 
     for (final doc in docs) {
       final data = doc.data();
-      if (!data.containsKey('visitors_count')) {
+      if (!data.containsKey('visitors_count') ||
+          !data.containsKey('learners_count')) {
         batch.set(doc.reference, {
-          'visitors_count': 0,
+          if (!data.containsKey('visitors_count')) 'visitors_count': 0,
+          if (!data.containsKey('learners_count')) 'learners_count': 0,
         }, SetOptions(merge: true));
         hasWrites = true;
       }
     }
 
     if (hasWrites) {
-      await batch.commit();
+      await batch.commit().timeout(_counterWriteTimeout);
     }
   }
 
-  List<QueryDocumentSnapshot<Map<String, dynamic>>> _topPopularWithTies(
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _topPopularCourses(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) {
     final sorted = [...docs]
@@ -105,12 +111,7 @@ class PopularCoursesScreen extends StatelessWidget {
         (a, b) => _visitorsCount(b.data()).compareTo(_visitorsCount(a.data())),
       );
 
-    if (sorted.length <= 7) return sorted;
-
-    final cutoffVisitors = _visitorsCount(sorted[6].data());
-    return sorted
-        .where((doc) => _visitorsCount(doc.data()) >= cutoffVisitors)
-        .toList();
+    return sorted.take(3).toList();
   }
 
   @override
@@ -122,7 +123,7 @@ class PopularCoursesScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
 
-        if (snapshot.hasError) {
+        if (snapshot.hasError && !snapshot.hasData) {
           return Center(
             child: Text(
               'Failed to load courses: ${snapshot.error}',
@@ -135,7 +136,9 @@ class PopularCoursesScreen extends StatelessWidget {
         final docs = snapshot.data?.docs ?? const [];
 
         // Initialize all missing visitor counters to 0.
-        _initializeMissingVisitorsCount(docs);
+        unawaited(_initializeMissingVisitorsCount(docs).catchError((e) {
+          debugPrint('POPULAR_COURSES: visitors init skipped: $e');
+        }));
 
         if (docs.isEmpty) {
           return const Center(
@@ -146,7 +149,7 @@ class PopularCoursesScreen extends StatelessWidget {
           );
         }
 
-        final popularDocs = _topPopularWithTies(docs);
+        final popularDocs = _topPopularCourses(docs);
 
         final filteredDocs =
             filterAndRankCourses<QueryDocumentSnapshot<Map<String, dynamic>>>(
@@ -176,7 +179,7 @@ class PopularCoursesScreen extends StatelessWidget {
 
             if (currentUser == null) {
               return FirebaseCourseCard(
-                courseData: data,
+                courseData: {...data, 'show_popular_stats': true},
                 docId: doc.id,
                 showFavorite: false,
               );
@@ -190,7 +193,7 @@ class PopularCoursesScreen extends StatelessWidget {
               builder: (context, favoriteSnapshot) {
                 final isFavorite = favoriteSnapshot.data?.exists == true;
                 return FirebaseCourseCard(
-                  courseData: data,
+                  courseData: {...data, 'show_popular_stats': true},
                   docId: doc.id,
                   isFavorite: isFavorite,
                   onFavoriteTap: () => _toggleFavorite(

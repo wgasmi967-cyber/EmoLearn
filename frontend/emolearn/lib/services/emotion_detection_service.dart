@@ -64,6 +64,8 @@ class EmotionDetectionService {
   static const String _labelsAssetPath = 'assets/models/emotion_labels.txt';
   static const String triggerQuestionShown = 'question_shown';
   static const String triggerAnswerSubmitted = 'answer_submitted';
+  static const String triggerResultShownCorrect = 'result_shown_correct';
+  static const String triggerResultShownIncorrect = 'result_shown_incorrect';
 
   final StreamController<String> _logController =
       StreamController<String>.broadcast();

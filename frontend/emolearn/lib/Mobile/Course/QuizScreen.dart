@@ -12,6 +12,7 @@ import 'package:emolearn/services/session_question_service.dart';
 
 import 'package:emolearn/services/emotion_detection_service.dart';
 import 'package:emolearn/services/my_learning_service.dart';
+import 'package:emolearn/services/notification_popup_service.dart';
 
 class QuizScreen extends StatefulWidget {
   final Map<String, dynamic> sessionData;
@@ -295,6 +296,8 @@ class _QuizScreenState extends State<QuizScreen> {
         _showError(_extractErrorMessage(actionResponse.body));
         // We still try to get the next question even if logging fails?
         // Usually yes, to not block the user.
+      } else {
+        _showBadgePopupsFromResponse(actionResponse.body);
       }
 
       // Record the answer in MyLearning (best-effort)
@@ -413,6 +416,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
     if (result != null && result.isNotEmpty) {
       final xp = result['xp_earned'] ?? 0;
+      _showBadgePopupsFromMap(result);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Session completed. +$xp XP. $reason')),
       );
@@ -537,6 +541,29 @@ class _QuizScreenState extends State<QuizScreen> {
       }
     } catch (_) {}
     return 'Unknown error occurred';
+  }
+
+  void _showBadgePopupsFromResponse(String responseBody) {
+    final body = _safeParseJson(responseBody, {});
+    _showBadgePopupsFromMap(body);
+  }
+
+  void _showBadgePopupsFromMap(Map<String, dynamic> body) {
+    final rawBadges = body['new_badges'];
+    if (rawBadges is! List || rawBadges.isEmpty) return;
+    for (final badge in rawBadges) {
+      final badgeName = badge.toString().replaceAll('_', ' ');
+      NotificationPopupService.instance.show(
+        logo: const Icon(
+          Icons.emoji_events_rounded,
+          color: Color(0xFFF59E0B),
+          size: 30,
+        ),
+        title: 'Badge unlocked',
+        description: badgeName,
+        label: 'Reward',
+      );
+    }
   }
 
   @override

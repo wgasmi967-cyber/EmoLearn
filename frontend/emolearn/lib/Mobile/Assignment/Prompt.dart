@@ -25,32 +25,66 @@ class _PromptState extends State<Prompt> {
   Widget build(BuildContext context) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: appColors.primary.withOpacity(0.2)),
-        boxShadow: [
-          BoxShadow(
-            color: appColors.primary.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.hint != null && widget.hint!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12, left: 4),
+            child: Row(
+              children: [
+                Icon(Icons.lightbulb_outline, size: 18, color: Colors.amber.shade700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Hint: ${widget.hint}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey.shade700,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
-      child: TextField(
-        controller: _controller,
-        maxLines: 4,
-        minLines: 2,
-        onChanged: widget.onTextChanged,
-        decoration: const InputDecoration(
-          hintText: 'Type your answer here...',
-          border: InputBorder.none,
-          hintStyle: TextStyle(color: Colors.grey),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: appColors.primary.withOpacity(0.3),
+              width: 2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: appColors.primary.withOpacity(0.05),
+                blurRadius: 15,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          child: TextField(
+            controller: _controller,
+            maxLines: 6,
+            minLines: 3,
+            onChanged: widget.onTextChanged,
+            decoration: InputDecoration(
+              hintText: 'Type your detailed answer here...',
+              border: InputBorder.none,
+              hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 16),
+              counterText: '',
+            ),
+            style: const TextStyle(
+              fontSize: 16,
+              color: Colors.black87,
+              height: 1.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
-        style: const TextStyle(fontSize: 11, color: Colors.black87),
-      ),
+      ],
     );
   }
 }

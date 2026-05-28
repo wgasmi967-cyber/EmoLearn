@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 class HomeBootstrapProvider extends ChangeNotifier {
   static const Duration _timeout = Duration(seconds: 2);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
 
   Future<DocumentSnapshot<Map<String, dynamic>>> _getDocWithTimeout(
     DocumentReference<Map<String, dynamic>> ref,
@@ -12,7 +13,9 @@ class HomeBootstrapProvider extends ChangeNotifier {
     try {
       return await ref.get().timeout(_timeout);
     } on TimeoutException {
-      return ref.get(const GetOptions(source: Source.cache));
+      return ref
+          .get(const GetOptions(source: Source.cache))
+          .timeout(_cacheTimeout);
     }
   }
 
@@ -79,7 +82,8 @@ class HomeBootstrapProvider extends ChangeNotifier {
         final cached = await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
         return cached.data();
       } catch (_) {
         return null;
@@ -134,7 +138,8 @@ class HomeBootstrapProvider extends ChangeNotifier {
         final cachedUserDoc = await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
         final recent = (cachedUserDoc.data()?['Recent_Course'] is Map)
             ? Map<String, dynamic>.from(
                 cachedUserDoc.data()!['Recent_Course'] as Map,
@@ -149,7 +154,8 @@ class HomeBootstrapProvider extends ChangeNotifier {
         final cachedCourseDoc = await FirebaseFirestore.instance
             .collection('courses')
             .doc(sourceDocId)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
 
         final courseData = cachedCourseDoc.data();
         if (courseData == null) return recent;
@@ -182,7 +188,8 @@ class HomeBootstrapProvider extends ChangeNotifier {
         final cachedUserDoc = await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
         final recent = (cachedUserDoc.data()?['Recent_Course'] is Map)
             ? Map<String, dynamic>.from(
                 cachedUserDoc.data()!['Recent_Course'] as Map,
@@ -210,7 +217,8 @@ class HomeBootstrapProvider extends ChangeNotifier {
       final snapshot = await FirebaseFirestore.instance
           .collection('courses')
           .limit(10)
-          .get(const GetOptions(source: Source.cache));
+          .get(const GetOptions(source: Source.cache))
+          .timeout(_cacheTimeout);
       return snapshot.docs.map((doc) {
         final data = doc.data();
         return <String, dynamic>{...data, 'docId': doc.id};
@@ -220,7 +228,8 @@ class HomeBootstrapProvider extends ChangeNotifier {
         final snapshot = await FirebaseFirestore.instance
             .collection('courses')
             .limit(10)
-            .get(const GetOptions(source: Source.cache));
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
         return snapshot.docs.map((doc) {
           final data = doc.data();
           return <String, dynamic>{...data, 'docId': doc.id};

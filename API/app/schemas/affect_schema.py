@@ -67,6 +67,10 @@ class LogResponse(BaseModel):
     """Confirmation returned after successfully logging an action."""
     status:        str = Field(..., description="Always 'logged'")
     buffer_length: int = Field(..., description="Total actions currently buffered for this user")
+    xp_earned: int = Field(0, description="XP earned by this action")
+    xp_total: int = Field(0, description="Total user XP after this action")
+    level: int = Field(1, description="User level after this action")
+    new_badges: list[str] = Field(default_factory=list, description="Badges unlocked by this action")
 
 
 # ── FER schemas ───────────────────────────────────────────────────────────────

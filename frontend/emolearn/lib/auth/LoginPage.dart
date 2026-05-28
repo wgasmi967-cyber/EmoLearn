@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../globals.dart';
-import '../responsive_entry.dart';
+import '../Mobile/OnboardingGate.dart';
 import 'RegisterScreen.dart';
 
 // ─────────────────────────────────────────────────────
@@ -218,7 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void _goToApp() {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const ResponsiveEntry()),
+      MaterialPageRoute(builder: (_) => const OnboardingGate()),
     );
   }
 

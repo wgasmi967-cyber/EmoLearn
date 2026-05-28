@@ -9,10 +9,9 @@ import 'package:emolearn/Mobile/Onboarding/onboarding_step5_learning_style.dart'
 import 'package:emolearn/Mobile/Onboarding/onboarding_step6_keywords.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step7_daily_goal.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step8_summary.dart';
-import 'package:emolearn/auth/LoginPage.dart';
 
 class OnboardingScreen extends StatefulWidget {
-  final VoidCallback? onOnboardingComplete;
+  final Future<void> Function()? onOnboardingComplete;
 
   const OnboardingScreen({super.key, this.onOnboardingComplete});
 
@@ -76,12 +75,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         );
       case 6:
         return OnboardingStep8Summary(
-          onComplete: () {
-            widget.onOnboardingComplete?.call();
+          onComplete: () async {
+            if (widget.onOnboardingComplete != null) {
+              await widget.onOnboardingComplete!();
+              return;
+            }
             if (!mounted) return;
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const LoginScreen()),
-            );
+            Navigator.of(context).pop();
           },
           onBack: () => provider.previousStep(),
         );

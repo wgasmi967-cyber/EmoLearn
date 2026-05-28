@@ -49,7 +49,6 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
   String? _errorMessage;
   bool _showHint = false;
   int _currentIndex = 0;
-  int _knownCount = 0;
   bool _sessionCompleted = false;
   bool _sessionStarted = false;
   bool _reviewOnlyWeak = false;
@@ -175,7 +174,6 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     _sessionCards = deck.flashcards;
     _sessionCardIds = deck.flashcards.map((card) => card.id).toList();
     _currentIndex = 0;
-    _knownCount = 0;
     _sessionCompleted = false;
     _knownCards = [];
     _sessionStarted = false;
@@ -220,8 +218,8 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
         _knownCards = (decoded['knownCards'] as List? ?? const [])
             .map((item) => int.tryParse(item.toString()) ?? 0)
             .where((item) => item > 0)
+            .toSet()
             .toList();
-        _knownCount = _knownCards.length;
         _sessionCompleted = false;
         _sessionStarted = true;
         _resumeAvailable = true;
@@ -251,7 +249,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       'courseTitle': widget.courseTitle,
       'deck': _sessionCards.map((card) => card.toJson()).toList(),
       'currentIndex': _currentIndex,
-      'knownCards': _knownCards,
+      'knownCards': _uniqueKnownCards,
       'learningCards': _pendingLearningCardIds,
       'sessionCompleted': _sessionCompleted,
       'sessionStarted': _sessionStarted,
@@ -267,11 +265,11 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
         courseId: widget.courseId,
         userId: currentUser.uid,
         payload: FlashcardProgressPayload(
-          knownCards: _knownCards,
+          knownCards: _uniqueKnownCards,
           learningCards: _pendingLearningCardIds,
           sessionCompleted: _sessionCompleted,
           totalCardsReviewed:
-              _knownCards.length + _pendingLearningCardIds.length,
+              _uniqueKnownCards.length + _pendingLearningCardIds.length,
           totalCards: deck.totalCards,
         ),
       );
@@ -284,8 +282,12 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
 
   FlashcardDeckData? get _deckData => _deck;
 
+  List<int> get _uniqueKnownCards => _knownCards.toSet().toList();
+
+  int get _knownCount => _uniqueKnownCards.length;
+
   List<int> get _pendingLearningCardIds {
-    final knownSet = _knownCards.toSet();
+    final knownSet = _uniqueKnownCards.toSet();
     return _sessionCards
         .map((card) => card.id)
         .where((cardId) => !knownSet.contains(cardId))
@@ -324,7 +326,6 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       if (!resume) {
         _currentIndex = 0;
         _knownCards = [];
-        _knownCount = 0;
       }
       _showFront = true;
       _dragOffset = Offset.zero;
@@ -342,7 +343,6 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     setState(() {
       _currentIndex = 0;
       _knownCards = [];
-      _knownCount = 0;
       _sessionCompleted = false;
       _sessionStarted = true;
       _showFront = true;
@@ -368,8 +368,6 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
       _statusMessage = null;
       _sessionCompleted = false;
       _sessionStarted = true;
-      _knownCards = [];
-      _knownCount = 0;
     });
     _schedulePersist();
   }
@@ -398,7 +396,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
         await MyLearningService.instance.finalizeFlashcardSession(
           userId: currentUser.uid,
           courseId: widget.myLearningCourseId ?? widget.courseId,
-          cardsSeenInSession: _deckLength,
+          cardsSeenInSession: _knownCount,
           totalCardsInDeck: deck.totalCards,
           courseData: widget.myLearningCourseData,
         );
@@ -433,8 +431,9 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
     if (card == null || deck == null) return;
 
     if (markKnown) {
-      _knownCards.add(card.id);
-      _knownCount += 1;
+      if (!_knownCards.contains(card.id)) {
+        _knownCards.add(card.id);
+      }
     }
 
     setState(() {
@@ -764,7 +763,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          '${(_knownCount * 100 / total).round()}% success rate',
+                          '${(known * 100 / total).round()}% success rate',
                           style: GoogleFonts.poppins(
                             fontSize: 13,
                             color: Colors.white.withValues(alpha: 0.9),
@@ -780,7 +779,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen>
                       Expanded(
                         child: _statCard(
                           'Known',
-                          _knownCount,
+                          known,
                           const Color(0xFF31C16F),
                         ),
                       ),

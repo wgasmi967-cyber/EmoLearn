@@ -2,16 +2,23 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../models/player_state_model.dart';
+import '../services/dashboard_api_service.dart';
 
 class GamificationProvider with ChangeNotifier {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final DashboardApiService _api = DashboardApiService();
 
   PlayerStateModel? _state;
   DateTime? _quizStartTime;
+  String? _quizSessionId;
+  int _sessionCorrectCount = 0;
+  int _currentStreak = 0;
 
   PlayerStateModel? get state => _state;
   String? get userId => _auth.currentUser?.uid;
+  int get sessionCorrectCount => _sessionCorrectCount;
+  int get currentStreak => _currentStreak;
 
   GamificationProvider() {
     _init();
@@ -62,13 +69,11 @@ class GamificationProvider with ChangeNotifier {
 
       if (lastActive == yesterday) {
         updates['current_streak'] = FieldValue.increment(1);
-        updates['xp_total'] = FieldValue.increment(50);
       } else if (lastActive.isBefore(yesterday)) {
         updates['current_streak'] = 0;
       }
     } else {
       updates['current_streak'] = 1;
-      updates['xp_total'] = FieldValue.increment(50);
     }
 
     await _db.collection('player_states').doc(uid).update(updates);
@@ -94,15 +99,48 @@ class GamificationProvider with ChangeNotifier {
       userId: uid,
       lastActiveDate: todayStr,
       currentStreak: 1,
-      xpTotal: 50,
+      xpTotal: 0,
     );
     await _db.collection('player_states').doc(uid).set(newState.toMap());
   }
 
-  // ── Session Time Tracking ──
+  // ── Session & Gamification Logic ──
 
-  void startQuizSession() {
+  void startQuizSession({String? sessionId}) {
     _quizStartTime = DateTime.now();
+    _quizSessionId = sessionId;
+    _sessionCorrectCount = 0;
+    _currentStreak = 0;
+    notifyListeners();
+  }
+
+  Future<void> awardCoins(int amount, String reason, String questionId) async {
+    final uid = userId;
+    if (uid == null) return;
+
+    final eventId =
+        "${_quizSessionId ?? _quizStartTime?.millisecondsSinceEpoch ?? 0}_${questionId}_$reason";
+    await _api.awardCoins(
+      userId: uid,
+      amount: amount,
+      reason: reason,
+      eventId: eventId,
+    );
+  }
+
+  void onAnswerSubmitted(bool isCorrect, String questionId) {
+    awardCoins(2, 'any_answer', questionId);
+    if (isCorrect) {
+      _sessionCorrectCount++;
+      _currentStreak++;
+      awardCoins(5, 'correct_answer', questionId);
+      if (_currentStreak > 0 && _currentStreak % 3 == 0) {
+        awardCoins(5, 'streak_bonus', questionId);
+      }
+    } else {
+      _currentStreak = 0;
+    }
+    notifyListeners();
   }
 
   Future<void> stopQuizSession() async {
@@ -116,7 +154,11 @@ class GamificationProvider with ChangeNotifier {
         'total_study_minutes': FieldValue.increment(minutes),
       });
     }
+
+    await awardCoins(10, 'session_completion', 'end');
     _quizStartTime = null;
+    _quizSessionId = null;
+    notifyListeners();
   }
 
   // ── XP and Accuracy Updates ──
@@ -126,12 +168,7 @@ class GamificationProvider with ChangeNotifier {
     required int totalQuestions,
     required int xpEarned,
   }) async {
-    if (userId == null) return;
-
-    await _db.collection('player_states').doc(userId!).update({
-      'xp_total': FieldValue.increment(xpEarned),
-      'total_questions_answered': FieldValue.increment(totalQuestions),
-      'total_correct_answers': FieldValue.increment(correctCount),
-    });
+    // Backend gamification is the single source of truth for XP and accuracy.
+    return;
   }
 }

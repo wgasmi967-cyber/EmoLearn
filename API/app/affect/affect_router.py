@@ -152,12 +152,15 @@ async def log_action(
         quiz_id=question_meta.quiz_id if question_meta else None,
     )
 
+    gamification_result = None
     try:
         gam_service = await get_gamification_service()
-        await gam_service.on_answer_submitted(
+        gamification_result = await gam_service.on_answer_submitted(
             user_id=payload.user_id,
             correct=bool(payload.correct),
             used_hint=(int(payload.hint_count) > 0),
+            question_id=payload.question_id,
+            skill=question_meta.skill if question_meta else "UNK",
         )
     except Exception as gam_err:
         logger.warning(f"Gamification answer update failed (non-critical): {gam_err}")
@@ -273,7 +276,14 @@ async def log_action(
         "session_ended=background_pending"
     )
 
-    return LogResponse(status="logged", buffer_length=new_len)
+    return LogResponse(
+        status="logged",
+        buffer_length=new_len,
+        xp_earned=gamification_result.xp_earned if gamification_result else 0,
+        xp_total=gamification_result.xp_total if gamification_result else 0,
+        level=gamification_result.level if gamification_result else 1,
+        new_badges=gamification_result.new_badges if gamification_result else [],
+    )
 
 
 @router.post(

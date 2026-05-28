@@ -69,6 +69,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   StreamSubscription<String>? _emotionSub;
   final Map<String, String> _documentIdCache = {};
   static const Duration _firestoreTimeout = Duration(seconds: 12);
+  static const Duration _cacheTimeout = Duration(milliseconds: 800);
+  static const Duration _httpTimeout = Duration(seconds: 15);
 
   @override
   void initState() {
@@ -194,7 +196,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             'Authorization': 'Bearer $accessToken',
             'Accept': 'application/json',
           },
-        );
+        ).timeout(_httpTimeout);
 
         if (response.statusCode == 401) {
           throw Exception('Classroom token expired.');
@@ -1041,7 +1043,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         final userDoc = await FirebaseFirestore.instance
             .collection('users')
             .doc(widget.uid)
-            .get();
+            .get()
+            .timeout(_firestoreTimeout);
 
         final classroom = userDoc.data()?['classroom'] as Map<String, dynamic>?;
         final token = classroom?['accessToken'] as String?;
@@ -1093,7 +1096,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     return null;
   }
 
-  String _extractHttpReason(http.Response response) {
+  Future<String> _extractHttpReason(http.Response response) async {
     try {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       final error = body['error'];
@@ -1110,7 +1113,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         }
         if (message.isNotEmpty) return message;
       }
-    } catch (_) {}
+      } catch (_) {
+        try {
+          final userDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(widget.uid)
+              .get(const GetOptions(source: Source.cache))
+              .timeout(_cacheTimeout);
+
+          final classroom = userDoc.data()?['classroom'] as Map<String, dynamic>?;
+          final token = classroom?['accessToken'] as String?;
+          if (token != null && token.isNotEmpty) {
+            return token;
+          }
+        } catch (_) {}
+      }
     return 'n/a';
   }
 

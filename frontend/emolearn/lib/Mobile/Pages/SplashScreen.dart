@@ -6,15 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../auth/LoginPage.dart';
 import '../../Mobile/Settings/Dashboard.dart';
 import '../../providers/home_bootstrap_provider.dart';
-import '../../responsive_entry.dart';
 import '../Component/AppThemeProvider.dart';
-import '../OnboardingScreen.dart';
+import '../OnboardingGate.dart';
 import '../../services/inapp_notification_handler.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -26,6 +24,8 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
+  static const Duration _splashDecisionTimeout = Duration(seconds: 6);
+
   late AnimationController _controller;
   late AnimationController _floatController;
   late Animation<double> _fadeAnimation;
@@ -89,8 +89,6 @@ class _SplashScreenState extends State<SplashScreen>
       );
     }
 
-    final prefsWatch = Stopwatch()..start();
-    final prefsFuture = SharedPreferences.getInstance();
     final bootstrapProvider = context.read<HomeBootstrapProvider>();
     final tasks = <Future<void>>[];
 
@@ -98,21 +96,27 @@ class _SplashScreenState extends State<SplashScreen>
       tasks.add(bootstrapProvider.preloadForUser(initialUser.uid));
     }
 
-    final prefs = await prefsFuture;
-    prefsWatch.stop();
-    _logTiming('SharedPreferences.getInstance', prefsWatch);
-
-    final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
-
     if (kDebugMode) {
       debugPrint(
-        'SPLASH_TIMING: onboarding_complete=$onboardingComplete, preloads=${tasks.length}',
+        'SPLASH_TIMING: preloads=${tasks.length}',
       );
     }
 
     if (tasks.isNotEmpty) {
       final preloadWatch = Stopwatch()..start();
-      await Future.wait(tasks);
+      try {
+        await Future.wait(tasks).timeout(_splashDecisionTimeout);
+      } on TimeoutException {
+        if (kDebugMode) {
+          debugPrint(
+            'SPLASH_TIMING: preload timed out after ${_splashDecisionTimeout.inSeconds}s',
+          );
+        }
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('SPLASH_TIMING: preload failed: $e');
+        }
+      }
       preloadWatch.stop();
       _logTiming('HomeBootstrapProvider.preloadForUser', preloadWatch);
     }
@@ -125,11 +129,11 @@ class _SplashScreenState extends State<SplashScreen>
 
     final Widget nextScreen = initialUser != null
         ? (hasPendingBadgeNavigation
-              ? const Dashboard(initialScreen: 'badges')
-              : const ResponsiveEntry())
-        : onboardingComplete
-        ? const LoginScreen()
-        : const OnboardingScreen();
+              ? const OnboardingGate(
+                  completedScreen: Dashboard(initialScreen: 'badges'),
+                )
+              : const OnboardingGate())
+        : const LoginScreen();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(

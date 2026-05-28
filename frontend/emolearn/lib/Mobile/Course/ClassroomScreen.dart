@@ -86,6 +86,16 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           return const Center(child: CircularProgressIndicator());
         }
 
+        if (snapshot.hasError && !snapshot.hasData) {
+          return Center(
+            child: Text(
+              'Failed to load Classroom courses: ${snapshot.error}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+          );
+        }
+
         final docs = (snapshot.data?.docs ?? [])
             .where(
               (doc) => _isClassroomCourse(doc.data() as Map<String, dynamic>),

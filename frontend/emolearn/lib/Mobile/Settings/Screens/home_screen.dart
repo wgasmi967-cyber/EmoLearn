@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
 import '../../../themes/learning_pulse.dart';
 import '../../../models/dashboard_models.dart';
@@ -37,7 +38,6 @@ class LearningPulseHomeScreen extends StatelessWidget {
                     title: 'Learning Pulse',
                     eyebrow: 'Your stats',
                     showBack: false,
-                    trailing: Icons.notifications_outlined,
                   ),
                   const SizedBox(height: 8),
                   _HeroCard(snapshot: snapshot),
@@ -75,6 +75,12 @@ class _HeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final xp = snapshot.xpProgress;
     final progress = xp.xpCurrentLevel / xp.xpNeededNext;
+    final user = FirebaseAuth.instance.currentUser;
+    final learnerName = (user?.displayName?.trim().isNotEmpty == true)
+        ? user!.displayName!.trim()
+        : (user?.email?.split('@').first.trim().isNotEmpty == true)
+        ? user!.email!.split('@').first.trim()
+        : 'Learner';
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       decoration: BoxDecoration(
@@ -112,7 +118,7 @@ class _HeroCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      'Learner #${snapshot.player.userId.substring(0, 5)}',
+                      learnerName,
                       style: LPText.base(
                         size: 16,
                         w: FontWeight.w600,

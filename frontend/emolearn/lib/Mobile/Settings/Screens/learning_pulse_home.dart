@@ -1,3 +1,5 @@
+import 'package:emolearn/providers/gamification_provider.dart';
+import 'package:emolearn/services/dashboard_api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -204,9 +206,26 @@ class _HeroCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  '${formatNumber(snapshot.player.xpTotal)} total XP',
-                  style: LPText.base(size: 12, color: const Color(0xFFD8EFD8)),
+                Row(
+                  children: [
+                    Text(
+                      '${formatNumber(snapshot.player.xpTotal)} total XP',
+                      style: LPText.base(size: 12, color: const Color(0xFFD8EFD8)),
+                    ),
+                    const SizedBox(width: 12),
+                    Container(
+                      width: 1,
+                      height: 10,
+                      color: Colors.white24,
+                    ),
+                    const SizedBox(width: 12),
+                    const Icon(Icons.monetization_on, color: Color(0xFFFFE8A5), size: 14),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${formatNumber(snapshot.player.coinBalance)} coins',
+                      style: LPText.base(size: 12, color: const Color(0xFFD8EFD8)),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -218,6 +237,16 @@ class _HeroCard extends StatelessWidget {
               ],
             ),
           ),
+          IconButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const EncouragementStoreScreen()),
+              );
+            },
+            icon: const Icon(Icons.shopping_bag_rounded, color: Colors.white, size: 24),
+            tooltip: 'Store',
+          ),
           if (provider.isLoading)
             const SizedBox(
               width: 18,
@@ -228,6 +257,287 @@ class _HeroCard extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Encouragement Store Screen ──
+
+class EncouragementStoreScreen extends StatefulWidget {
+  const EncouragementStoreScreen({super.key});
+
+  @override
+  State<EncouragementStoreScreen> createState() => _EncouragementStoreScreenState();
+}
+
+class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
+  late Future<List<StoreItemModel>> _itemsFuture;
+  final DashboardApiService _api = DashboardApiService();
+
+  @override
+  void initState() {
+    super.initState();
+    _itemsFuture = _api.fetchStoreItems();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gamification = context.watch<GamificationProvider>();
+    final player = gamification.state;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA),
+      appBar: AppBar(
+        title: const Text('Encouragement Store', style: TextStyle(fontWeight: FontWeight.w800)),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black87,
+        elevation: 0,
+      ),
+      body: Column(
+        children: [
+          _buildBalanceHeader(player?.coinBalance ?? 0),
+          Expanded(
+            child: FutureBuilder<List<StoreItemModel>>(
+              future: _itemsFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError || !snapshot.hasData) {
+                  return const Center(child: Text('Failed to load store items'));
+                }
+
+                final items = snapshot.data!;
+                return GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    childAspectRatio: 0.75,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    final isOwned = player?.ownedEncouragementPackIds.contains(item.id) ?? false;
+                    final isActive = player?.activeEncouragementPackId == item.id;
+
+                    return _StoreItemCard(
+                      item: item,
+                      isOwned: isOwned,
+                      isActive: isActive,
+                      canAfford: (player?.coinBalance ?? 0) >= item.price,
+                      onPurchase: () => _purchase(item),
+                      onEquip: () => _equip(item),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBalanceHeader(int balance) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.monetization_on, color: Colors.amber, size: 32),
+          const SizedBox(width: 12),
+          Text(
+            '$balance',
+            style: const TextStyle(
+              fontSize: 32,
+              fontWeight: FontWeight.w900,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Coins Available',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _purchase(StoreItemModel item) async {
+    final uid = context.read<GamificationProvider>().userId;
+    if (uid == null) return;
+
+    final success = await _api.purchaseItem(uid, item.id);
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Purchased ${item.name}!')),
+      );
+      setState(() {}); // Refresh owned state via Firestore
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Purchase failed. Not enough coins?')),
+      );
+    }
+  }
+
+  Future<void> _equip(StoreItemModel item) async {
+    final uid = context.read<GamificationProvider>().userId;
+    if (uid == null) return;
+
+    final success = await _api.equipItem(uid, item.id);
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Equipped ${item.name}!')),
+      );
+      setState(() {});
+    }
+  }
+}
+
+class _StoreItemCard extends StatelessWidget {
+  final StoreItemModel item;
+  final bool isOwned;
+  final bool isActive;
+  final bool canAfford;
+  final VoidCallback onPurchase;
+  final VoidCallback onEquip;
+
+  const _StoreItemCard({
+    required this.item,
+    required this.isOwned,
+    required this.isActive,
+    required this.canAfford,
+    required this.onPurchase,
+    required this.onEquip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _parseColor(item.previewColor);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(Icons.auto_awesome, color: color, size: 48),
+                  if (isActive)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle),
+                        child: const Icon(Icons.check, color: Colors.white, size: 12),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.name,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.description,
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 12),
+                if (isActive)
+                  _ActionButton(label: 'Active', color: Colors.green.shade600, onPressed: null)
+                else if (isOwned)
+                  _ActionButton(label: 'Equip', color: Colors.blue.shade600, onPressed: onEquip)
+                else
+                  _ActionButton(
+                    label: '${item.price} Coins',
+                    color: canAfford ? Colors.amber.shade800 : Colors.grey.shade400,
+                    onPressed: canAfford ? onPurchase : null,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _parseColor(String hex) {
+    try {
+      return Color(int.parse(hex.replaceFirst('#', '0xFF')));
+    } catch (_) {
+      return Colors.blue;
+    }
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final Color color;
+  final VoidCallback? onPressed;
+
+  const _ActionButton({required this.label, required this.color, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          disabledBackgroundColor: color.withOpacity(0.3),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        ),
       ),
     );
   }

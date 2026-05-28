@@ -53,6 +53,22 @@ class BadgeDefinition(BaseModel):
     icon: str
 
 
+class StoreItem(BaseModel):
+    id: str
+    name: str
+    description: str
+    price: int
+    category: str = "encouragement_pack"
+    preview_color: str = "#4CAF50"
+    animation_type: str = "pulse"
+
+class CoinEvent(BaseModel):
+    event_id: str
+    user_id: str
+    amount: int
+    reason: str
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
 class PlayerState(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
 
@@ -63,11 +79,20 @@ class PlayerState(BaseModel):
     xp_current_level: int = 0
     xp_needed_next: int = XP_PER_LEVEL
 
+    coin_balance: int = 0
+    coin_lifetime_earned: int = 0
+    owned_encouragement_pack_ids: list[str] = Field(
+        default_factory=lambda: ["classic_coach", "focus_pulse", "streak_sparks", "calm_reset"]
+    )
+    active_encouragement_pack_id: str = "classic_coach"
+
     current_streak: int = 0
     longest_streak: int = 0
     last_login_date: Optional[str] = None
 
     total_study_minutes: int = 0
+    total_questions_answered: int = 0
+    total_correct_answers: int = 0
 
     unlocked_badges: list[str] = Field(default_factory=list)
 
@@ -89,6 +114,8 @@ class PlayerState(BaseModel):
 
     last_answer_correct: Optional[bool] = None
     last_answer_used_hint: bool = False
+    last_wrong_answer: dict | None = None
+    latest_wrong_tip: dict | None = None
 
     def to_firestore_dict(self) -> dict:
         return {
@@ -97,10 +124,16 @@ class PlayerState(BaseModel):
             "level": self.level,
             "xp_current_level": self.xp_current_level,
             "xp_needed_next": self.xp_needed_next,
+            "coin_balance": self.coin_balance,
+            "coin_lifetime_earned": self.coin_lifetime_earned,
+            "owned_encouragement_pack_ids": self.owned_encouragement_pack_ids,
+            "active_encouragement_pack_id": self.active_encouragement_pack_id,
             "current_streak": self.current_streak,
             "longest_streak": self.longest_streak,
             "last_login_date": self.last_login_date,
             "total_study_minutes": self.total_study_minutes,
+            "total_questions_answered": self.total_questions_answered,
+            "total_correct_answers": self.total_correct_answers,
             "unlocked_badges": self.unlocked_badges,
             "uploaded_documents_count": self.uploaded_documents_count,
             "completed_courses_count": self.completed_courses_count,
@@ -116,6 +149,8 @@ class PlayerState(BaseModel):
             "total_cards_reviewed": self.total_cards_reviewed,
             "last_answer_correct": self.last_answer_correct,
             "last_answer_used_hint": self.last_answer_used_hint,
+            "last_wrong_answer": self.last_wrong_answer,
+            "latest_wrong_tip": self.latest_wrong_tip,
         }
 
     @classmethod

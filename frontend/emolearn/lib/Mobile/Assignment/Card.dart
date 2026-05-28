@@ -4,6 +4,7 @@ import '../../providers/gamification_provider.dart';
 import 'package:emolearn/services/emotion_service.dart';
 import 'package:emolearn/services/emotion_detection_service.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import '../Component/Component.dart';
 import 'MultiChoice.dart';
 import 'dart:convert';
@@ -33,7 +34,7 @@ class CardWidget extends StatefulWidget {
 }
 
 class _CardWidgetState extends State<CardWidget> {
-  static const _idleTimeout = Duration(seconds: 60);
+  static const _idleTimeout = Duration(seconds: 30);
 
   int currentQuestionIndex = 0;
   String question = '';
@@ -53,12 +54,22 @@ class _CardWidgetState extends State<CardWidget> {
   String questionId = '';
   bool isLastQuestion = false;
   bool _firstInteractionRecorded = false;
+  bool _isPreparingNextQuestion = false;
   QuizEmotionState _emotion = QuizEmotionState.thinking;
-  QuizEmotionState? _queuedFeedbackEmotion;
+  QuizEmotionState? _pendingFeedbackEmotion;
   Timer? _idleTimer;
   Timer? _feedbackTimer;
   StreamSubscription<String>? _emotionSub;
   String? _lastQuestionShownTriggerKey;
+  DateTime? _feedbackLockedUntil;
+  final math.Random _random = math.Random();
+  final Map<String, String> _lastBubbleByAction = {};
+  String _bubbleMessage = '';
+
+  bool get _isFeedbackLocked {
+    final lockedUntil = _feedbackLockedUntil;
+    return lockedUntil != null && DateTime.now().isBefore(lockedUntil);
+  }
 
   String _stringValue(dynamic value, {String fallback = ''}) {
     if (value == null) return fallback;
@@ -156,14 +167,110 @@ class _CardWidgetState extends State<CardWidget> {
   @override
   void initState() {
     super.initState();
+    _bubbleMessage = _pickBubbleMessage('quiz_start');
     _loadQuestion();
     // Start session time tracking
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<GamificationProvider>(
         context,
         listen: false,
-      ).startQuizSession();
+      ).startQuizSession(sessionId: widget.quiz['session_id']?.toString());
     });
+  }
+
+  String _pickBubbleMessage(String action) {
+    const messages = <String, List<String>>{
+      'thinking': [
+        'I am thinking with you. Small steps first.',
+        'Read it once for meaning, once for traps.',
+        'The answer is hiding in the wording.',
+        'Take your time. Fast is nice, correct is nicer.',
+        'Look for the keyword before choosing.',
+        'One calm breath, then pick your move.',
+      ],
+      'happy': [
+        'Yes! That answer landed cleanly.',
+        'Nice hit. Your brain is collecting receipts.',
+        'Correct. I saw that confidence.',
+        'Beautiful. Next one, same energy.',
+        'That was sharp. Keep the streak warm.',
+        'You got it. Tiny victory, real progress.',
+      ],
+      'angry': [
+        'Not quite. The question got sneaky for a second.',
+        'Wrong turn, not a dead end. We keep moving.',
+        'That one tried to trick you. Rude, honestly.',
+        'Close the tab in your brain and try the next one fresh.',
+        'Missed it, learned from it. Fair trade.',
+        'The answer escaped. We will catch the next one.',
+      ],
+      'hint': [
+        'Need a nudge? Start by removing the impossible choices.',
+        'Thirty seconds means the question is negotiating. Stay firm.',
+        'Try explaining the question in your own words.',
+        'Look at the verbs. They usually reveal the job.',
+        'If two answers look close, compare the smallest detail.',
+        'No rush. The timer is not smarter than you.',
+      ],
+      'streak': [
+        'Three in a row. Now we are cooking.',
+        'That streak is getting suspiciously powerful.',
+        'Momentum unlocked. Keep your hands on the wheel.',
+        'Your streak just entered the room loudly.',
+        'Careful, the questions are starting to fear you.',
+        'Streak mode active. Stay precise.',
+      ],
+      'quiz_start': [
+        'I am here. Let us make this quiz behave.',
+        'Default mode: thinking. Upgrade mode: winning.',
+        'Read carefully. I will handle the dramatic reactions.',
+        'Quiz started. Tiny focus bubble engaged.',
+        'Let us collect correct answers like evidence.',
+        'First question, clean mind. Go.',
+      ],
+      'quiz_complete': [
+        'Session done. Your brain has receipts.',
+        'Good work. Even the mistakes paid rent.',
+        'Finished. That was real practice.',
+        'Quiz complete. Progress has been recorded.',
+        'Nice run. Go hydrate your neurons.',
+        'Done. The dashboard will remember this.',
+      ],
+      'idle': [
+        'Still here. The question is not going anywhere.',
+        'Blank stare detected. Happens to the best learners.',
+        'Try one clue, not the whole answer.',
+        'Pick the least wrong option if you are stuck.',
+        'The hint button is legal. I checked.',
+        'A pause is fine. A plan is better.',
+      ],
+    };
+
+    final pool = messages[action] ?? messages['thinking']!;
+    final previous = _lastBubbleByAction[action];
+    var next = pool[_random.nextInt(pool.length)];
+    if (pool.length > 1) {
+      var guard = 0;
+      while (next == previous && guard < 8) {
+        next = pool[_random.nextInt(pool.length)];
+        guard += 1;
+      }
+    }
+    _lastBubbleByAction[action] = next;
+    return next;
+  }
+
+  String _actionForEmotion(QuizEmotionState state) {
+    switch (state) {
+      case QuizEmotionState.happy:
+        return 'happy';
+      case QuizEmotionState.angry:
+        return 'angry';
+      case QuizEmotionState.hint:
+        return 'hint';
+      case QuizEmotionState.thinking:
+        return 'thinking';
+    }
   }
 
   Future<void> _startEmotionRecordingForQuestion({
@@ -231,7 +338,9 @@ class _CardWidgetState extends State<CardWidget> {
           trueFalseAnswer = null;
           promptAnswer = '';
           _firstInteractionRecorded = false;
+          _isPreparingNextQuestion = false;
           _emotion = QuizEmotionState.thinking;
+          _bubbleMessage = _pickBubbleMessage('thinking');
         });
         _startIdleTimer();
         return;
@@ -241,15 +350,15 @@ class _CardWidgetState extends State<CardWidget> {
         setState(() {
           errorMsg = 'No more questions';
           isLoading = false;
+          _isPreparingNextQuestion = false;
         });
         return;
       }
 
       final q = questions[currentQuestionIndex];
-      final queuedEmotion = _queuedFeedbackEmotion;
-      _queuedFeedbackEmotion = null;
-
       _feedbackTimer?.cancel();
+      _feedbackLockedUntil = null;
+      _pendingFeedbackEmotion = null;
 
       setState(() {
         question = _stringValue(
@@ -282,8 +391,15 @@ class _CardWidgetState extends State<CardWidget> {
         trueFalseAnswer = null;
         promptAnswer = '';
         _firstInteractionRecorded = false;
-        _emotion = queuedEmotion ?? QuizEmotionState.thinking;
+        _isPreparingNextQuestion = false;
+        _emotion = QuizEmotionState.thinking;
+        _bubbleMessage = currentQuestionIndex == 0
+            ? _bubbleMessage
+            : _pickBubbleMessage('thinking');
       });
+
+      final loadedQuestionIndex = currentQuestionIndex;
+      final loadedQuestionId = questionId;
 
       // ── DEBUG: Print question details for testing ──
       debugPrint('═' * 80);
@@ -311,14 +427,15 @@ class _CardWidgetState extends State<CardWidget> {
       debugPrint('Is Last Question: $isLastQuestion');
       debugPrint('═' * 80);
 
-      if (queuedEmotion != null) {
-        _startFeedbackTimer();
-      }
-
       _startIdleTimer();
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (currentQuestionIndex != loadedQuestionIndex ||
+            questionId != loadedQuestionId) {
+          return;
+        }
+
         final key = '${currentQuestionIndex}_$questionId';
         if (_lastQuestionShownTriggerKey == key) return;
         _lastQuestionShownTriggerKey = key;
@@ -332,6 +449,7 @@ class _CardWidgetState extends State<CardWidget> {
       setState(() {
         errorMsg = 'Failed to load question: $e';
         isLoading = false;
+        _isPreparingNextQuestion = false;
       });
       debugPrint('❌ ERROR loading question: $e');
       _idleTimer?.cancel();
@@ -367,36 +485,79 @@ class _CardWidgetState extends State<CardWidget> {
     _idleTimer?.cancel();
     _idleTimer = Timer(_idleTimeout, () {
       if (!mounted) return;
+      if (_isPreparingNextQuestion) return;
       if (_hasAnyAnswer()) return;
-      setState(() => _emotion = QuizEmotionState.hint);
+      if (_isFeedbackLocked) return;
+      setState(() {
+        _emotion = QuizEmotionState.hint;
+        _bubbleMessage = _pickBubbleMessage('hint');
+      });
     });
   }
 
   void _handleUserActivity(VoidCallback update) {
     if (!mounted) return;
+    if (_isPreparingNextQuestion) return;
     setState(() {
       update();
-      _emotion = QuizEmotionState.thinking;
+      if (!_isFeedbackLocked && !_isPreparingNextQuestion) {
+        _emotion = QuizEmotionState.thinking;
+        _bubbleMessage = _pickBubbleMessage('thinking');
+      }
     });
     _startIdleTimer();
   }
 
   Future<void> _showFeedbackThenNext({required bool isCorrect}) async {
+    final List questions = widget.quiz['questions'] ?? [];
+
+    if (currentQuestionIndex >= questions.length - 1) {
+      _nextQuestion();
+      return;
+    }
+
     _idleTimer?.cancel();
     _feedbackTimer?.cancel();
-    _queuedFeedbackEmotion = isCorrect
+    final feedbackEmotion = isCorrect
         ? QuizEmotionState.happy
         : QuizEmotionState.angry;
-    _nextQuestion();
+    _pendingFeedbackEmotion = feedbackEmotion;
+    _feedbackLockedUntil = DateTime.now().add(const Duration(seconds: 5));
+
+    setState(() {
+      _isPreparingNextQuestion = true;
+      _emotion = feedbackEmotion;
+      _bubbleMessage = _pickBubbleMessage(_actionForEmotion(feedbackEmotion));
+    });
+
+    _startFeedbackTimer(currentQuestionIndex, questionId);
   }
 
-  void _startFeedbackTimer() {
+  void _startFeedbackTimer(
+    int feedbackQuestionIndex,
+    String feedbackQuestionId,
+  ) {
     _feedbackTimer?.cancel();
     _feedbackTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted) return;
-      setState(() {
-        _emotion = QuizEmotionState.thinking;
-      });
+      if (currentQuestionIndex != feedbackQuestionIndex ||
+          questionId != feedbackQuestionId) {
+        return;
+      }
+      final pendingEmotion = _pendingFeedbackEmotion;
+      if (pendingEmotion != null) {
+        _pendingFeedbackEmotion = null;
+        _feedbackLockedUntil = null;
+        _nextQuestion();
+      } else {
+        setState(() {
+          _isPreparingNextQuestion = false;
+          _feedbackLockedUntil = null;
+          _emotion = QuizEmotionState.thinking;
+          _bubbleMessage = _pickBubbleMessage('thinking');
+        });
+        _startIdleTimer();
+      }
     });
   }
 
@@ -586,6 +747,7 @@ class _CardWidgetState extends State<CardWidget> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
+    final gamification = Provider.of<GamificationProvider>(context);
 
     final showSubmit =
         selectedRadioOption != null ||
@@ -594,209 +756,332 @@ class _CardWidgetState extends State<CardWidget> {
         promptAnswer.trim().isNotEmpty;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.black87),
         title: const Text(
-          'Quiz',
+          'Assignment',
           style: TextStyle(
             color: Colors.black87,
             fontSize: 20,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w800,
           ),
         ),
         actions: [
+          _CoinBalancePill(coins: gamification.state?.coinBalance ?? 0),
+          const SizedBox(width: 8),
           IconButton(
             tooltip: 'Hint',
             onPressed: widget.onHintPressed,
-            icon: const Icon(Icons.lightbulb_outline, color: Colors.amber),
+            icon: const Icon(
+              Icons.lightbulb_outline,
+              color: Colors.amber,
+              size: 28,
+            ),
           ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: SizedBox(
-        width: size.width,
-        height: size.height,
-        child: Stack(
-          children: [
-            Container(
-              width: size.width,
-              height: size.height,
-              color: appColors.primary,
-            ),
-            Positioned.fill(
-              child: ClipPath(
-                clipper: TopWaveClipper(),
-                child: ClipPath(
-                  clipper: BottomWaveClipper(),
-                  child: Container(
-                    width: size.width,
-                    height: size.height,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-            Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: isLoading
-                      ? CircularProgressIndicator(color: appColors.primary)
-                      : errorMsg.isNotEmpty
-                      ? Text(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Expanded(
+                child: isLoading
+                    ? Center(
+                        child: CircularProgressIndicator(
+                          color: appColors.primary,
+                        ),
+                      )
+                    : errorMsg.isNotEmpty
+                    ? Center(
+                        child: Text(
                           'Error: $errorMsg',
                           style: const TextStyle(
                             color: Colors.red,
-                            fontSize: 14,
+                            fontSize: 16,
                           ),
                           textAlign: TextAlign.center,
-                        )
-                      : SingleChildScrollView(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const SizedBox(height: 40),
-                              MyText(
-                                text: question,
-                                size: 14,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              const SizedBox(height: 24),
-                              AnimatedMascotWidget(
-                                state: _emotion,
-                                size: 120,
-                                floatingDuration: const Duration(seconds: 3),
-                                floatingDistance: 12,
-                              ),
-                              const SizedBox(height: 24),
-
-                              if (type == 'radio')
-                                Radio(
-                                  options: options,
-                                  hint: hint,
-                                  submit: (val) {
-                                    if (val != null) _markFirstInteraction();
-                                    _handleUserActivity(
-                                      () => selectedRadioOption = val,
-                                    );
-                                  },
-                                ),
-
-                              if (type == 'multiple_choice')
-                                MultiChoice(
-                                  options: options,
-                                  hint: hint,
-                                  onSelectionChanged: (val) {
-                                    if (val.isNotEmpty) _markFirstInteraction();
-                                    _handleUserActivity(
-                                      () => selectedMultiOptions = val,
-                                    );
-                                  },
-                                ),
-
-                              if (type == 'truefalse')
-                                TrueFalse(
-                                  hint: hint,
-                                  onAnswerSelected: (val) {
-                                    if (val != null) _markFirstInteraction();
-                                    _handleUserActivity(
-                                      () => trueFalseAnswer = val,
-                                    );
-                                  },
-                                ),
-
-                              if (type == 'prompt' || type == 'fill_blank')
-                                Prompt(
-                                  hint: hint,
-                                  onTextChanged: (val) {
-                                    if (val.isNotEmpty) _markFirstInteraction();
-                                    _handleUserActivity(
-                                      () => promptAnswer = val,
-                                    );
-                                  },
-                                ),
-
-                              const SizedBox(height: 30),
-
-                              if (showSubmit)
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: appColors.primary,
-                                    foregroundColor: Colors.white,
-                                    maximumSize: Size(size.width * 0.45, 50),
-                                    minimumSize: Size(size.width * 0.45, 50),
-                                  ),
-                                  onPressed: () async {
-                                    final isCorrect = checkAnswer();
-
-                                    unawaited(
-                                      _startEmotionRecordingForQuestion(
-                                        trigger: EmotionDetectionService
-                                            .triggerAnswerSubmitted,
-                                      ),
-                                    );
-
-                                    if (widget.submit != null) {
-                                      final answerData = {
-                                        'answer': _getSelectedAnswer(),
-                                        'isCorrect': isCorrect,
-                                        'explanation': explanation,
-                                      };
-                                      widget.submit!(answerData);
-                                      return;
-                                    }
-
-                                    // Update gamification stats
-                                    Provider.of<GamificationProvider>(
-                                      context,
-                                      listen: false,
-                                    ).updatePostQuizStats(
-                                      correctCount: isCorrect ? 1 : 0,
-                                      totalQuestions: 1,
-                                      xpEarned: isCorrect ? 10 : 0,
-                                    );
-
-                                    // Local feedback UI
-                                    showDialog(
-                                      context: context,
-                                      barrierDismissible: false,
-                                      builder: (_) => isCorrect
-                                          ? CorrectPopup(
-                                              onContinue: () async {
-                                                Navigator.of(context).pop();
-                                              },
-                                            )
-                                          : IncorrectPopup(
-                                              onSkip: () async {
-                                                Navigator.of(context).pop();
-                                              },
-                                            ),
-                                    ).then((_) {
-                                      _showFeedbackThenNext(
-                                        isCorrect: isCorrect,
-                                      );
-                                    });
-                                  },
-                                  child: const Text(
-                                    'Submit',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                )
-                              else
-                                const SizedBox(height: 50),
-                            ],
-                          ),
                         ),
-                ),
+                      )
+                    : SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(24),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withOpacity(0.03),
+                                    blurRadius: 20,
+                                    offset: const Offset(0, 10),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    question,
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF2D3142),
+                                      height: 1.4,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _buildMascotCoach(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 32),
+                            if (type == 'radio')
+                              Radio(
+                                options: options,
+                                hint: hint,
+                                submit: (val) {
+                                  if (val != null) _markFirstInteraction();
+                                  _handleUserActivity(
+                                    () => selectedRadioOption = val,
+                                  );
+                                },
+                              ),
+                            if (type == 'multiple_choice')
+                              MultiChoice(
+                                options: options,
+                                hint: hint,
+                                onSelectionChanged: (val) {
+                                  if (val.isNotEmpty) _markFirstInteraction();
+                                  _handleUserActivity(
+                                    () => selectedMultiOptions = val,
+                                  );
+                                },
+                              ),
+                            if (type == 'truefalse')
+                              TrueFalse(
+                                hint: hint,
+                                onAnswerSelected: (val) {
+                                  if (val != null) _markFirstInteraction();
+                                  _handleUserActivity(
+                                    () => trueFalseAnswer = val,
+                                  );
+                                },
+                              ),
+                            if (type == 'prompt' || type == 'fill_blank')
+                              Prompt(
+                                hint: hint,
+                                onTextChanged: (val) {
+                                  if (val.isNotEmpty) _markFirstInteraction();
+                                  _handleUserActivity(() => promptAnswer = val);
+                                },
+                              ),
+                            const SizedBox(height: 40),
+                            if (showSubmit)
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: appColors.primary,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 18,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  elevation: 4,
+                                  shadowColor: appColors.primary.withOpacity(
+                                    0.4,
+                                  ),
+                                ),
+                                onPressed: _isPreparingNextQuestion
+                                    ? null
+                                    : () async {
+                                        final isCorrect = checkAnswer();
+                                        gamification.onAnswerSubmitted(
+                                          isCorrect,
+                                          questionId,
+                                        );
+
+                                        unawaited(
+                                          _startEmotionRecordingForQuestion(
+                                            trigger: isCorrect
+                                                ? EmotionDetectionService
+                                                      .triggerResultShownCorrect
+                                                : EmotionDetectionService
+                                                      .triggerResultShownIncorrect,
+                                          ),
+                                        );
+
+                                        if (widget.submit != null) {
+                                          final answerData = {
+                                            'answer': _getSelectedAnswer(),
+                                            'isCorrect': isCorrect,
+                                            'explanation': explanation,
+                                          };
+                                          widget.submit!(answerData);
+                                          return;
+                                        }
+
+                                        // Update gamification stats
+                                        Provider.of<GamificationProvider>(
+                                          context,
+                                          listen: false,
+                                        ).updatePostQuizStats(
+                                          correctCount: isCorrect ? 1 : 0,
+                                          totalQuestions: 1,
+                                          xpEarned: isCorrect ? 10 : 0,
+                                        );
+
+                                        // Local feedback UI
+                                        showDialog(
+                                          context: context,
+                                          barrierDismissible: false,
+                                          builder: (_) => isCorrect
+                                              ? const CorrectPopup()
+                                              : const IncorrectPopup(),
+                                        ).then((_) async {
+                                          if (!mounted) return;
+                                          await _showFeedbackThenNext(
+                                            isCorrect: isCorrect,
+                                          );
+                                        });
+                                      },
+                                child: _isPreparingNextQuestion
+                                    ? const SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Submit Answer',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 18,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
+                              ),
+                            const SizedBox(height: 40),
+                          ],
+                        ),
+                      ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildMascotCoach() {
+    final gamification = Provider.of<GamificationProvider>(context);
+    var message = _bubbleMessage.isEmpty
+        ? _pickBubbleMessage('thinking')
+        : _bubbleMessage;
+    var color = const Color(0xFF6C63FF);
+
+    if (_emotion == QuizEmotionState.happy) {
+      color = const Color(0xFF16A34A);
+    } else if (_emotion == QuizEmotionState.angry) {
+      color = const Color(0xFFEF4444);
+    } else if (_emotion == QuizEmotionState.hint) {
+      color = const Color(0xFF2563EB);
+    } else if (gamification.currentStreak >= 3) {
+      message = _pickBubbleMessage('streak');
+      color = const Color(0xFFF59E0B);
+    }
+
+    return Column(
+      children: [
+        _MascotSpeechBubble(message: message, color: color),
+        const SizedBox(height: 10),
+        AnimatedMascotWidget(
+          state: _emotion,
+          size: 104,
+          floatingDuration: const Duration(seconds: 3),
+          floatingDistance: 10,
+        ),
+      ],
+    );
+  }
+}
+
+class _MascotSpeechBubble extends StatelessWidget {
+  final String message;
+  final Color color;
+
+  const _MascotSpeechBubble({required this.message, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      child: Container(
+        key: ValueKey(message),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.10),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withOpacity(0.18)),
+        ),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: color,
+            fontSize: 13,
+            height: 1.25,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoinBalancePill extends StatelessWidget {
+  final int coins;
+
+  const _CoinBalancePill({required this.coins});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.amber.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.amber.withOpacity(0.28)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.monetization_on_rounded,
+            color: Colors.amber.shade700,
+            size: 19,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            coins.toString(),
+            style: TextStyle(
+              color: Colors.amber.shade800,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
       ),
     );
   }

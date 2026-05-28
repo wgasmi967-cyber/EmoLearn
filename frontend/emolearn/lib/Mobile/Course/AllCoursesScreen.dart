@@ -12,6 +12,7 @@ import 'course_search.dart';
 
 class AllCoursesScreen extends StatelessWidget {
   final String searchQuery;
+  static const Duration _favoriteWriteTimeout = Duration(seconds: 6);
 
   const AllCoursesScreen({super.key, this.searchQuery = ''});
 
@@ -45,7 +46,7 @@ class AllCoursesScreen extends StatelessWidget {
 
     try {
       if (isFavorite) {
-        await docRef.delete();
+        await docRef.delete().timeout(_favoriteWriteTimeout);
       } else {
         await docRef.set({
           'course_id': (data['course_id'] ?? sourceDocId).toString(),
@@ -64,7 +65,7 @@ class AllCoursesScreen extends StatelessWidget {
               : const [],
           'extracted_at': (data['extracted_at'] ?? '').toString(),
           'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: true)).timeout(_favoriteWriteTimeout);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -83,7 +84,7 @@ class AllCoursesScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
 
-        if (snapshot.hasError) {
+        if (snapshot.hasError && !snapshot.hasData) {
           return Center(
             child: Text(
               'Failed to load courses: ${snapshot.error}',
