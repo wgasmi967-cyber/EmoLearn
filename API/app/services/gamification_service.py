@@ -585,11 +585,12 @@ class GamificationService:
         logger.info(f"Document uploaded by {user_id}: +15 XP")
         return result
 
-    async def on_course_completed(self, user_id: str, course_id: str) -> XPChange:
+    async def on_course_completed(self, user_id: str, course_id: str, count_completion: bool = True) -> XPChange:
         """Handle course completion. Awards: +100 XP."""
         state = await self.get_player_state(user_id)
 
-        state.completed_courses_count += 1
+        if count_completion:
+            state.completed_courses_count += 1
 
         course_xp = state.course_xp.get(course_id, 0) + 100
         state.course_xp[course_id] = course_xp
@@ -613,11 +614,12 @@ class GamificationService:
         logger.info(f"Course {course_id} completed by {user_id}: +100 XP")
         return result
 
-    async def on_course_joined(self, user_id: str, course_id: str) -> XPChange:
+    async def on_course_joined(self, user_id: str, course_id: str, count_join: bool = True) -> XPChange:
         """Handle course join. No XP award, just tracking."""
         state = await self.get_player_state(user_id)
 
-        state.joined_courses_count += 1
+        if count_join:
+            state.joined_courses_count += 1
 
         new_badges = await self._process_badges(state)
 

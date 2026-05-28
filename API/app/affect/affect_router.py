@@ -29,6 +29,7 @@ from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry
 from app.services.session_manager import SessionManager
 from app.services.gamification_service import get_gamification_service
+from app.services.learning_progress_service import get_learning_progress_service
 from app.utils.logger import logger
 
 
@@ -153,6 +154,7 @@ async def log_action(
     )
 
     gamification_result = None
+    learning_result = None
     try:
         gam_service = await get_gamification_service()
         gamification_result = await gam_service.on_answer_submitted(
@@ -164,6 +166,17 @@ async def log_action(
         )
     except Exception as gam_err:
         logger.warning(f"Gamification answer update failed (non-critical): {gam_err}")
+
+    if question_meta and question_meta.course_id:
+        try:
+            learning_service = await get_learning_progress_service()
+            learning_result = await learning_service.record_quiz_answer(
+                user_id=payload.user_id,
+                course_id=question_meta.course_id,
+                is_correct=bool(payload.correct),
+            )
+        except Exception as progress_err:
+            logger.warning(f"Learning progress quiz update failed (non-critical): {progress_err}")
 
     if updated_ks is None:
         raise HTTPException(
@@ -276,13 +289,25 @@ async def log_action(
         "session_ended=background_pending"
     )
 
+    new_badges = list(gamification_result.new_badges if gamification_result else [])
+    completion_xp = learning_result.get("course_completion_xp") if isinstance(learning_result, dict) else None
+    if completion_xp:
+        for badge in completion_xp.new_badges:
+            if badge not in new_badges:
+                new_badges.append(badge)
+
     return LogResponse(
         status="logged",
         buffer_length=new_len,
-        xp_earned=gamification_result.xp_earned if gamification_result else 0,
-        xp_total=gamification_result.xp_total if gamification_result else 0,
-        level=gamification_result.level if gamification_result else 1,
-        new_badges=gamification_result.new_badges if gamification_result else [],
+        xp_earned=(
+            (gamification_result.xp_earned if gamification_result else 0)
+            + (completion_xp.xp_earned if completion_xp else 0)
+        ),
+        xp_total=completion_xp.xp_total if completion_xp else (gamification_result.xp_total if gamification_result else 0),
+        level=completion_xp.level if completion_xp else (gamification_result.level if gamification_result else 1),
+        new_badges=new_badges,
+        course_completed=bool(learning_result and learning_result.get("completed_now")),
+        course_id=question_meta.course_id if question_meta else None,
     )
 
 

@@ -1,10 +1,9 @@
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../services/profile_service.dart';
 import '../Component/Component.dart';
 
 class Profile extends StatefulWidget {
@@ -50,37 +49,24 @@ class _ProfileState extends State<Profile> {
     _loadUserData();
   }
 
-  /// Loads the current user's profile data from Firestore.
+  /// Loads the current user's profile data through the backend.
   Future<void> _loadUserData() async {
     setState(() => _isLoading = true);
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        _emailController.text = user.email ?? '';
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
+      final profile = await ProfileService.instance.fetchProfile();
+      _emailController.text = profile.email;
 
-        if (doc.exists) {
-          final data = doc.data();
-          if (data != null) {
-            final fullName = data['fullName']?.toString().trim() ?? '';
-            if (fullName.isNotEmpty) {
-              _nameController.text = fullName;
-            } else {
-              final firstName = data['name']?.toString() ?? '';
-              final lastName = data['surname']?.toString() ?? '';
-              _nameController.text = [
-                firstName,
-                lastName,
-              ].where((item) => item.trim().isNotEmpty).join(' ');
-            }
-            _ageController.text = data['age']?.toString() ?? '';
-            _avatarImageProvider = _imageProviderFromAvatarData(data);
-          }
-        }
+      final fullName = profile.fullName?.trim() ?? '';
+      if (fullName.isNotEmpty) {
+        _nameController.text = fullName;
+      } else {
+        _nameController.text = [
+          profile.name ?? '',
+          profile.surname ?? '',
+        ].where((item) => item.trim().isNotEmpty).join(' ');
       }
+      _ageController.text = profile.age?.toString() ?? '';
+      _avatarImageProvider = _imageProviderFromAvatarData(profile.avatarData);
     } catch (e) {
       _showErrorSnackBar('Error loading profile: $e');
     } finally {
@@ -131,28 +117,24 @@ class _ProfileState extends State<Profile> {
     await _loadUserData();
   }
 
-  /// Saves updated personal info to Firestore.
+  /// Saves updated personal info through the backend.
   Future<void> _saveProfile() async {
     if (!_personalInfoKey.currentState!.validate()) return;
 
     setState(() => _isSavingProfile = true);
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'fullName': _nameController.text.trim(),
-          'name': _nameController.text.trim(),
-          'age': int.tryParse(_ageController.text.trim()),
-        }, SetOptions(merge: true));
+      await ProfileService.instance.updateProfile(
+        fullName: _nameController.text.trim(),
+        age: int.tryParse(_ageController.text.trim()),
+      );
 
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Profile updated successfully!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Profile updated successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
       }
     } catch (e) {
       _showErrorSnackBar('Error updating profile: $e');
@@ -167,27 +149,8 @@ class _ProfileState extends State<Profile> {
 
     setState(() => _isChangingPassword = true);
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null || user.email == null) {
-        _showErrorSnackBar('No email/password account is signed in.');
-        return;
-      }
-
       final currentPassword = _currentPasswordController.text.trim();
       final newPassword = _newPasswordController.text.trim();
-
-      // Re-authenticate with the current password first.
-      // If this fails, the password does not belong to the signed-in account.
-      try {
-        final credential = EmailAuthProvider.credential(
-          email: user.email!,
-          password: currentPassword,
-        );
-        await user.reauthenticateWithCredential(credential);
-      } on FirebaseAuthException catch (e) {
-        _showErrorSnackBar(_friendlyAuthError(e.code));
-        return;
-      }
 
       if (currentPassword == newPassword) {
         _showErrorSnackBar(
@@ -196,8 +159,10 @@ class _ProfileState extends State<Profile> {
         return;
       }
 
-      // Update password only after the current one is verified.
-      await user.updatePassword(newPassword);
+      await ProfileService.instance.changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
 
       _currentPasswordController.clear();
       _newPasswordController.clear();
@@ -211,32 +176,10 @@ class _ProfileState extends State<Profile> {
           ),
         );
       }
-    } on FirebaseAuthException catch (e) {
-      _showErrorSnackBar(_friendlyAuthError(e.code));
     } catch (e) {
       _showErrorSnackBar('Error changing password: $e');
     } finally {
       if (mounted) setState(() => _isChangingPassword = false);
-    }
-  }
-
-  String _friendlyAuthError(String code) {
-    switch (code) {
-      case 'wrong-password':
-      case 'invalid-credential':
-        return 'Incorrect current password.';
-      case 'requires-recent-login':
-        return 'Please sign in again before changing your password.';
-      case 'network-request-failed':
-        return 'Network error. Check your connection.';
-      case 'too-many-requests':
-        return 'Too many attempts. Please wait and try again.';
-      case 'weak-password':
-        return 'New password is too weak. Use at least 6 characters.';
-      case 'user-disabled':
-        return 'This account has been disabled.';
-      default:
-        return 'Something went wrong. Please try again.';
     }
   }
 

@@ -31,8 +31,10 @@ from app.api.routes import router
 # refactor settings and logger to utils for cleaner imports
 from app.affect.affect_router import router as affect_router
 from app.api.gamification_routes import router as gamification_router
+from app.api.learning_progress_routes import router as learning_progress_router
 from app.api.notifications import router as notifications_router
 from app.api.emotion_routes import router as emotion_router
+from app.api.profile_routes import router as profile_router
 from app.chat.routes import router as chat_router
 from app.utils.config import settings
 from app.utils.logger import logger
@@ -197,8 +199,10 @@ def get_vector_store_manager() -> VectorStoreManager:
 app.include_router(router)
 app.include_router(affect_router)
 app.include_router(gamification_router)
+app.include_router(learning_progress_router)
 app.include_router(notifications_router)
 app.include_router(emotion_router)
+app.include_router(profile_router)
 app.include_router(chat_router)
 
 

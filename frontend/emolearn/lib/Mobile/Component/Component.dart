@@ -4,10 +4,9 @@ import 'package:flutter/material.dart';
 export 'AppThemeProvider.dart';
 export 'AppLanguageProvider.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../services/profile_service.dart';
 import '../Course/FirebaseCourseScreen.dart';
 
 class MyText extends StatelessWidget {
@@ -520,22 +519,18 @@ class _AvatarPickerState extends State<AvatarPicker> {
   }
 
   Future<void> _loadCurrentAvatar() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null) {
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .get();
-      if (doc.exists) {
-        final data = doc.data() as Map<String, dynamic>;
-        setState(() {
-          if (data['avatarType'] == 'preset') {
-            selectedAvatarId = data['avatarValue'];
-          } else if (data['avatarType'] == 'custom') {
-            currentAvatarUrl = data['avatarValue'];
-          }
-        });
-      }
+    try {
+      final profile = await ProfileService.instance.fetchProfile();
+      if (!mounted) return;
+      setState(() {
+        if (profile.avatarType == 'preset') {
+          selectedAvatarId = profile.avatarValue;
+        } else if (profile.avatarType == 'custom') {
+          currentAvatarUrl = profile.avatarValue;
+        }
+      });
+    } catch (e) {
+      debugPrint('AvatarPicker: failed to load current avatar: $e');
     }
   }
 
@@ -557,20 +552,9 @@ class _AvatarPickerState extends State<AvatarPicker> {
     });
   }
 
-  // 💾 SAVE TO FIREBASE ONLY ON CONFIRM
+  // Save to the backend only on confirm.
   Future<void> _handleConfirm() async {
     debugPrint('AvatarPicker: _handleConfirm started');
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) {
-      debugPrint('AvatarPicker: No user logged in');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Error: User not logged in')),
-        );
-      }
-      return;
-    }
-
     if (localSelectedFile == null && selectedAvatarId == null) {
       debugPrint('AvatarPicker: Nothing selected, popping');
       Navigator.of(context).pop();
@@ -582,23 +566,26 @@ class _AvatarPickerState extends State<AvatarPicker> {
     try {
       if (localSelectedFile != null) {
         debugPrint('AvatarPicker: Uploading custom image...');
-        final url = await uploadToFirebase(localSelectedFile!).timeout(
+        final url = await encodeAvatarImage(localSelectedFile!).timeout(
           const Duration(seconds: 30),
           onTimeout: () => throw Exception('Upload timed out'),
         );
-        debugPrint('AvatarPicker: Upload success, saving to Firestore: $url');
-        await saveToFirestore(avatarType: 'custom', avatarValue: url).timeout(
+        debugPrint('AvatarPicker: Image encoded, saving through backend');
+        await ProfileService.instance.updateAvatar(
+          avatarType: 'custom',
+          avatarValue: url,
+        ).timeout(
           const Duration(seconds: 15),
-          onTimeout: () => throw Exception('Firestore save timed out'),
+          onTimeout: () => throw Exception('Avatar save timed out'),
         );
       } else if (selectedAvatarId != null) {
         debugPrint('AvatarPicker: Saving preset: $selectedAvatarId');
-        await saveToFirestore(
+        await ProfileService.instance.updateAvatar(
           avatarType: 'preset',
           avatarValue: selectedAvatarId!,
         ).timeout(
           const Duration(seconds: 15),
-          onTimeout: () => throw Exception('Firestore save timed out'),
+          onTimeout: () => throw Exception('Avatar save timed out'),
         );
       }
 
@@ -623,26 +610,11 @@ class _AvatarPickerState extends State<AvatarPicker> {
     }
   }
 
-  // ☁️ Upload photo to Firebase Storage
-  Future<String> uploadToFirebase(File file) async {
+  // Encode local image for the backend-backed avatar field.
+  Future<String> encodeAvatarImage(File file) async {
     final bytes = await file.readAsBytes();
     final base64Str = base64Encode(bytes);
     return 'data:image/jpeg;base64,$base64Str';
-  }
-
-  // 💾 Save choice to Firestore
-  Future<void> saveToFirestore({
-    required String avatarType,
-    required String avatarValue,
-  }) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) throw Exception('User not authenticated');
-
-    await FirebaseFirestore.instance.collection('users').doc(uid).set({
-      'avatarType': avatarType,
-      'avatarValue': avatarValue,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
   }
 
   // 🖼️ Display the currently selected avatar

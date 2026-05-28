@@ -179,7 +179,6 @@ Requirements:
     async def extract_course_package(self, document_id: str, text: str, filename: str) -> CourseMetadata:
         """Extract course metadata and starter questions in one HF call."""
         logger.info(f"Extracting course package | document_id={document_id}")
-
         try:
             prompt = self._build_course_package_prompt(text, filename)
             raw_output = await self._call_hf_api(prompt)
@@ -232,6 +231,44 @@ Requirements:
                 course_details=["General course content"],
                 starter_questions=[],
             )
+
+    async def increment_visitors(self, course_id: str) -> None:
+        """Increment the visitors count for a course."""
+        db = get_db()
+        try:
+            from firebase_admin import firestore
+            await db.collection("courses").document(course_id).set(
+                {"visitors_count": firestore.Increment(1)},
+                merge=True,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to increment visitors for {course_id}: {e}")
+
+    async def increment_learners(self, course_id: str, user_id: str) -> None:
+        """Increment the learners count for a course if the user is new."""
+        db = get_db()
+        try:
+            from firebase_admin import firestore
+            from datetime import datetime
+            learner_ref = db.collection("courses").document(course_id).collection("learners").document(user_id)
+
+            @firestore.transactional
+            def work(transaction):
+                snapshot = learner_ref.get(transaction=transaction)
+                if getattr(snapshot, "exists", False):
+                    return False
+                transaction.set(learner_ref, {"started_at": datetime.utcnow().isoformat()})
+                transaction.set(
+                    db.collection("courses").document(course_id),
+                    {"learners_count": firestore.Increment(1)},
+                    merge=True,
+                )
+                return True
+
+            transaction = db.transaction()
+            await asyncio.to_thread(work, transaction)
+        except Exception as e:
+            logger.warning(f"Failed to increment learners for {course_id}: {e}")
 
     async def extract_metadata(self, document_id: str, text: str, filename: str) -> CourseMetadata:
         """

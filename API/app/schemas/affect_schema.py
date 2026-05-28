@@ -71,6 +71,8 @@ class LogResponse(BaseModel):
     xp_total: int = Field(0, description="Total user XP after this action")
     level: int = Field(1, description="User level after this action")
     new_badges: list[str] = Field(default_factory=list, description="Badges unlocked by this action")
+    course_completed: bool = Field(False, description="True when this answer completed the course")
+    course_id: str | None = Field(None, description="Course updated by this action")
 
 
 # ── FER schemas ───────────────────────────────────────────────────────────────

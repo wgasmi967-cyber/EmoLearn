@@ -18,11 +18,14 @@ class MobileLayout extends StatefulWidget {
 class _MobileLayoutState extends State<MobileLayout> {
   int _selectedIndex = 0;
   int _homeActivationToken = 0;
+  int _myLearningActivationToken = 0;
 
   void _onItemTapped(int index) {
     setState(() {
       if (index == 0) {
         _homeActivationToken++;
+      } else if (index == 2) {
+        _myLearningActivationToken++;
       }
       _selectedIndex = index;
     });
@@ -39,7 +42,7 @@ class _MobileLayoutState extends State<MobileLayout> {
         homeActivationToken: _homeActivationToken,
       ),
       const CourseScreen(),
-      const MyLearningScreen(),
+      MyLearningScreen(activationToken: _myLearningActivationToken),
       const SearchScreen(),
       const SettingsScreen(),
     ];

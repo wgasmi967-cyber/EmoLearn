@@ -1,7 +1,8 @@
-import firebase_admin
-from firebase_admin import credentials, firestore
 import os
 from pathlib import Path
+
+import firebase_admin
+from firebase_admin import credentials, firestore
 
 _db = None
 
@@ -33,15 +34,20 @@ def _resolve_key_path() -> Path:
         "to the exact service-account file."
     )
 
+def ensure_firebase_app():
+    if not firebase_admin._apps:
+        cred = credentials.Certificate(str(_resolve_key_path()))
+        firebase_admin.initialize_app(cred)
+    return firebase_admin.get_app()
+
+
 def get_db():
     global _db
 
     if _db is not None:
         return _db
 
-    if not firebase_admin._apps:
-        cred = credentials.Certificate(str(_resolve_key_path()))
-        firebase_admin.initialize_app(cred)
+    ensure_firebase_app()
 
     _db = firestore.client()
     return _db

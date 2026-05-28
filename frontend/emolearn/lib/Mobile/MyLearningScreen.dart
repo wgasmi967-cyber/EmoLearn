@@ -9,7 +9,9 @@ import 'CourseScreen.dart';
 import '../services/my_learning_service.dart';
 
 class MyLearningScreen extends StatefulWidget {
-  const MyLearningScreen({super.key});
+  final int activationToken;
+
+  const MyLearningScreen({super.key, this.activationToken = 0});
 
   @override
   State<MyLearningScreen> createState() => _MyLearningScreenState();
@@ -19,6 +21,61 @@ enum _LearningFilter { all, inProgress, completed }
 
 class _MyLearningScreenState extends State<MyLearningScreen> {
   _LearningFilter _filter = _LearningFilter.all;
+  List<Map<String, dynamic>> _courses = const [];
+  bool _loading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCourses();
+  }
+
+  @override
+  void didUpdateWidget(covariant MyLearningScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activationToken != widget.activationToken) {
+      _loadCourses(showSkeleton: false);
+    }
+  }
+
+  Future<void> _loadCourses({bool showSkeleton = true}) async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      if (!mounted) return;
+      setState(() {
+        _courses = const [];
+        _loading = false;
+        _errorMessage = null;
+      });
+      return;
+    }
+
+    if (showSkeleton && mounted) {
+      setState(() {
+        _loading = true;
+        _errorMessage = null;
+      });
+    }
+
+    try {
+      final courses = await MyLearningService.instance.fetchUserCourses(
+        currentUser.uid,
+      );
+      if (!mounted) return;
+      setState(() {
+        _courses = courses;
+        _loading = false;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
 
   Color _progressColor(int value) {
     if (value >= 100) return const Color(0xFF10B981);
@@ -49,18 +106,12 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
     }
   }
 
-  List<QueryDocumentSnapshot<Map<String, dynamic>>> _applyFilter(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
-  ) {
+  List<Map<String, dynamic>> _applyFilter(List<Map<String, dynamic>> docs) {
     switch (_filter) {
       case _LearningFilter.inProgress:
-        return docs
-            .where((doc) => doc.data()['status'] == 'in_progress')
-            .toList();
+        return docs.where((doc) => doc['status'] == 'in_progress').toList();
       case _LearningFilter.completed:
-        return docs
-            .where((doc) => doc.data()['status'] == 'completed')
-            .toList();
+        return docs.where((doc) => doc['status'] == 'completed').toList();
       case _LearningFilter.all:
       default:
         return docs;
@@ -95,6 +146,7 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
       userId: userId,
       courseId: courseId,
     );
+    await _loadCourses(showSkeleton: false);
   }
 
   String _relativeTime(dynamic raw) {
@@ -136,7 +188,11 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState({bool completedOnly = false}) {
+    if (completedOnly) {
+      return _buildCompletedEmptyState();
+    }
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -210,6 +266,56 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
     );
   }
 
+  Widget _buildCompletedEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF10B981), Color(0xFF43E6C5)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: const Icon(
+                Icons.verified_rounded,
+                color: Colors.white,
+                size: 54,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'No course completed yet',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF141B34),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Answer 10 quiz questions in a course to mark it completed.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                color: const Color(0xFF5B6478),
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _filterChip(_LearningFilter value, String label) {
     final selected = _filter == value;
     return ChoiceChip(
@@ -232,11 +338,7 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
     );
   }
 
-  Widget _buildCard(
-    String userId,
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
-    final data = doc.data();
+  Widget _buildCard(String userId, Map<String, dynamic> data) {
     final title = (data['courseTitle'] ?? data['courseId'] ?? 'Untitled course')
         .toString();
     final category = (data['courseCategory'] ?? 'General').toString();
@@ -479,6 +581,51 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
     );
   }
 
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              color: Color(0xFFEF4444),
+              size: 46,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Could not load My Learning',
+              style: GoogleFonts.poppins(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF141B34),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage ?? 'Backend request failed.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: const Color(0xFF667085),
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () => _loadCourses(),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF6C63FF),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Try Again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentUser = FirebaseAuth.instance.currentUser;
@@ -498,51 +645,50 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
       ),
       body: currentUser == null
           ? _buildEmptyState()
-          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: MyLearningService.instance.watchUserCourses(
-                currentUser.uid,
+          : _loading
+          ? _buildLoadingSkeleton()
+          : _errorMessage != null
+          ? _buildErrorState()
+          : _buildCourseList(currentUser.uid),
+    );
+  }
+
+  Widget _buildCourseList(String userId) {
+    final docs = _applyFilter(_courses);
+
+    return RefreshIndicator(
+      onRefresh: () => _loadCourses(showSkeleton: false),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+        children: [
+          _buildFilterBar(),
+          const SizedBox(height: 12),
+          if (docs.isEmpty)
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.62,
+              child: _buildEmptyState(
+                completedOnly: _filter == _LearningFilter.completed,
               ),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return _buildLoadingSkeleton();
-                }
+            )
+          else
+            ...docs.map((doc) => _buildCard(userId, doc)),
+        ],
+      ),
+    );
+  }
 
-                final allDocs = snapshot.data?.docs ?? const [];
-                final docs = _applyFilter(allDocs);
-
-                if (docs.isEmpty) {
-                  return _buildEmptyState();
-                }
-
-                return RefreshIndicator(
-                  onRefresh: () async {
-                    setState(() {});
-                  },
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-                    children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _filterChip(_LearningFilter.all, 'All'),
-                            const SizedBox(width: 8),
-                            _filterChip(
-                              _LearningFilter.inProgress,
-                              'In Progress',
-                            ),
-                            const SizedBox(width: 8),
-                            _filterChip(_LearningFilter.completed, 'Completed'),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      ...docs.map((doc) => _buildCard(currentUser.uid, doc)),
-                    ],
-                  ),
-                );
-              },
-            ),
+  Widget _buildFilterBar() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _filterChip(_LearningFilter.all, 'All'),
+          const SizedBox(width: 8),
+          _filterChip(_LearningFilter.inProgress, 'In Progress'),
+          const SizedBox(width: 8),
+          _filterChip(_LearningFilter.completed, 'Completed'),
+        ],
+      ),
     );
   }
 }

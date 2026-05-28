@@ -36,10 +36,12 @@ from app.services.document_processor import DocumentProcessor
 from app.services.flashcard_service import get_flashcard_service
 from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry, infer_skill_from_question_text
+from app.services.course_service import CourseService
 from app.services.question_delivery_service import get_delivery_service
 from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
 from app.services.session_manager import SessionManager
 from app.services.gamification_service import get_gamification_service
+from app.services.learning_progress_service import get_learning_progress_service
 from app.utils.logger import logger
 
 
@@ -71,6 +73,25 @@ async def health_check():
     }
 
 
+@router.post("/courses/{course_id}/visitors/increment")
+async def increment_course_visitors(
+    course_id: str,
+    service: CourseService = Depends(get_course_service),
+):
+    await service.increment_visitors(course_id)
+    return {"status": "ok"}
+
+
+@router.post("/courses/{course_id}/learners/increment")
+async def increment_course_learners(
+    course_id: str,
+    user_id: str,
+    service: CourseService = Depends(get_course_service),
+):
+    await service.increment_learners(course_id, user_id)
+    return {"status": "ok"}
+
+
 @router.post(
     "/session/start",
     status_code=status.HTTP_200_OK,
@@ -100,10 +121,19 @@ async def session_start(
     )
 
     try:
-        gam_service = await get_gamification_service()
-        await gam_service.on_course_joined(request.user_id, request.course_id)
-    except Exception as gam_err:
-        logger.warning(f"Gamification course join failed (non-critical): {gam_err}")
+        learning_service = await get_learning_progress_service()
+        await learning_service.start_course(
+            user_id=request.user_id,
+            course_id=request.course_id,
+            module="quiz",
+            course_data={
+                "course_title": request.course_title or request.course_id,
+                "course_description": request.course_description or "",
+                "course_details": request.course_details,
+            },
+        )
+    except Exception as progress_err:
+        logger.warning(f"Learning progress course start failed (non-critical): {progress_err}")
 
     ks = await ks_service.get(request.user_id)
     if ks is None:
@@ -310,6 +340,8 @@ async def generate_classroom_pdf_flashcards(
     request: ClassroomPdfActionRequest,
 ) -> dict:
     flashcard_service = await get_flashcard_service()
+    learning_service = await get_learning_progress_service()
+
     metadata_override = None
     if request.course_title:
         metadata_override = CourseMetadata(
@@ -320,6 +352,21 @@ async def generate_classroom_pdf_flashcards(
             course_details=list(request.course_details or []),
             starter_questions=[],
         )
+
+    # Track in My Learning
+    try:
+        await learning_service.start_course(
+            user_id=request.user_id,
+            course_id=pdf_id,
+            module="flashcards",
+            course_data={
+                "course_title": request.course_title or pdf_id,
+                "course_description": request.course_description or "",
+                "course_details": list(request.course_details or []),
+            },
+        )
+    except Exception as progress_err:
+        logger.warning(f"Learning progress flashcard start failed (non-critical): {progress_err}")
 
     candidate_course_ids = [pdf_id]
     if classroom_id not in candidate_course_ids:
@@ -361,6 +408,8 @@ async def generate_classroom_pdf_summary(
     request: ClassroomPdfActionRequest,
 ) -> dict:
     summary_service = await get_course_summary_service()
+    learning_service = await get_learning_progress_service()
+
     metadata_override = None
     if request.course_title:
         metadata_override = CourseMetadata(
@@ -371,6 +420,21 @@ async def generate_classroom_pdf_summary(
             course_details=list(request.course_details or []),
             starter_questions=[],
         )
+
+    # Track in My Learning
+    try:
+        await learning_service.start_course(
+            user_id=request.user_id,
+            course_id=pdf_id,
+            module="summary",
+            course_data={
+                "course_title": request.course_title or pdf_id,
+                "course_description": request.course_description or "",
+                "course_details": list(request.course_details or []),
+            },
+        )
+    except Exception as progress_err:
+        logger.warning(f"Learning progress summary start failed (non-critical): {progress_err}")
 
     candidate_course_ids = [pdf_id]
     if classroom_id not in candidate_course_ids:

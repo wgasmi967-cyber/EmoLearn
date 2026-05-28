@@ -169,7 +169,8 @@ async def test_session_start_initializes_context(client):
     with patch("app.api.routes.SessionManager.initialize_session", new=AsyncMock(return_value=None)) as mock_init, \
          patch("app.api.routes.get_knowledge_state_service") as mock_ks_svc, \
          patch("app.api.routes.get_course_service") as mock_course_service, \
-         patch("app.api.routes.get_question_registry") as mock_registry:
+         patch("app.api.routes.get_question_registry") as mock_registry, \
+         patch("app.api.routes.get_learning_progress_service") as mock_learning_progress:
         mock_ks_svc.return_value = AsyncMock()
         mock_ks_svc.return_value.get = AsyncMock(return_value=mock_ks)
         mock_ks_svc.return_value._save = AsyncMock(return_value=True)
@@ -177,6 +178,8 @@ async def test_session_start_initializes_context(client):
         mock_course_service.return_value.get_metadata_from_firebase = AsyncMock(return_value=mock_course_schema)
         mock_registry.return_value = AsyncMock()
         mock_registry.return_value.seed_session_queue = AsyncMock(return_value=2)
+        mock_learning_progress.return_value = AsyncMock()
+        mock_learning_progress.return_value.start_course = AsyncMock(return_value={})
 
         response = await client.post(
             "/session/start",
@@ -193,6 +196,7 @@ async def test_session_start_initializes_context(client):
         assert data["status"] == "started"
         assert data["current_difficulty"] == "medium"
         assert data["queued_question_count"] == 2
+        mock_learning_progress.return_value.start_course.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -274,7 +278,9 @@ async def test_log_action_prepares_next_question(client):
          patch("app.RL.rl_state_builder.RLStateBuilder.extract_ks_metrics_for_policy") as mock_metrics, \
          patch("app.RL.rule_based_policy.RuleBasedPolicy.decide") as mock_policy, \
          patch("app.services.session_manager.SessionManager.log_rl_decision") as mock_log, \
-         patch("app.RL.action_executor.ActionExecutor.execute_action") as mock_execute:
+         patch("app.RL.action_executor.ActionExecutor.execute_action") as mock_execute, \
+         patch("app.affect.affect_router.get_gamification_service") as mock_gamification, \
+         patch("app.affect.affect_router.get_learning_progress_service") as mock_learning_progress:
         mock_registry.return_value = AsyncMock()
         mock_registry.return_value.get = AsyncMock(return_value=mock_question_meta)
         mock_ks_svc.return_value = AsyncMock()
@@ -285,6 +291,14 @@ async def test_log_action_prepares_next_question(client):
         mock_policy.return_value = {"difficulty": "medium", "question_type": "radio", "trigger_hint": False}
         mock_log.return_value = None
         mock_execute.return_value = {"question": {"question_id": "q3", "question": "Prepared question"}}
+        mock_gamification.return_value = AsyncMock()
+        mock_gamification.return_value.on_answer_submitted = AsyncMock(
+            return_value=MagicMock(xp_earned=10, xp_total=10, level=1, new_badges=[])
+        )
+        mock_learning_progress.return_value = AsyncMock()
+        mock_learning_progress.return_value.record_quiz_answer = AsyncMock(
+            return_value={"completed_now": True, "course_completion_xp": None}
+        )
 
         response = await client.post(
             "/affect/log/action",
@@ -303,6 +317,8 @@ async def test_log_action_prepares_next_question(client):
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "logged"
+        assert data["course_completed"] is True
+        assert data["course_id"] == "doc-123"
         mock_execute.assert_awaited()
 
 
