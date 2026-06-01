@@ -8,6 +8,7 @@ class GenerationLoadingScreen<T> extends StatefulWidget {
   final List<String> messages;
   final Future<T> Function() task;
   final Duration timeout;
+  final Duration successTransitionDelay;
   final String? cancelMessage;
 
   const GenerationLoadingScreen({
@@ -16,6 +17,7 @@ class GenerationLoadingScreen<T> extends StatefulWidget {
     required this.messages,
     required this.task,
     this.timeout = const Duration(seconds: 30),
+    this.successTransitionDelay = Duration.zero,
     this.cancelMessage,
   });
 
@@ -27,7 +29,6 @@ class GenerationLoadingScreen<T> extends StatefulWidget {
 class _GenerationLoadingScreenState<T> extends State<GenerationLoadingScreen<T>>
     with SingleTickerProviderStateMixin {
   static const Duration _messageInterval = Duration(seconds: 2);
-  static const Duration _successHold = Duration(milliseconds: 700);
 
   Timer? _messageTimer;
   int _messageIndex = 0;
@@ -75,12 +76,16 @@ class _GenerationLoadingScreenState<T> extends State<GenerationLoadingScreen<T>>
     try {
       final result = await widget.task().timeout(widget.timeout);
       if (!mounted || _canceled) return;
-      setState(() {
-        _loading = false;
-        _success = true;
-      });
-      await Future.delayed(_successHold);
-      if (!mounted || _canceled) return;
+
+      if (widget.successTransitionDelay > Duration.zero) {
+        setState(() {
+          _loading = false;
+          _success = true;
+        });
+        await Future.delayed(widget.successTransitionDelay);
+        if (!mounted || _canceled) return;
+      }
+
       Navigator.of(context).pop(result);
     } on TimeoutException {
       _setError(

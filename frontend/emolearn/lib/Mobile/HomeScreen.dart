@@ -1,22 +1,19 @@
 import 'dart:async';
-import 'dart:ui';
 import 'dart:convert';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/gamification_provider.dart';
 import '../providers/home_bootstrap_provider.dart';
 import '../models/player_state_model.dart';
 import '../services/dashboard_api_service.dart';
+import '../services/home_service.dart';
 import 'Component/Component.dart';
 import 'Component/AppThemeProvider.dart';
 import 'Chat/ChatScreen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'Settings/Dashboard.dart';
 import 'Pages/NotificationsScreen.dart';
 import 'Course/FirebaseCourseScreen.dart';
 import 'CourseScreen.dart';
-import 'Settings/Profile.dart';
 import 'Component/AppLanguageProvider.dart';
 
 // ─────────────────────────────────────────────
@@ -71,94 +68,52 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
   static const double _headerExpandedHeight = 0.3;
   Map<String, dynamic>? _userData;
   bool _isLoadingUser = true;
-  static const Duration _userDocTimeout = Duration(seconds: 10);
-  static const Duration _cacheTimeout = Duration(milliseconds: 800);
 
   @override
   void initState() {
     super.initState();
     final bootstrap = context.read<HomeBootstrapProvider>();
-    if (bootstrap.userData != null) {
-      _userData = bootstrap.userData;
-      _isLoadingUser = false;
-    } else {
-      _loadUserData();
-    }
+    _userData = bootstrap.userData;
+    _isLoadingUser = bootstrap.userData == null && !bootstrap.hasBootstrapData;
     _scrollController.addListener(() {
       // Logic for scroll if needed, but no setState if not used in build
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _loadUserData();
       setState(() => _animateIn = true);
     });
   }
 
-  Future<void> _loadUserData() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      try {
-        debugPrint('HOME: loading user data for ${user.uid}');
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get()
-            .timeout(_userDocTimeout);
-        if (mounted) {
-          setState(() {
-            _userData = doc.data();
-            _isLoadingUser = false;
-          });
-        }
-        debugPrint('HOME: user data loaded');
-      } on TimeoutException catch (e) {
-        debugPrint('HOME: user data timeout: $e');
-        try {
-          final cached = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get(const GetOptions(source: Source.cache))
-              .timeout(_cacheTimeout);
-          debugPrint('HOME: user data cache fallback loaded');
-          if (mounted) {
-            setState(() {
-              _userData = cached.data();
-              _isLoadingUser = false;
-            });
-          }
-          return;
-        } catch (cacheError) {
-          debugPrint('HOME: user data cache fallback failed: $cacheError');
-        }
-        if (mounted) {
-          setState(() => _isLoadingUser = false);
-        }
-      } catch (e) {
-        debugPrint('Error loading user data: $e');
-        try {
-          final cached = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get(const GetOptions(source: Source.cache))
-              .timeout(_cacheTimeout);
-          debugPrint('HOME: user data cache fallback loaded after error');
-          if (mounted) {
-            setState(() {
-              _userData = cached.data();
-              _isLoadingUser = false;
-            });
-          }
-          return;
-        } catch (cacheError) {
-          debugPrint('HOME: user data cache fallback failed: $cacheError');
-        }
-        if (mounted) {
-          setState(() => _isLoadingUser = false);
-        }
+  Future<void> _loadUserData({bool force = false}) async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      if (mounted) setState(() => _isLoadingUser = false);
+      return;
+    }
+
+    final bootstrap = context.read<HomeBootstrapProvider>();
+    if (bootstrap.userData == null && !bootstrap.hasBootstrapData && mounted) {
+      setState(() => _isLoadingUser = true);
+    }
+
+    try {
+      if (force) {
+        await Future.wait([
+          bootstrap.refresh(userId: currentUser.uid),
+          context.read<GamificationProvider>().refreshFromBackend(),
+        ]);
+      } else {
+        await bootstrap.preloadForUser(currentUser.uid);
       }
-    } else {
-      if (mounted) {
-        setState(() => _isLoadingUser = false);
-      }
+      if (!mounted) return;
+      setState(() {
+        _userData = bootstrap.userData;
+        _isLoadingUser = false;
+      });
+    } catch (e) {
+      debugPrint('HOME: backend user data load failed: $e');
+      if (mounted) setState(() => _isLoadingUser = false);
     }
   }
 
@@ -167,6 +122,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.homeActivationToken != widget.homeActivationToken) {
       _replayEntranceAnimation();
+      _loadUserData(force: true);
     }
   }
 
@@ -187,15 +143,14 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
 
   Widget _buildUserAvatar(double radius, {Map<String, dynamic>? userData}) {
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
-    final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null && userData == null) {
+    if (userData == null) {
       return CircleAvatar(
         radius: radius,
         backgroundColor: appColors.primaryColor,
         child: Icon(Icons.person, color: Colors.white, size: radius * 0.6),
       );
     }
-    final data = userData ?? {};
+    final data = userData;
     final avatarType = data['avatarType'];
     final avatarValue = data['avatarValue'];
 
@@ -234,8 +189,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     required FontWeight fontWeight,
     Map<String, dynamic>? userData,
   }) {
-    final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null && userData == null) {
+    if (userData == null) {
       return Text(
         'Guest',
         style: TextStyle(
@@ -247,7 +201,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
     }
 
     String displayName = 'User';
-    final data = userData ?? {};
+    final data = userData;
     final fullName = data['fullName']?.toString().trim() ?? '';
     if (fullName.isNotEmpty) {
       displayName = fullName;
@@ -337,8 +291,6 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
   @override
   Widget build(BuildContext context) {
     final User? currentUser = FirebaseAuth.instance.currentUser;
-    final double width = MediaQuery.of(context).size.width;
-    final double height = MediaQuery.of(context).size.height;
     final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
     final languageProvider = Provider.of<AppLanguageProvider>(context);
 
@@ -369,7 +321,7 @@ class _CreativeMindScreenState extends State<CreativeMindScreen> {
                       context,
                       MaterialPageRoute(
                         builder: (context) =>
-                            ChatScreen(userId: currentUser?.uid ?? 'guest'),
+                            ChatScreen(userId: currentUser.uid),
                       ),
                     );
                   },
@@ -503,12 +455,18 @@ class _Header extends StatelessWidget {
               _RecentCourseSection(
                 currentUserId: currentUserId,
                 initialRecentCourse: bootstrap.recentCourse,
+                initialFavoriteKeys: bootstrap.favoriteCourseKeys,
+                isLoading: bootstrap.isLoading,
+                error: bootstrap.error,
               ),
               const SizedBox(height: 16),
               MyText(text: languageProvider.translate('explore')),
               const SizedBox(height: 6),
               _ExploreCoursesSection(
                 onViewMoreCourses: onViewMoreCourses,
+                initialFavoriteKeys: bootstrap.favoriteCourseKeys,
+                isLoading: bootstrap.isLoading,
+                error: bootstrap.error,
                 initialCourses:
                     bootstrap.isLoading && bootstrap.exploreCourses.isEmpty
                     ? null
@@ -598,10 +556,16 @@ class _WrongTipCardState extends State<_WrongTipCard> {
 class _RecentCourseSection extends StatefulWidget {
   final String? currentUserId;
   final Map<String, dynamic>? initialRecentCourse;
+  final Set<String> initialFavoriteKeys;
+  final bool isLoading;
+  final String? error;
 
   const _RecentCourseSection({
     required this.currentUserId,
     this.initialRecentCourse,
+    this.initialFavoriteKeys = const <String>{},
+    this.isLoading = false,
+    this.error,
   });
 
   @override
@@ -609,38 +573,25 @@ class _RecentCourseSection extends StatefulWidget {
 }
 
 class _RecentCourseSectionState extends State<_RecentCourseSection> {
-  static const Duration _recentTimeout = Duration(seconds: 10);
-  static const Duration _cacheTimeout = Duration(milliseconds: 800);
-  Future<Map<String, dynamic>?>? _recentCourseFuture;
   Map<String, dynamic>? _prefetchedRecentCourse;
-  final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
-  _favFutures = {};
+  late Set<String> _favoriteKeys;
 
   @override
   void initState() {
     super.initState();
     _prefetchedRecentCourse = widget.initialRecentCourse;
-    _updateRecentCourseFuture();
+    _favoriteKeys = Set<String>.from(widget.initialFavoriteKeys);
   }
 
   @override
   void didUpdateWidget(covariant _RecentCourseSection oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialFavoriteKeys != widget.initialFavoriteKeys) {
+      _favoriteKeys = Set<String>.from(widget.initialFavoriteKeys);
+    }
     if (oldWidget.currentUserId != widget.currentUserId ||
         oldWidget.initialRecentCourse != widget.initialRecentCourse) {
       _prefetchedRecentCourse = widget.initialRecentCourse;
-      _updateRecentCourseFuture();
-      _favFutures.clear();
-    }
-  }
-
-  void _updateRecentCourseFuture() {
-    if (_prefetchedRecentCourse != null) {
-      _recentCourseFuture = null;
-    } else if (widget.currentUserId == null) {
-      _recentCourseFuture = null;
-    } else {
-      _recentCourseFuture = _loadRecentCourse();
     }
   }
 
@@ -650,135 +601,45 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
         .toString();
     final courseKey = (recent['course_id'] ?? sourceDocId).toString();
     final canFavorite = currentUserId != null && courseKey.isNotEmpty;
+    final isFavorite = _favoriteKeys.contains(courseKey);
 
-    final favFuture = canFavorite
-        ? _favFutures.putIfAbsent(
-            courseKey,
-            () => _favoriteDocRef(
-              uid: currentUserId!,
+    return FirebaseCourseCard(
+      courseData: recent,
+      docId: sourceDocId,
+      showFavorite: canFavorite,
+      isFavorite: isFavorite,
+      onFavoriteTap: canFavorite
+          ? () => _toggleFavorite(
+              context: context,
               courseKey: courseKey,
-            ).get(),
-          )
-        : null;
-
-    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      future: favFuture,
-      builder: (context, favoriteSnapshot) {
-        final isFavorite = favoriteSnapshot.data?.exists == true;
-        return FirebaseCourseCard(
-          courseData: recent,
-          docId: sourceDocId,
-          showFavorite: canFavorite,
-          isFavorite: isFavorite,
-          onFavoriteTap: canFavorite
-              ? () => _toggleFavorite(
-                  context: context,
-                  courseKey: courseKey,
-                  isFavorite: isFavorite,
-                  data: recent,
-                  sourceDocId: sourceDocId,
-                )
-              : null,
-          onTap: sourceDocId.isEmpty
-              ? null
-              : () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => FirebaseCourseDetailScreen(
-                        docId: sourceDocId,
-                        courseData: recent,
-                      ),
-                    ),
-                  );
-                },
-        );
-      },
+              isFavorite: isFavorite,
+              data: recent,
+              sourceDocId: sourceDocId,
+            )
+          : null,
+      onTap: sourceDocId.isEmpty
+          ? null
+          : () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => FirebaseCourseDetailScreen(
+                    docId: sourceDocId,
+                    courseData: recent,
+                  ),
+                ),
+              );
+            },
     );
   }
 
   Future<Map<String, dynamic>?> _loadRecentCourse() async {
-    debugPrint('HOME_RECENT: loading recent course');
-    DocumentSnapshot<Map<String, dynamic>> userDoc;
-    try {
-      userDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.currentUserId)
-          .get()
-          .timeout(_recentTimeout);
-    } on TimeoutException catch (e) {
-      debugPrint('HOME_RECENT: timeout, fallback to cache: $e');
-      userDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.currentUserId)
-          .get(const GetOptions(source: Source.cache))
-          .timeout(_cacheTimeout);
-    }
-
-    final recent = (userDoc.data()?['Recent_Course'] is Map)
-        ? Map<String, dynamic>.from(userDoc.data()!['Recent_Course'] as Map)
-        : null;
-
-    if (recent == null) return null;
-
-    final sourceDocId = (recent['source_doc_id'] ?? recent['course_id'] ?? '')
-        .toString();
-    if (sourceDocId.isEmpty) return recent;
-
-    try {
-      DocumentSnapshot<Map<String, dynamic>> courseDoc;
-      try {
-        courseDoc = await FirebaseFirestore.instance
-            .collection('courses')
-            .doc(sourceDocId)
-            .get()
-            .timeout(_recentTimeout);
-      } on TimeoutException {
-        debugPrint('HOME_RECENT: source course timeout, fallback to cache');
-        courseDoc = await FirebaseFirestore.instance
-            .collection('courses')
-            .doc(sourceDocId)
-            .get(const GetOptions(source: Source.cache))
-            .timeout(_cacheTimeout);
-      }
-      final courseData = courseDoc.data();
-      if (courseData == null) return recent;
-
-      final merged = Map<String, dynamic>.from(recent);
-      merged['course_details'] = courseData['course_details'] is List
-          ? courseData['course_details']
-          : courseData['details'] is List
-          ? courseData['details']
-          : recent['course_details'] is List
-          ? recent['course_details']
-          : const [];
-      merged['starter_questions'] = courseData['starter_questions'] is List
-          ? courseData['starter_questions']
-          : recent['starter_questions'] is List
-          ? recent['starter_questions']
-          : const [];
-      merged['course_title'] ??=
-          courseData['course_title'] ?? courseData['title'];
-      merged['course_instructor'] ??=
-          courseData['course_instructor'] ?? courseData['instructor'];
-      merged['course_description'] ??=
-          courseData['course_description'] ?? courseData['description'];
-      return merged;
-    } catch (e) {
-      debugPrint('Error loading recent course source details: $e');
-      return recent;
-    }
-  }
-
-  DocumentReference<Map<String, dynamic>> _favoriteDocRef({
-    required String uid,
-    required String courseKey,
-  }) {
-    return FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('Favorite_Courses')
-        .doc(courseKey);
+    debugPrint('HOME_RECENT: refreshing home snapshot');
+    final bootstrap = context.read<HomeBootstrapProvider>();
+    await bootstrap.refresh(userId: widget.currentUserId);
+    if (!mounted) return null;
+    setState(() => _favoriteKeys = bootstrap.favoriteCourseKeys);
+    return bootstrap.recentCourse;
   }
 
   Future<void> _toggleFavorite({
@@ -788,34 +649,18 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
     required Map<String, dynamic> data,
     required String sourceDocId,
   }) async {
-    final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null) return;
-
-    final docRef = _favoriteDocRef(uid: currentUser.uid, courseKey: courseKey);
-
+    final bootstrap = context.read<HomeBootstrapProvider>();
     try {
-      if (isFavorite) {
-        await docRef.delete();
-      } else {
-        await docRef.set({
-          'course_id': (data['course_id'] ?? sourceDocId).toString(),
-          'source_doc_id': sourceDocId,
-          'course_title':
-              (data['course_title'] ?? data['title'] ?? 'Untitled course')
-                  .toString(),
-          'course_instructor':
-              (data['course_instructor'] ?? 'Unknown instructor').toString(),
-          'course_description': (data['course_description'] ?? '').toString(),
-          'course_details': data['course_details'] is List
-              ? data['course_details']
-              : const [],
-          'starter_questions': data['starter_questions'] is List
-              ? data['starter_questions']
-              : const [],
-          'extracted_at': (data['extracted_at'] ?? '').toString(),
-          'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
+      final nextKeys = isFavorite
+          ? await HomeService.instance.deleteFavorite(courseKey)
+          : await HomeService.instance.addFavorite(
+              courseKey: courseKey,
+              courseData: data,
+              sourceDocId: sourceDocId,
+            );
+      if (!mounted) return;
+      setState(() => _favoriteKeys = nextKeys);
+      bootstrap.replaceFavoriteKeys(nextKeys);
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(
@@ -846,69 +691,56 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
       return _buildRecentCourseContent(_prefetchedRecentCourse!);
     }
 
-    return FutureBuilder<Map<String, dynamic>?>(
-      future: _recentCourseFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Center(child: CircularProgressIndicator()),
-          );
-        }
+    if (widget.isLoading) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Center(child: CircularProgressIndicator()),
+      );
+    }
 
-        if (snapshot.hasError) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+    if (widget.error != null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Could not load recent course.',
+              style: TextStyle(color: Colors.redAccent),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Could not load recent course.',
-                  style: TextStyle(color: Colors.redAccent),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _recentCourseFuture = _loadRecentCourse();
-                    });
-                  },
-                  child: const Text('Retry'),
-                ),
-              ],
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () {
+                _loadRecentCourse();
+              },
+              child: const Text('Retry'),
             ),
-          );
-        }
+          ],
+        ),
+      );
+    }
 
-        final recent = snapshot.data;
-
-        if (recent == null) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Text(
-              'No recent course yet. Start a quiz to add one.',
-              style: TextStyle(color: Colors.grey),
-            ),
-          );
-        }
-
-        return _buildRecentCourseContent(recent);
-      },
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Text(
+        'No recent course yet. Start a quiz to add one.',
+        style: TextStyle(color: Colors.grey),
+      ),
     );
   }
 }
@@ -916,58 +748,53 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
 class _ExploreCoursesSection extends StatefulWidget {
   final VoidCallback? onViewMoreCourses;
   final List<Map<String, dynamic>>? initialCourses;
+  final Set<String> initialFavoriteKeys;
+  final bool isLoading;
+  final String? error;
 
-  const _ExploreCoursesSection({this.onViewMoreCourses, this.initialCourses});
+  const _ExploreCoursesSection({
+    this.onViewMoreCourses,
+    this.initialCourses,
+    this.initialFavoriteKeys = const <String>{},
+    this.isLoading = false,
+    this.error,
+  });
 
   @override
   State<_ExploreCoursesSection> createState() => _ExploreCoursesSectionState();
 }
 
 class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
-  static const Duration _coursesTimeout = Duration(seconds: 10);
-  static const Duration _cacheTimeout = Duration(milliseconds: 800);
-  Future<QuerySnapshot<Map<String, dynamic>>>? _coursesFuture;
   List<Map<String, dynamic>>? _prefetchedCourses;
-  final Map<String, Future<DocumentSnapshot<Map<String, dynamic>>>>
-  _favFutures = {};
+  late Set<String> _favoriteKeys;
 
   @override
   void initState() {
     super.initState();
     _prefetchedCourses = widget.initialCourses;
-    _coursesFuture = _loadCourses();
+    _favoriteKeys = Set<String>.from(widget.initialFavoriteKeys);
   }
 
   @override
   void didUpdateWidget(covariant _ExploreCoursesSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialCourses != widget.initialCourses) {
+    if (oldWidget.initialCourses != widget.initialCourses ||
+        oldWidget.initialFavoriteKeys != widget.initialFavoriteKeys) {
       _prefetchedCourses = widget.initialCourses;
-      _favFutures.clear();
+      _favoriteKeys = Set<String>.from(widget.initialFavoriteKeys);
     }
   }
 
-  Future<QuerySnapshot<Map<String, dynamic>>> _loadCourses() async {
-    debugPrint('HOME_EXPLORE: loading courses');
-    try {
-      return await FirebaseFirestore.instance
-          .collection('courses')
-          .limit(10)
-          .get()
-          .timeout(_coursesTimeout);
-    } on TimeoutException catch (e) {
-      debugPrint('HOME_EXPLORE: timeout, fallback to cache: $e');
-      return FirebaseFirestore.instance
-          .collection('courses')
-          .limit(10)
-          .get(const GetOptions(source: Source.cache))
-          .timeout(_cacheTimeout);
-    }
+  Future<List<Map<String, dynamic>>> _loadCourses() async {
+    debugPrint('HOME_EXPLORE: refreshing home snapshot');
+    final bootstrap = context.read<HomeBootstrapProvider>();
+    await bootstrap.refresh();
+    if (!mounted) return const [];
+    setState(() => _favoriteKeys = bootstrap.favoriteCourseKeys);
+    return bootstrap.exploreCourses;
   }
 
   Widget _buildCoursesList(List<Map<String, dynamic>> courses) {
-    final currentUser = FirebaseAuth.instance.currentUser;
-
     if (courses.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 8),
@@ -985,7 +812,7 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
           final docId = (data['docId'] ?? data['course_id'] ?? '').toString();
           final courseKey = (data['course_id'] ?? docId).toString();
 
-          if (currentUser == null || courseKey.isEmpty) {
+          if (courseKey.isEmpty) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: FirebaseCourseCard(
@@ -996,33 +823,21 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
             );
           }
 
-          final favFuture = _favFutures.putIfAbsent(
-            courseKey,
-            () => _favoriteDocRef(
-              uid: currentUser.uid,
-              courseKey: courseKey,
-            ).get(),
-          );
+          final isFavorite = _favoriteKeys.contains(courseKey);
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              future: favFuture,
-              builder: (context, favoriteSnapshot) {
-                final isFavorite = favoriteSnapshot.data?.exists == true;
-                return FirebaseCourseCard(
-                  courseData: data,
-                  docId: docId,
-                  isFavorite: isFavorite,
-                  onFavoriteTap: () => _toggleFavorite(
-                    context: context,
-                    courseKey: courseKey,
-                    isFavorite: isFavorite,
-                    data: data,
-                    sourceDocId: docId,
-                  ),
-                );
-              },
+            child: FirebaseCourseCard(
+              courseData: data,
+              docId: docId,
+              isFavorite: isFavorite,
+              onFavoriteTap: () => _toggleFavorite(
+                context: context,
+                courseKey: courseKey,
+                isFavorite: isFavorite,
+                data: data,
+                sourceDocId: docId,
+              ),
             ),
           );
         }),
@@ -1053,17 +868,6 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
     );
   }
 
-  DocumentReference<Map<String, dynamic>> _favoriteDocRef({
-    required String uid,
-    required String courseKey,
-  }) {
-    return FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('Favorite_Courses')
-        .doc(courseKey);
-  }
-
   Future<void> _toggleFavorite({
     required BuildContext context,
     required String courseKey,
@@ -1071,34 +875,18 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
     required Map<String, dynamic> data,
     required String sourceDocId,
   }) async {
-    final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null) return;
-
-    final docRef = _favoriteDocRef(uid: currentUser.uid, courseKey: courseKey);
-
+    final bootstrap = context.read<HomeBootstrapProvider>();
     try {
-      if (isFavorite) {
-        await docRef.delete();
-      } else {
-        await docRef.set({
-          'course_id': (data['course_id'] ?? sourceDocId).toString(),
-          'source_doc_id': sourceDocId,
-          'course_title':
-              (data['course_title'] ?? data['title'] ?? 'Untitled course')
-                  .toString(),
-          'course_instructor':
-              (data['course_instructor'] ?? 'Unknown instructor').toString(),
-          'course_description': (data['course_description'] ?? '').toString(),
-          'course_details': data['course_details'] is List
-              ? data['course_details']
-              : const [],
-          'starter_questions': data['starter_questions'] is List
-              ? data['starter_questions']
-              : const [],
-          'extracted_at': (data['extracted_at'] ?? '').toString(),
-          'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
+      final nextKeys = isFavorite
+          ? await HomeService.instance.deleteFavorite(courseKey)
+          : await HomeService.instance.addFavorite(
+              courseKey: courseKey,
+              courseData: data,
+              sourceDocId: sourceDocId,
+            );
+      if (!mounted) return;
+      setState(() => _favoriteKeys = nextKeys);
+      bootstrap.replaceFavoriteKeys(nextKeys);
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(
@@ -1109,53 +897,39 @@ class _ExploreCoursesSectionState extends State<_ExploreCoursesSection> {
 
   @override
   Widget build(BuildContext context) {
-    final appColors = Provider.of<AppThemeProvider>(context).currentTheme;
-
     if (_prefetchedCourses != null) {
       return _buildCoursesList(_prefetchedCourses!);
     }
 
-    return FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      future: _coursesFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
+    if (widget.isLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
 
-        if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Could not load courses.',
-                  style: TextStyle(color: Colors.redAccent),
-                ),
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _coursesFuture = _loadCourses();
-                    });
-                  },
-                  child: const Text('Retry'),
-                ),
-              ],
+    if (widget.error != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Could not load courses.',
+              style: TextStyle(color: Colors.redAccent),
             ),
-          );
-        }
+            TextButton(
+              onPressed: () {
+                _loadCourses();
+              },
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
 
-        final docs = snapshot.data?.docs ?? const [];
-        return _buildCoursesList(
-          docs
-              .map((doc) => <String, dynamic>{...doc.data(), 'docId': doc.id})
-              .toList(),
-        );
-      },
-    );
+    return _buildCoursesList(const []);
   }
 }
 

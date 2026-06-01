@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../models/course_category.dart';
 import 'Course/FirebaseCourseScreen.dart';
 import 'CourseScreen.dart';
 import '../services/my_learning_service.dart';
@@ -113,7 +114,6 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
       case _LearningFilter.completed:
         return docs.where((doc) => doc['status'] == 'completed').toList();
       case _LearningFilter.all:
-      default:
         return docs;
     }
   }
@@ -169,7 +169,7 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
       itemCount: 4,
-      itemBuilder: (_, __) {
+      itemBuilder: (context, index) {
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Shimmer.fromColors(
@@ -318,30 +318,54 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
 
   Widget _filterChip(_LearningFilter value, String label) {
     final selected = _filter == value;
-    return ChoiceChip(
-      selected: selected,
-      label: Text(
-        label,
-        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () {
+          setState(() {
+            _filter = value;
+          });
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 46),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF6C63FF) : const Color(0xFFF1F3F8),
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF6C63FF).withValues(alpha: 0.22),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : const [],
+          ),
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.visible,
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : const Color(0xFF141B34),
+              ),
+            ),
+          ),
+        ),
       ),
-      onSelected: (_) {
-        setState(() {
-          _filter = value;
-        });
-      },
-      selectedColor: const Color(0xFF6C63FF),
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : const Color(0xFF141B34),
-      ),
-      backgroundColor: const Color(0xFFF1F3F8),
-      side: BorderSide.none,
     );
   }
 
   Widget _buildCard(String userId, Map<String, dynamic> data) {
     final title = (data['courseTitle'] ?? data['courseId'] ?? 'Untitled course')
         .toString();
-    final category = (data['courseCategory'] ?? 'General').toString();
+    final category = courseCategoryLabel(data);
     final thumbnail = (data['courseThumbnail'] ?? '').toString();
     final status = (data['status'] ?? 'not_started').toString();
     final progress = ((data['overall_progress_percent'] ?? 0) as num)
@@ -401,7 +425,8 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
                               width: 64,
                               height: 64,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => _thumbFallback(),
+                              errorBuilder: (context, error, stackTrace) =>
+                                  _thumbFallback(),
                             )
                           : _thumbFallback(),
                     ),
@@ -678,16 +703,22 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
   }
 
   Widget _buildFilterBar() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _filterChip(_LearningFilter.all, 'All'),
-          const SizedBox(width: 8),
-          _filterChip(_LearningFilter.inProgress, 'In Progress'),
-          const SizedBox(width: 8),
-          _filterChip(_LearningFilter.completed, 'Completed'),
-        ],
+    return SizedBox(
+      height: 46,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: 3,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          switch (index) {
+            case 0:
+              return _filterChip(_LearningFilter.all, 'All');
+            case 1:
+              return _filterChip(_LearningFilter.inProgress, 'In Progress');
+            default:
+              return _filterChip(_LearningFilter.completed, 'Completed');
+          }
+        },
       ),
     );
   }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +9,7 @@ import 'package:shimmer/shimmer.dart';
 import '../../auth/LoginPage.dart';
 import '../../Mobile/Settings/Dashboard.dart';
 import '../../providers/home_bootstrap_provider.dart';
+import '../../providers/onboarding_provider.dart';
 import '../Component/AppThemeProvider.dart';
 import '../OnboardingGate.dart';
 import '../../services/inapp_notification_handler.dart';
@@ -24,8 +23,6 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
-  static const Duration _splashDecisionTimeout = Duration(seconds: 6);
-
   late AnimationController _controller;
   late AnimationController _floatController;
   late Animation<double> _fadeAnimation;
@@ -90,28 +87,22 @@ class _SplashScreenState extends State<SplashScreen>
     }
 
     final bootstrapProvider = context.read<HomeBootstrapProvider>();
+    final onboardingProvider = context.read<OnboardingProvider>();
     final tasks = <Future<void>>[];
 
     if (initialUser != null) {
       tasks.add(bootstrapProvider.preloadForUser(initialUser.uid));
+      tasks.add(onboardingProvider.initialize());
     }
 
     if (kDebugMode) {
-      debugPrint(
-        'SPLASH_TIMING: preloads=${tasks.length}',
-      );
+      debugPrint('SPLASH_TIMING: preloads=${tasks.length}');
     }
 
     if (tasks.isNotEmpty) {
       final preloadWatch = Stopwatch()..start();
       try {
-        await Future.wait(tasks).timeout(_splashDecisionTimeout);
-      } on TimeoutException {
-        if (kDebugMode) {
-          debugPrint(
-            'SPLASH_TIMING: preload timed out after ${_splashDecisionTimeout.inSeconds}s',
-          );
-        }
+        await Future.wait(tasks);
       } catch (e) {
         if (kDebugMode) {
           debugPrint('SPLASH_TIMING: preload failed: $e');
@@ -141,7 +132,7 @@ class _SplashScreenState extends State<SplashScreen>
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
-        transitionDuration: const Duration(milliseconds: 500),
+        transitionDuration: const Duration(milliseconds: 250),
       ),
     );
 
@@ -307,7 +298,6 @@ class _AnimatedBlob extends StatefulWidget {
   final Duration duration;
 
   const _AnimatedBlob({
-    super.key,
     required this.color,
     required this.size,
     required this.duration,

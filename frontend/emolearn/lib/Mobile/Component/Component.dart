@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 export 'AppThemeProvider.dart';
 export 'AppLanguageProvider.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../models/course_category.dart';
 import '../../services/profile_service.dart';
 import '../Course/FirebaseCourseScreen.dart';
 
@@ -33,7 +33,7 @@ class MyText extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style:TextStyle(
+      style: TextStyle(
         fontSize: size,
         fontWeight: fontWeight ?? FontWeight.w700,
         fontStyle: fontStyle ?? FontStyle.italic,
@@ -62,7 +62,8 @@ class ProgressSection extends StatelessWidget {
   final bool label;
   final double progress;
 
-  const ProgressSection({super.key, 
+  const ProgressSection({
+    super.key,
     required this.progress,
     this.color,
     this.label = false,
@@ -227,10 +228,7 @@ class Progressor extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           description,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ],
     );
@@ -246,6 +244,7 @@ class StandardCourseCard extends StatelessWidget {
   final String description;
   final int topicsCount;
   final int? starterQuestionsCount;
+  final CourseCategory? category;
   final bool isFavorite;
   final bool showFavorite;
   final VoidCallback? onTap;
@@ -259,6 +258,7 @@ class StandardCourseCard extends StatelessWidget {
     required this.description,
     required this.topicsCount,
     this.starterQuestionsCount,
+    this.category,
     this.isFavorite = false,
     this.showFavorite = true,
     this.onTap,
@@ -332,6 +332,10 @@ class StandardCourseCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+            if (category != null) ...[
+              const SizedBox(height: 8),
+              CourseCategoryBadge(category: category!),
+            ],
             if (description.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
@@ -353,11 +357,77 @@ class StandardCourseCard extends StatelessWidget {
                   chip,
                 ],
                 const Spacer(),
-                Icon(Icons.chevron_right, color: Colors.grey.shade400, size: 20),
+                Icon(
+                  Icons.chevron_right,
+                  color: Colors.grey.shade400,
+                  size: 20,
+                ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class CourseCategoryBadge extends StatelessWidget {
+  final CourseCategory category;
+
+  const CourseCategoryBadge({super.key, required this.category});
+
+  (Color, Color, IconData) _visuals() {
+    switch (category) {
+      case CourseCategory.language:
+        return (
+          const Color(0xFFE0E7FF),
+          const Color(0xFF4338CA),
+          Icons.translate_rounded,
+        );
+      case CourseCategory.science:
+        return (
+          const Color(0xFFE0F2FE),
+          const Color(0xFF0369A1),
+          Icons.science_rounded,
+        );
+      case CourseCategory.art:
+        return (
+          const Color(0xFFFCE7F3),
+          const Color(0xFFBE185D),
+          Icons.palette_rounded,
+        );
+      case CourseCategory.technology:
+        return (
+          const Color(0xFFDCFCE7),
+          const Color(0xFF15803D),
+          Icons.memory_rounded,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (background, foreground, icon) = _visuals();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: foreground),
+          const SizedBox(width: 6),
+          Text(
+            category.label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: foreground,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -386,19 +456,19 @@ class FirebaseCourseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = (courseData['course_title'] ??
-            courseData['title'] ??
-            'Untitled course')
+    final title =
+        (courseData['course_title'] ?? courseData['title'] ?? 'Untitled course')
+            .toString();
+    final instructor = (courseData['course_instructor'] ?? 'Unknown instructor')
         .toString();
-    final instructor =
-        (courseData['course_instructor'] ?? 'Unknown instructor').toString();
     final description = (courseData['course_description'] ?? '').toString();
     final details = courseData['course_details'];
     final starterQuestions = courseData['starter_questions'];
 
     final detailsCount = details is List ? details.length : 0;
-    final questionsCount =
-        starterQuestions is List ? starterQuestions.length : 0;
+    final questionsCount = starterQuestions is List
+        ? starterQuestions.length
+        : 0;
     final showPopularStats = courseData['show_popular_stats'] == true;
     final visitorsCount = (courseData['visitors_count'] as num?)?.toInt() ?? 0;
     final learnersCount = (courseData['learners_count'] as num?)?.toInt() ?? 0;
@@ -409,6 +479,7 @@ class FirebaseCourseCard extends StatelessWidget {
       description: description,
       topicsCount: detailsCount,
       starterQuestionsCount: questionsCount,
+      category: resolveCourseCategory(courseData),
       extraChips: showPopularStats
           ? [
               CourseStatChip(
@@ -424,7 +495,8 @@ class FirebaseCourseCard extends StatelessWidget {
       isFavorite: isFavorite,
       showFavorite: showFavorite,
       onFavoriteTap: onFavoriteTap,
-      onTap: onTap ??
+      onTap:
+          onTap ??
           () {
             Navigator.push(
               context,
@@ -571,22 +643,20 @@ class _AvatarPickerState extends State<AvatarPicker> {
           onTimeout: () => throw Exception('Upload timed out'),
         );
         debugPrint('AvatarPicker: Image encoded, saving through backend');
-        await ProfileService.instance.updateAvatar(
-          avatarType: 'custom',
-          avatarValue: url,
-        ).timeout(
-          const Duration(seconds: 15),
-          onTimeout: () => throw Exception('Avatar save timed out'),
-        );
+        await ProfileService.instance
+            .updateAvatar(avatarType: 'custom', avatarValue: url)
+            .timeout(
+              const Duration(seconds: 15),
+              onTimeout: () => throw Exception('Avatar save timed out'),
+            );
       } else if (selectedAvatarId != null) {
         debugPrint('AvatarPicker: Saving preset: $selectedAvatarId');
-        await ProfileService.instance.updateAvatar(
-          avatarType: 'preset',
-          avatarValue: selectedAvatarId!,
-        ).timeout(
-          const Duration(seconds: 15),
-          onTimeout: () => throw Exception('Avatar save timed out'),
-        );
+        await ProfileService.instance
+            .updateAvatar(avatarType: 'preset', avatarValue: selectedAvatarId!)
+            .timeout(
+              const Duration(seconds: 15),
+              onTimeout: () => throw Exception('Avatar save timed out'),
+            );
       }
 
       debugPrint('AvatarPicker: All saved successfully, popping modal');
@@ -739,7 +809,9 @@ class _AvatarPickerState extends State<AvatarPicker> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: isSelected ? primaryColor : Colors.transparent,
+                                  color: isSelected
+                                      ? primaryColor
+                                      : Colors.transparent,
                                   width: 3,
                                 ),
                                 boxShadow: isSelected

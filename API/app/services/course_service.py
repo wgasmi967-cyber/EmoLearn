@@ -212,7 +212,11 @@ Requirements:
                 course_description=raw_json.get("course_description", "No description available"),
                 course_details=raw_json.get("course_details", []),
                 starter_questions=starter_questions,
-                category=(CourseMetadata.Category(raw_json.get("category")) if raw_json.get("category") in {c.value for c in CourseMetadata.Category} else None),
+                category=CourseMetadata.parse_category(raw_json.get("category")) or CourseMetadata.infer_category(
+                    course_title=raw_json.get("course_title", "Unknown Course"),
+                    course_description=raw_json.get("course_description", "No description available"),
+                    course_details=raw_json.get("course_details", []),
+                ),
             )
 
             logger.info(
@@ -230,6 +234,11 @@ Requirements:
                 course_description="Course content uploaded to EmoLearn platform",
                 course_details=["General course content"],
                 starter_questions=[],
+                category=CourseMetadata.infer_category(
+                    course_title=filename.replace(".pdf", "").replace("_", " ").strip(),
+                    course_description="Course content uploaded to EmoLearn platform",
+                    course_details=["General course content"],
+                ),
             )
 
     async def increment_visitors(self, course_id: str) -> None:
@@ -296,6 +305,11 @@ Requirements:
                 course_description="Course content uploaded to EmoLearn platform",
                 course_details=["General course content"],
                 starter_questions=[],
+                category=CourseMetadata.infer_category(
+                    course_title=filename.replace(".pdf", "").replace("_", " ").strip(),
+                    course_description="Course content uploaded to EmoLearn platform",
+                    course_details=["General course content"],
+                ),
             )
 
     async def store_metadata_in_firebase(self, metadata: CourseMetadata) -> bool:

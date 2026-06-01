@@ -11,6 +11,7 @@ class NotificationPopupService extends ChangeNotifier {
   static final NotificationPopupService instance = NotificationPopupService._();
 
   OverlayEntry? _currentEntry;
+  final List<_QueuedNotificationPopup> _queue = [];
   bool _isShowing = false;
 
   bool get isShowing => _isShowing;
@@ -21,7 +22,17 @@ class NotificationPopupService extends ChangeNotifier {
     required String description,
     String? label,
   }) {
-    if (_isShowing) return;
+    if (_isShowing) {
+      _queue.add(
+        _QueuedNotificationPopup(
+          logo: logo,
+          title: title,
+          description: description,
+          label: label,
+        ),
+      );
+      return;
+    }
 
     final navigatorState = appNavigatorKey.currentState;
     final context = appNavigatorKey.currentContext;
@@ -51,7 +62,32 @@ class NotificationPopupService extends ChangeNotifier {
     _currentEntry = null;
     _isShowing = false;
     notifyListeners();
+
+    if (_queue.isEmpty) return;
+    final next = _queue.removeAt(0);
+    Future.microtask(() {
+      show(
+        logo: next.logo,
+        title: next.title,
+        description: next.description,
+        label: next.label,
+      );
+    });
   }
+}
+
+class _QueuedNotificationPopup {
+  final Widget logo;
+  final String title;
+  final String description;
+  final String? label;
+
+  const _QueuedNotificationPopup({
+    required this.logo,
+    required this.title,
+    required this.description,
+    required this.label,
+  });
 }
 
 class _NotificationPopupOverlay extends StatefulWidget {

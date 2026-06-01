@@ -10,6 +10,7 @@ class GamificationProvider with ChangeNotifier {
   final DashboardApiService _api = DashboardApiService();
 
   PlayerStateModel? _state;
+  Future<void>? _stateRefreshFuture;
   DateTime? _quizStartTime;
   String? _quizSessionId;
   int _sessionCorrectCount = 0;
@@ -46,6 +47,39 @@ class GamificationProvider with ChangeNotifier {
       }
       notifyListeners();
     });
+  }
+
+  Future<void> refreshFromBackend() {
+    final uid = userId;
+    if (uid == null) return Future.value();
+    if (_stateRefreshFuture != null) return _stateRefreshFuture!;
+
+    _stateRefreshFuture = _refreshPlayerState(uid);
+    return _stateRefreshFuture!;
+  }
+
+  Future<void> _refreshPlayerState(String uid) async {
+    try {
+      final backendState = await _api.fetchPlayerState(uid);
+      _state = PlayerStateModel(
+        userId: backendState.userId,
+        xpTotal: backendState.xpTotal,
+        currentStreak: backendState.currentStreak,
+        totalStudyMinutes: backendState.totalStudyMinutes,
+        lastActiveDate: backendState.lastLoginDate,
+        totalQuestionsAnswered: backendState.totalQuestionsAnswered,
+        totalCorrectAnswers: backendState.totalCorrectAnswers,
+        coinBalance: backendState.coinBalance,
+        coinLifetimeEarned: backendState.coinLifetimeEarned,
+        ownedEncouragementPackIds: backendState.ownedEncouragementPackIds,
+        activeEncouragementPackId: backendState.activeEncouragementPackId,
+      );
+      notifyListeners();
+    } catch (e) {
+      debugPrint('GAMIFICATION: backend state refresh failed: $e');
+    } finally {
+      _stateRefreshFuture = null;
+    }
   }
 
   Future<void> _handleDailyActivity(

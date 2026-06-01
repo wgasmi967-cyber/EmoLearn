@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     # ── Logging ────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 
+    # ── Firebase Auth / Identity Toolkit ──────────────────────────────
+    # Needed for password verification and password-reset flows.
+    FIREBASE_WEB_API_KEY: str = ""
+
     class Config:
         env_file          = ".env"
         env_file_encoding = "utf-8"

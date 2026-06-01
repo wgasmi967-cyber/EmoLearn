@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
 
+import '../../models/course_category.dart';
 import '../Component/AppThemeProvider.dart';
 import '../../providers/gamification_provider.dart';
 import 'course_summary_bottom_sheet.dart';
@@ -76,10 +77,8 @@ class _FirebaseCourseDetailScreenState
         'course_title',
         fallback: _value('title', fallback: 'Untitled course'),
       ),
-      'course_category': _value(
-        'course_category',
-        fallback: _value('category'),
-      ),
+      'course_category': courseCategoryKey(widget.courseData),
+      'category': courseCategoryKey(widget.courseData),
       'course_thumbnail': _value(
         'course_thumbnail',
         fallback: _value('thumbnail', fallback: _value('image_url')),
@@ -92,9 +91,11 @@ class _FirebaseCourseDetailScreenState
   void initState() {
     super.initState();
     _topicsFuture = _loadCourseTopics();
-    unawaited(_incrementCourseVisitors().catchError((e) {
-      debugPrint('Error incrementing visitors: $e');
-    }));
+    unawaited(
+      _incrementCourseVisitors().catchError((e) {
+        debugPrint('Error incrementing visitors: $e');
+      }),
+    );
   }
 
   @override
@@ -183,6 +184,7 @@ class _FirebaseCourseDetailScreenState
           'course_description': _value('course_description', fallback: ''),
           'course_details': _courseDetails,
           'starter_questions': _list('starter_questions'),
+          'category': courseCategoryKey(widget.courseData),
           'extracted_at': _value('extracted_at'),
           'saved_at': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
@@ -200,42 +202,6 @@ class _FirebaseCourseDetailScreenState
   }
 
   String get _backendBaseUrl => BackendConfig.baseUrl;
-
-  String get _summaryButtonLabel {
-    switch (_summaryButtonState) {
-      case _SummaryButtonState.loading:
-        return 'Generating...';
-      case _SummaryButtonState.error:
-        return 'Try Again';
-      case _SummaryButtonState.loaded:
-      case _SummaryButtonState.idle:
-        return '📋 Summary';
-    }
-  }
-
-  Color get _summaryButtonColor {
-    return _summaryButtonState == _SummaryButtonState.error
-        ? Colors.redAccent
-        : const Color(0xFF6C63FF);
-  }
-
-  String get _flashcardButtonLabel {
-    switch (_flashcardButtonState) {
-      case _FlashcardButtonState.loading:
-        return 'Preparing...';
-      case _FlashcardButtonState.error:
-        return 'Try Again';
-      case _FlashcardButtonState.loaded:
-      case _FlashcardButtonState.idle:
-        return '🃏 Flashcards';
-    }
-  }
-
-  Color get _flashcardButtonColor {
-    return _flashcardButtonState == _FlashcardButtonState.error
-        ? Colors.redAccent
-        : const Color(0xFF43E6C5);
-  }
 
   String _value(String key, {String fallback = ''}) {
     final v = widget.courseData[key];
@@ -279,25 +245,30 @@ class _FirebaseCourseDetailScreenState
     required String uid,
     required String courseId,
   }) async {
-    await FirebaseFirestore.instance.collection('users').doc(uid).set({
-      'Recent_Course': {
-        'course_id': courseId,
-        'source_doc_id': widget.docId,
-        'course_title': _value(
-          'course_title',
-          fallback: _value('title', fallback: 'Untitled course'),
-        ),
-        'course_instructor': _value(
-          'course_instructor',
-          fallback: 'Unknown instructor',
-        ),
-        'course_description': _value('course_description', fallback: ''),
-        'course_details': _courseDetails,
-        'starter_questions': _list('starter_questions'),
-        'extracted_at': _value('extracted_at'),
-        'saved_at': FieldValue.serverTimestamp(),
-      },
-    }, SetOptions(merge: true)).timeout(_firestoreBestEffortTimeout);
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .set({
+          'Recent_Course': {
+            'course_id': courseId,
+            'source_doc_id': widget.docId,
+            'course_title': _value(
+              'course_title',
+              fallback: _value('title', fallback: 'Untitled course'),
+            ),
+            'course_instructor': _value(
+              'course_instructor',
+              fallback: 'Unknown instructor',
+            ),
+            'course_description': _value('course_description', fallback: ''),
+            'course_details': _courseDetails,
+            'starter_questions': _list('starter_questions'),
+            'category': courseCategoryKey(widget.courseData),
+            'extracted_at': _value('extracted_at'),
+            'saved_at': FieldValue.serverTimestamp(),
+          },
+        }, SetOptions(merge: true))
+        .timeout(_firestoreBestEffortTimeout);
   }
 
   Future<void> _incrementCourseVisitors() async {
@@ -321,7 +292,9 @@ class _FirebaseCourseDetailScreenState
         .runTransaction((transaction) async {
           final snapshot = await transaction.get(learnerRef);
           if (snapshot.exists) return;
-          transaction.set(learnerRef, {'started_at': FieldValue.serverTimestamp()});
+          transaction.set(learnerRef, {
+            'started_at': FieldValue.serverTimestamp(),
+          });
           transaction.set(
             FirebaseFirestore.instance.collection('courses').doc(widget.docId),
             {'learners_count': FieldValue.increment(1)},
@@ -359,23 +332,30 @@ class _FirebaseCourseDetailScreenState
     required String module,
   }) async {
     try {
-      await MyLearningService.instance.ensureCourseTracked(
-        userId: userId,
-        courseId: _courseKey,
-        courseData: _trackingCourseData,
-      ).timeout(_firestoreBestEffortTimeout);
-      await MyLearningService.instance.markModuleStarted(
-        userId: userId,
-        courseId: _courseKey,
-        module: module,
-        courseData: _trackingCourseData,
-      ).timeout(_firestoreBestEffortTimeout);
+      await MyLearningService.instance
+          .ensureCourseTracked(
+            userId: userId,
+            courseId: _courseKey,
+            courseData: _trackingCourseData,
+          )
+          .timeout(_firestoreBestEffortTimeout);
+      await MyLearningService.instance
+          .markModuleStarted(
+            userId: userId,
+            courseId: _courseKey,
+            module: module,
+            courseData: _trackingCourseData,
+          )
+          .timeout(_firestoreBestEffortTimeout);
     } catch (e) {
       debugPrint('Error tracking course in MyLearning: $e');
     }
   }
 
-  void _startBackgroundTracking({required String userId, required String module}) {
+  void _startBackgroundTracking({
+    required String userId,
+    required String module,
+  }) {
     unawaited(
       _onLearningStarted(userId: userId).catchError((e) {
         debugPrint('Error starting background learning updates: $e');
@@ -784,8 +764,6 @@ class _FirebaseCourseDetailScreenState
       fallback: _value('description', fallback: 'No description available.'),
     );
     final extractedAt = _value('extracted_at');
-    final starterQuestions = _list('starter_questions');
-
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FC),
       appBar: AppBar(

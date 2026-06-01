@@ -14,6 +14,8 @@ import kotlin.concurrent.thread
 class MainActivity : FlutterActivity() {
 	private val METHOD_CHANNEL = "com.emolearn/emotion"
 	private val EVENT_CHANNEL = "com.emolearn/emotion_stream"
+	private val APP_FOCUS_CHANNEL = "com.emolearn/app_focus"
+	private var appFocusChannel: MethodChannel? = null
 
 	@Volatile
 	private var runningProcess: Process? = null
@@ -30,6 +32,7 @@ class MainActivity : FlutterActivity() {
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
+		appFocusChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_FOCUS_CHANNEL)
 
 		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
 			.setMethodCallHandler { call: MethodCall, result ->
@@ -56,7 +59,12 @@ class MainActivity : FlutterActivity() {
 					eventSink = null
 				}
 			}
-		)
+			)
+	}
+
+	override fun onWindowFocusChanged(hasFocus: Boolean) {
+		super.onWindowFocusChanged(hasFocus)
+		appFocusChannel?.invokeMethod("focusChanged", hasFocus)
 	}
 
 	private fun startPythonProcessIfNeeded(): Boolean {

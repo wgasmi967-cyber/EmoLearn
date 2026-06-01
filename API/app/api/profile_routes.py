@@ -1,4 +1,3 @@
-import os
 from typing import Any, Literal
 
 import httpx
@@ -7,6 +6,7 @@ from firebase_admin import auth, firestore
 from pydantic import BaseModel, Field
 
 from app.services.firebase_client import ensure_firebase_app, get_db
+from app.utils.config import settings
 
 
 router = APIRouter(prefix="/profile", tags=["Profile"])
@@ -102,7 +102,7 @@ def _profile_response(
 
 
 async def _verify_current_password(email: str, password: str) -> None:
-    api_key = os.getenv("FIREBASE_WEB_API_KEY", "").strip()
+    api_key = settings.FIREBASE_WEB_API_KEY.strip()
     if not api_key:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

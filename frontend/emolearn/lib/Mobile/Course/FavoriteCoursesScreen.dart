@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../models/course_category.dart';
 import '../Component/Component.dart';
 import 'FirebaseCourseScreen.dart';
 import 'course_search.dart';
@@ -12,8 +13,13 @@ import 'course_search.dart';
 
 class FavoriteCoursesScreen extends StatelessWidget {
   final String searchQuery;
+  final CourseCategory? selectedCategory;
 
-  const FavoriteCoursesScreen({super.key, this.searchQuery = ''});
+  const FavoriteCoursesScreen({
+    super.key,
+    this.searchQuery = '',
+    this.selectedCategory,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -72,9 +78,16 @@ class FavoriteCoursesScreen extends StatelessWidget {
           );
         }
 
+        final categoryDocs =
+            filterByCourseCategory<QueryDocumentSnapshot<Map<String, dynamic>>>(
+              items: docs,
+              selectedCategory: selectedCategory,
+              dataOf: (doc) => doc.data(),
+            );
+
         final filteredDocs =
             filterAndRankCourses<QueryDocumentSnapshot<Map<String, dynamic>>>(
-              items: docs,
+              items: categoryDocs,
               query: searchQuery,
               dataOf: (doc) => doc.data(),
             );
@@ -115,6 +128,7 @@ class FavoriteCoursesScreen extends StatelessWidget {
               description: description,
               topicsCount: detailsCount,
               starterQuestionsCount: questionsCount,
+              category: resolveCourseCategory(data),
               isFavorite: true,
               onTap: () {
                 Navigator.push(

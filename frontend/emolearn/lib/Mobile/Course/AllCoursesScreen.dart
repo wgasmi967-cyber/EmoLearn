@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../models/course_category.dart';
 import '../Component/Component.dart';
 import 'FirebaseCourseScreen.dart';
 import 'course_search.dart';
@@ -12,9 +13,14 @@ import 'course_search.dart';
 
 class AllCoursesScreen extends StatelessWidget {
   final String searchQuery;
+  final CourseCategory? selectedCategory;
   static const Duration _favoriteWriteTimeout = Duration(seconds: 6);
 
-  const AllCoursesScreen({super.key, this.searchQuery = ''});
+  const AllCoursesScreen({
+    super.key,
+    this.searchQuery = '',
+    this.selectedCategory,
+  });
 
   DocumentReference<Map<String, dynamic>> _favoriteDocRef({
     required String uid,
@@ -48,24 +54,29 @@ class AllCoursesScreen extends StatelessWidget {
       if (isFavorite) {
         await docRef.delete().timeout(_favoriteWriteTimeout);
       } else {
-        await docRef.set({
-          'course_id': (data['course_id'] ?? sourceDocId).toString(),
-          'source_doc_id': sourceDocId,
-          'course_title':
-              (data['course_title'] ?? data['title'] ?? 'Untitled course')
+        await docRef
+            .set({
+              'course_id': (data['course_id'] ?? sourceDocId).toString(),
+              'source_doc_id': sourceDocId,
+              'course_title':
+                  (data['course_title'] ?? data['title'] ?? 'Untitled course')
+                      .toString(),
+              'course_instructor':
+                  (data['course_instructor'] ?? 'Unknown instructor')
+                      .toString(),
+              'course_description': (data['course_description'] ?? '')
                   .toString(),
-          'course_instructor':
-              (data['course_instructor'] ?? 'Unknown instructor').toString(),
-          'course_description': (data['course_description'] ?? '').toString(),
-          'course_details': data['course_details'] is List
-              ? data['course_details']
-              : const [],
-          'starter_questions': data['starter_questions'] is List
-              ? data['starter_questions']
-              : const [],
-          'extracted_at': (data['extracted_at'] ?? '').toString(),
-          'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true)).timeout(_favoriteWriteTimeout);
+              'course_details': data['course_details'] is List
+                  ? data['course_details']
+                  : const [],
+              'starter_questions': data['starter_questions'] is List
+                  ? data['starter_questions']
+                  : const [],
+              'category': courseCategoryKey(data),
+              'extracted_at': (data['extracted_at'] ?? '').toString(),
+              'saved_at': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true))
+            .timeout(_favoriteWriteTimeout);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -104,9 +115,16 @@ class AllCoursesScreen extends StatelessWidget {
           );
         }
 
+        final categoryDocs =
+            filterByCourseCategory<QueryDocumentSnapshot<Map<String, dynamic>>>(
+              items: docs,
+              selectedCategory: selectedCategory,
+              dataOf: (doc) => doc.data(),
+            );
+
         final filteredDocs =
             filterAndRankCourses<QueryDocumentSnapshot<Map<String, dynamic>>>(
-              items: docs,
+              items: categoryDocs,
               query: searchQuery,
               dataOf: (doc) => doc.data(),
             );
@@ -150,6 +168,7 @@ class AllCoursesScreen extends StatelessWidget {
                 description: description,
                 topicsCount: detailsCount,
                 starterQuestionsCount: questionsCount,
+                category: resolveCourseCategory(data),
                 showFavorite: false,
                 onTap: () {
                   Navigator.push(
@@ -178,6 +197,7 @@ class AllCoursesScreen extends StatelessWidget {
                   description: description,
                   topicsCount: detailsCount,
                   starterQuestionsCount: questionsCount,
+                  category: resolveCourseCategory(data),
                   isFavorite: isFavorite,
                   onFavoriteTap: () => _toggleFavorite(
                     context: context,

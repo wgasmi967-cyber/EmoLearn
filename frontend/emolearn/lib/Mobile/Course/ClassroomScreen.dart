@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../models/course_category.dart';
+import '../Component/Component.dart';
 import 'CourseDetailScreen.dart';
 import '../Pages/ClassroomPage.dart'; // for ClassroomService.connectAndFetch
 import 'course_search.dart';
@@ -20,8 +22,13 @@ import 'course_search.dart';
 
 class ClassroomScreen extends StatefulWidget {
   final String searchQuery;
+  final CourseCategory? selectedCategory;
 
-  const ClassroomScreen({super.key, this.searchQuery = ''});
+  const ClassroomScreen({
+    super.key,
+    this.searchQuery = '',
+    this.selectedCategory,
+  });
 
   @override
   State<ClassroomScreen> createState() => _ClassroomScreenState();
@@ -162,8 +169,14 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           );
         }
 
-        final filteredDocs = filterAndRankCourses<QueryDocumentSnapshot>(
+        final categoryDocs = filterByCourseCategory<QueryDocumentSnapshot>(
           items: docs,
+          selectedCategory: widget.selectedCategory,
+          dataOf: (doc) => doc.data() as Map<String, dynamic>,
+        );
+
+        final filteredDocs = filterAndRankCourses<QueryDocumentSnapshot>(
+          items: categoryDocs,
           query: widget.searchQuery,
           dataOf: (doc) => doc.data() as Map<String, dynamic>,
         );
@@ -248,6 +261,7 @@ class _ClassroomCourseTile extends StatelessWidget {
     final name = data['name'] ?? 'Unnamed Course';
     final section = data['section'] ?? '';
     final description = data['description'] ?? '';
+    final category = resolveCourseCategory(data);
     final color = _courseColor(name);
 
     return InkWell(
@@ -323,6 +337,8 @@ class _ClassroomCourseTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
+                  const SizedBox(height: 8),
+                  CourseCategoryBadge(category: category),
                 ],
               ),
             ),

@@ -1,11 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import '../globals.dart';
 import '../Mobile/OnboardingGate.dart';
+import '../services/auth_service.dart';
 import 'RegisterScreen.dart';
 
 // ─────────────────────────────────────────────────────
@@ -103,21 +100,11 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
     try {
-      final googleSignIn = GoogleSignIn(scopes: const ['email']);
-      try {
-        await googleSignIn.signOut();
-      } catch (_) {}
-      try {
-        await googleSignIn.disconnect();
-      } catch (_) {}
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
+      await AuthService.instance.login(email: email, password: password);
       _goToApp();
-    } on FirebaseAuthException catch (e) {
+    } on AuthServiceException catch (e) {
       setState(() {
-        _errorMessage = _friendlyError(e.code);
+        _errorMessage = e.message;
       });
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -134,79 +121,24 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      UserCredential? credential;
-
-      if (kIsWeb) {
-        // Web: popup automatically respects 'select_account'
-        final provider = GoogleAuthProvider()
-          ..setCustomParameters({'prompt': 'select_account'});
-        credential = await FirebaseAuth.instance.signInWithPopup(provider);
-      } else {
-        final googleSignIn = GoogleSignIn(scopes: ['email']);
-        // signOut() clears cached selection → picker always appears.
-        // This is ONLY called here (button tap), never on app reopen.
-        await googleSignIn.signOut();
-
-        final googleUser = await googleSignIn.signIn(); // shows picker
-        if (googleUser == null) {
-          // Use case 7: user cancelled the picker
-          setState(() => _isLoading = false);
-          return;
-        }
-
-        final auth = await googleUser.authentication;
-        credential = await FirebaseAuth.instance.signInWithCredential(
-          GoogleAuthProvider.credential(
-            accessToken: auth.accessToken,
-            idToken: auth.idToken,
-          ),
-        );
-      }
-
-      // Use case 2: Google account exists in Firebase Auth but user never registered
-      final userDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(credential.user!.uid)
-          .get();
-
-      if (!userDoc.exists) {
-        pendingAuthError =
-            'No account found for this Google email. Please register first.';
-        try {
-          await credential.user?.delete();
-        } catch (_) {
-          await FirebaseAuth.instance.signOut();
-        }
-        // AuthGate remounts LoginScreen which reads pendingAuthError in initState
+      await AuthService.instance.signInWithGoogle();
+      if (!mounted) {
         return;
       }
-      _goToApp();
-    } on FirebaseAuthException catch (e) {
-      if (mounted)
+      if (pendingAuthError != null) {
         setState(() {
-          _errorMessage = _friendlyError(e.code);
-          _isLoading = false;
+          _errorMessage = pendingAuthError;
+          pendingAuthError = null;
         });
-    } on PlatformException catch (e) {
-      // Use case 6: network or platform error
-      if (mounted) {
-        setState(() {
-          _errorMessage = e.code == 'network_error'
-              ? 'A network error occurred. Check your connection.'
-              : 'Sign in failed. Please try again.';
-          _isLoading = false;
-        });
+        return;
       }
-    } catch (e) {
+      if (FirebaseAuth.instance.currentUser != null) {
+        _goToApp();
+      }
+    } on AuthServiceException catch (e) {
       if (mounted) {
-        final s = e.toString().toLowerCase();
         setState(() {
-          _errorMessage =
-              s.contains('network') || s.contains('api exception: 7')
-              ? 'A network error occurred. Check your connection.'
-              : s.contains('canceled') || s.contains('cancelled')
-              ? null // use case 7: cancelled silently
-              : 'An unexpected error occurred. Please try again.';
+          _errorMessage = e.message;
           _isLoading = false;
         });
       }
@@ -234,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      await AuthService.instance.sendPasswordReset(email);
       if (mounted) {
         showDialog(
           context: context,
@@ -248,27 +180,8 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       }
-    } on FirebaseAuthException catch (e) {
-      if (mounted) setState(() => _errorMessage = _friendlyError(e.code));
-    }
-  }
-
-  String _friendlyError(String code) {
-    switch (code) {
-      case 'user-not-found':
-      case 'wrong-password':
-      case 'invalid-credential':
-        return 'Incorrect email or password.'; // use cases 8 & 9
-      case 'invalid-email':
-        return 'That email address is not valid.';
-      case 'user-disabled':
-        return 'This account has been disabled.';
-      case 'too-many-requests':
-        return 'Too many attempts. Please wait and try again.';
-      case 'network-request-failed':
-        return 'Network error. Check your connection.'; // use case 6
-      default:
-        return 'Something went wrong. Please try again.';
+    } on AuthServiceException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.message);
     }
   }
 

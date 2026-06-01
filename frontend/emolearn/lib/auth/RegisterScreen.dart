@@ -1,6 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
 import '../services/fcm_token_service.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -97,28 +97,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return Colors.greenAccent;
   }
 
-  // ── Save user to Firestore ───────────────────────────
-  Future<void> _saveUserToFirestore(
-    User user, {
-    String provider = 'email',
-  }) async {
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-      'fullName': provider == 'email'
-          ? _nameController.text.trim()
-          : (user.displayName ?? ''),
-      'age': provider == 'email'
-          ? (int.tryParse(_ageController.text.trim()) ?? 0)
-          : 0,
-      'email': user.email ?? _emailController.text.trim(),
-      'uid': user.uid,
-      'provider': provider,
-      'fcmTokens': <String>[],
-      'createdAt': FieldValue.serverTimestamp(),
-      'onboarding_completed':
-          false, // Ensure onboarding is flagged as incomplete for new accounts
-    });
-  }
-
   // ── Email Register ───────────────────────────────────
   Future<void> _registerWithEmail() async {
     // Touch all fields to show all errors at once
@@ -133,19 +111,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final credential = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(
-            email: _emailController.text.trim(),
-            password: _passwordController.text.trim(),
-          );
-
-      await credential.user?.updateDisplayName(_nameController.text.trim());
-      await _saveUserToFirestore(credential.user!);
+      await AuthService.instance.register(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+        fullName: _nameController.text.trim(),
+        age: int.parse(_ageController.text.trim()),
+      );
 
       // Show success dialog
       if (mounted) _showSuccessDialog();
-    } on FirebaseAuthException catch (e) {
-      setState(() => _errorMessage = _friendlyError(e.code));
+    } on AuthServiceException catch (e) {
+      setState(() => _errorMessage = e.message);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -230,21 +206,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
       ),
     );
-  }
-
-  String _friendlyError(String code) {
-    switch (code) {
-      case 'email-already-in-use':
-        return 'An account already exists with this email.';
-      case 'invalid-email':
-        return 'Please enter a valid email address.';
-      case 'weak-password':
-        return 'Password is too weak. Use at least 6 characters.';
-      case 'network-request-failed':
-        return 'No internet connection. Check your network.';
-      default:
-        return 'Something went wrong ($code). Please try again.';
-    }
   }
 
   @override

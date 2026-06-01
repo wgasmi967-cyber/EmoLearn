@@ -3,15 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../models/course_category.dart';
 import '../Component/Component.dart';
 import 'course_search.dart';
 
 class PopularCoursesScreen extends StatelessWidget {
   final String searchQuery;
+  final CourseCategory? selectedCategory;
   static const Duration _favoriteWriteTimeout = Duration(seconds: 6);
   static const Duration _counterWriteTimeout = Duration(seconds: 6);
 
-  const PopularCoursesScreen({super.key, this.searchQuery = ''});
+  const PopularCoursesScreen({
+    super.key,
+    this.searchQuery = '',
+    this.selectedCategory,
+  });
 
   DocumentReference<Map<String, dynamic>> _favoriteDocRef({
     required String uid,
@@ -45,24 +51,29 @@ class PopularCoursesScreen extends StatelessWidget {
       if (isFavorite) {
         await docRef.delete().timeout(_favoriteWriteTimeout);
       } else {
-        await docRef.set({
-          'course_id': (data['course_id'] ?? sourceDocId).toString(),
-          'source_doc_id': sourceDocId,
-          'course_title':
-              (data['course_title'] ?? data['title'] ?? 'Untitled course')
+        await docRef
+            .set({
+              'course_id': (data['course_id'] ?? sourceDocId).toString(),
+              'source_doc_id': sourceDocId,
+              'course_title':
+                  (data['course_title'] ?? data['title'] ?? 'Untitled course')
+                      .toString(),
+              'course_instructor':
+                  (data['course_instructor'] ?? 'Unknown instructor')
+                      .toString(),
+              'course_description': (data['course_description'] ?? '')
                   .toString(),
-          'course_instructor':
-              (data['course_instructor'] ?? 'Unknown instructor').toString(),
-          'course_description': (data['course_description'] ?? '').toString(),
-          'course_details': data['course_details'] is List
-              ? data['course_details']
-              : const [],
-          'starter_questions': data['starter_questions'] is List
-              ? data['starter_questions']
-              : const [],
-          'extracted_at': (data['extracted_at'] ?? '').toString(),
-          'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true)).timeout(_favoriteWriteTimeout);
+              'course_details': data['course_details'] is List
+                  ? data['course_details']
+                  : const [],
+              'starter_questions': data['starter_questions'] is List
+                  ? data['starter_questions']
+                  : const [],
+              'category': courseCategoryKey(data),
+              'extracted_at': (data['extracted_at'] ?? '').toString(),
+              'saved_at': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true))
+            .timeout(_favoriteWriteTimeout);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -136,9 +147,11 @@ class PopularCoursesScreen extends StatelessWidget {
         final docs = snapshot.data?.docs ?? const [];
 
         // Initialize all missing visitor counters to 0.
-        unawaited(_initializeMissingVisitorsCount(docs).catchError((e) {
-          debugPrint('POPULAR_COURSES: visitors init skipped: $e');
-        }));
+        unawaited(
+          _initializeMissingVisitorsCount(docs).catchError((e) {
+            debugPrint('POPULAR_COURSES: visitors init skipped: $e');
+          }),
+        );
 
         if (docs.isEmpty) {
           return const Center(
@@ -149,7 +162,13 @@ class PopularCoursesScreen extends StatelessWidget {
           );
         }
 
-        final popularDocs = _topPopularCourses(docs);
+        final categoryDocs =
+            filterByCourseCategory<QueryDocumentSnapshot<Map<String, dynamic>>>(
+              items: docs,
+              selectedCategory: selectedCategory,
+              dataOf: (doc) => doc.data(),
+            );
+        final popularDocs = _topPopularCourses(categoryDocs);
 
         final filteredDocs =
             filterAndRankCourses<QueryDocumentSnapshot<Map<String, dynamic>>>(
