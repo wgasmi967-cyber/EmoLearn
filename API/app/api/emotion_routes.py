@@ -1,11 +1,29 @@
+import time
 from datetime import datetime, timezone
 
+import numpy as np
 from fastapi import APIRouter, HTTPException, status
 
 from app.schemas.emotion_schema import EmotionResultRequest, EmotionResultResponse
 from app.services.firebase_client import get_db
 from app.services.gamification_service import get_gamification_service
 from app.utils.logger import logger
+
+from app.affect.fer_store import FerStore
+
+_fer_store: FerStore | None = None
+
+def get_fer_store() -> FerStore:
+    global _fer_store
+    if _fer_store is None:
+        _fer_store = FerStore()
+    return _fer_store
+
+TRIGGER_TO_OCCASION = {
+    "question_shown": 1,
+    "result_shown_correct": 2,
+    "result_shown_incorrect": 2,
+}
 
 
 router = APIRouter(prefix="/emotion", tags=["Emotion"])
@@ -72,6 +90,11 @@ async def post_emotion_result(payload: EmotionResultRequest) -> EmotionResultRes
                 exc,
             )
 
+    capture_id = payload.captureId or (
+        f"{payload.userId}_{payload.sessionId}_{payload.questionId}_"
+        f"{payload.trigger}_{int(time.time() * 1000)}"
+    )
+
     db = get_db()
     doc_ref = (
         db.collection("users")
@@ -83,6 +106,9 @@ async def post_emotion_result(payload: EmotionResultRequest) -> EmotionResultRes
     stored_record = {
         "userId": payload.userId,
         "sessionId": payload.sessionId,
+        "questionId": payload.questionId,
+        "trigger": payload.trigger,
+        "captureId": capture_id,
         "vector": vector,
         "dominantEmotion": server_dominant,
         "clientDominantEmotion": client_dominant,
@@ -96,10 +122,22 @@ async def post_emotion_result(payload: EmotionResultRequest) -> EmotionResultRes
     }
     doc_ref.set(stored_record, merge=True)
 
+    occasion = TRIGGER_TO_OCCASION.get(payload.trigger)
+    if occasion and payload.questionId and not payload.noFaceDetected:
+        fer_np = np.array(
+            [vector.get("happy", 0.0), vector.get("neutral", 0.0), vector.get("frustrated", 0.0)],
+            dtype=np.float32,
+        )
+        get_fer_store().store_occasion(
+            payload.userId, payload.sessionId, payload.questionId,
+            occasion, fer_np,
+        )
+
     return EmotionResultResponse(
         success=True,
         status=status_value,
         dominantEmotion=server_dominant,
         badgesUnlocked=badges_unlocked,
         sessionId=payload.sessionId,
+        captureId=capture_id,
     )

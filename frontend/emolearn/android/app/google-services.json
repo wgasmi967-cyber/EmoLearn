@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "31770317433",
+    "project_id": "emolearn-d5826",
+    "storage_bucket": "emolearn-d5826.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:31770317433:android:bd3e3aeb63d8f823f3baa8",
+        "android_client_info": {
+          "package_name": "com.example.emolearn"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "31770317433-53v52k2r5su33vt9bnhd97hfr62a643a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.emolearn",
+            "certificate_hash": "8121defb8935d7f04bb8efc9753598e5dbfb8b92"
+          }
+        },
+        {
+          "client_id": "31770317433-f2ppp6av49lr27tdf791hquor5givfn6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAsFnj_PGkuffVvQyB5eBDjdgoQs44UnNM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "31770317433-f2ppp6av49lr27tdf791hquor5givfn6.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "31770317433-r3n34o2rfue6kag53d24smhkp6hvqc95.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.emolearn"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

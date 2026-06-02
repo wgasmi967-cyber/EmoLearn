@@ -9,6 +9,7 @@ import 'Component/AppThemeProvider.dart';
 import 'Settings/Profile.dart';
 import 'dart:convert';
 import 'Settings/Dashboard.dart';
+import 'Settings/Screens/learning_pulse_home.dart';
 import '../services/fcm_token_service.dart';
 import 'Component/AppLanguageProvider.dart';
 
@@ -492,6 +493,31 @@ class SettingsScreen extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) => const Dashboard(),
+                      ),
+                    );
+                  },
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: Icon(
+                    Icons.shopping_bag_rounded,
+                    size: 28,
+                    color: appColors.primary,
+                  ),
+                  title: const Text(
+                    'Rewards Store',
+                    style: TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                  subtitle: const Text(
+                    'Buy messages, avatars, and hint credits',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const EncouragementStoreScreen(),
                       ),
                     );
                   },

@@ -1,3 +1,2 @@
-cd /d "%~dp0"
-set PYTHONPATH=%cd%
-venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000 --reload
+cd /d "%~dp0\.."
+.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir API --host 0.0.0.0 --port 8000 --reload --reload-dir API

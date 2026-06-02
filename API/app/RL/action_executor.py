@@ -44,6 +44,65 @@ from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
 from app.services.generation_memory import get_generation_memory
 from app.utils.logger import logger
 
+PACK_MESSAGES: dict[str, dict[str, str]] = {
+    "classic_coach": {
+        "session_complete": "Great effort! You completed this session.",
+        "successful_completion": "Excellent work! You are making real progress.",
+        "frustration_escalation": "Take a breath. Let us slow it down and try again.",
+        "escalating_confusion": "No problem. We can break this into smaller steps.",
+        "confusion_with_low_accuracy": "You are getting there. Let us rebuild the basics.",
+        "default": "Keep going. You are doing well.",
+    },
+    "focus_pulse": {
+        "session_complete": "Session complete. Your focus stayed steady.",
+        "successful_completion": "Nice work. Stay locked in for the next one.",
+        "frustration_escalation": "Reset your attention. One step at a time.",
+        "escalating_confusion": "Pause and isolate the key detail first.",
+        "confusion_with_low_accuracy": "Slow down and read for structure before answering.",
+        "default": "Stay focused. Progress is building.",
+    },
+    "streak_sparks": {
+        "session_complete": "Session complete. That streak energy is real.",
+        "successful_completion": "Strong answer. Keep the momentum burning.",
+        "frustration_escalation": "Shake it off. The next one can restart the streak.",
+        "escalating_confusion": "A tricky one does not stop momentum. Re-center and go again.",
+        "confusion_with_low_accuracy": "Small recovery now, big streak later.",
+        "default": "Momentum is on your side. Keep moving.",
+    },
+    "calm_reset": {
+        "session_complete": "Session complete. Calm work adds up.",
+        "successful_completion": "Well done. Quiet consistency wins.",
+        "frustration_escalation": "Ease the pressure. A simpler step is enough.",
+        "escalating_confusion": "Let us simplify the question and reduce the noise.",
+        "confusion_with_low_accuracy": "A calm reset can make the pattern clearer.",
+        "default": "Steady effort matters more than speed.",
+    },
+    "neon_vibe": {
+        "session_complete": "Session complete. Bright finish.",
+        "successful_completion": "Clean win. Keep the energy high.",
+        "frustration_escalation": "Quick reset. Then hit the next move.",
+        "escalating_confusion": "Highlight the clue and go straight for it.",
+        "confusion_with_low_accuracy": "Trim the noise and trust the next step.",
+        "default": "Good pace. Keep the signal strong.",
+    },
+    "zen_master": {
+        "session_complete": "Session complete. Balanced effort pays off.",
+        "successful_completion": "Good work. Stay centered and continue.",
+        "frustration_escalation": "Release the tension and try the gentler path.",
+        "escalating_confusion": "Return to the simplest interpretation first.",
+        "confusion_with_low_accuracy": "Patience now will sharpen the next answer.",
+        "default": "Calm repetition builds mastery.",
+    },
+    "galactic_hero": {
+        "session_complete": "Mission complete. Strong finish.",
+        "successful_completion": "Direct hit. You are cruising.",
+        "frustration_escalation": "Turbulence happens. Stabilize and re-engage.",
+        "escalating_confusion": "Scan for the main signal before the next move.",
+        "confusion_with_low_accuracy": "Course-correct now and keep flying forward.",
+        "default": "Forward progress confirmed.",
+    },
+}
+
 
 class ActionExecutor:
     """
@@ -92,6 +151,7 @@ class ActionExecutor:
         document_id: str,
         quiz_id: str,
         question_id: Optional[str] = None,
+        pack_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Execute an RL adaptation decision.
@@ -255,6 +315,7 @@ class ActionExecutor:
             if action_bundle.get("give_encouragement", False):
                 response["encouragement"] = self._get_encouragement_message(
                     action_bundle.get("_emergency_reason", ""),
+                    pack_id=pack_id,
                 )
 
             logger.info(f"EXECUTE_ACTION_END | user_id={user_id} | session_ended={response['session_ended']}")
@@ -363,7 +424,11 @@ class ActionExecutor:
     # Messaging
     # ────────────────────────────────────────────────────────────────────────
 
-    def _get_encouragement_message(self, reason: str = "") -> str:
+    def _get_encouragement_message(
+        self,
+        reason: str = "",
+        pack_id: Optional[str] = None,
+    ) -> str:
         """
         Get an encouragement message based on context.
 
@@ -373,12 +438,5 @@ class ActionExecutor:
         Returns:
             Encouragement message string
         """
-        messages = {
-            "session_complete": "Great effort! You've completed this session. 🎉",
-            "successful_completion": "Excellent work! You're making great progress! 🌟",
-            "frustration_escalation": "Take a deep breath. Let's try an easier question.",
-            "escalating_confusion": "Don't worry, let me help you understand this better.",
-            "confusion_with_low_accuracy": "You're getting there! Let's focus on the basics.",
-            "": "Keep going! You're doing great! 💪",
-        }
-        return messages.get(reason, messages[""])
+        messages = PACK_MESSAGES.get(pack_id or "classic_coach") or PACK_MESSAGES["classic_coach"]
+        return messages.get(reason, messages["default"])

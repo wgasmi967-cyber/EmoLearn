@@ -157,6 +157,43 @@ class DashboardApiService {
     return json['success'] == true;
   }
 
+  Future<Map<String, dynamic>> unlockHint({
+    required String userId,
+    required String sessionId,
+    required String questionId,
+  }) async {
+    final response = await _client.post(
+      _uri('/session/hint/unlock'),
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'user_id': userId,
+        'session_id': sessionId,
+        'question_id': questionId,
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw DashboardApiException(_extractErrorMessage(response.body));
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const DashboardApiException('Unexpected hint unlock response');
+    }
+    return decoded;
+  }
+
+  String _extractErrorMessage(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        return (decoded['detail'] ?? decoded['error'] ?? body).toString();
+      }
+    } catch (_) {}
+    return body;
+  }
+
   Future<String?> fetchLatestWrongTip(String userId) async {
     final response = await _client.get(
       _uri('/gamification/player/$userId/wrong-tip'),

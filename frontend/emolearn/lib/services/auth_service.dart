@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
@@ -22,11 +22,32 @@ class AuthService {
   AuthService._();
 
   static final AuthService instance = AuthService._();
-  static const Duration _timeout = Duration(seconds: 10);
+  static const Duration _timeout = Duration(minutes: 1);
   static const String _googleRegisterFirstMessage =
       'No account found for this Google email. Please register first.';
+  static const String _googleAndroidConfigMessage =
+      'Google sign-in is not configured correctly for this Android app. Check the Firebase OAuth clients/SHA fingerprints, then rebuild the app.';
+  static const String _defaultGoogleServerClientId =
+      '31770317433-f2ppp6av49lr27tdf791hquor5givfn6.apps.googleusercontent.com';
+  static const String _googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+  );
 
   Uri _uri(String path) => Uri.parse('${BackendConfig.baseUrl}$path');
+
+  void _log(String message) {
+    if (kDebugMode) {
+      debugPrint('AUTH_SERVICE: $message');
+    }
+  }
+
+  GoogleSignIn _googleSignIn() {
+    final configuredServerClientId = _googleServerClientId.trim();
+    final serverClientId = configuredServerClientId.isEmpty
+        ? _defaultGoogleServerClientId
+        : configuredServerClientId;
+    return GoogleSignIn(scopes: ['email'], serverClientId: serverClientId);
+  }
 
   String _messageFromResponse(http.Response response) {
     try {
@@ -57,10 +78,13 @@ class AuthService {
     String path,
     Map<String, dynamic> body,
   ) async {
+    final uri = _uri(path);
+    final watch = Stopwatch()..start();
+    _log('POST $uri start');
     try {
       final response = await http
           .post(
-            _uri(path),
+            uri,
             headers: const {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
@@ -68,13 +92,20 @@ class AuthService {
             body: jsonEncode(body),
           )
           .timeout(_timeout);
+      _log(
+        'POST $uri completed in ${watch.elapsedMilliseconds}ms status=${response.statusCode}',
+      );
       return _decodeObject(response);
     } on TimeoutException {
-      throw const AuthServiceException('Network error. Check your connection.');
+      _log('POST $uri timed out after ${watch.elapsedMilliseconds}ms');
+      throw const AuthServiceException(
+        'The authentication request took too long. Check your connection and try again.',
+      );
     } catch (error) {
       if (error is AuthServiceException) {
         rethrow;
       }
+      _log('POST $uri failed after ${watch.elapsedMilliseconds}ms: $error');
       throw const AuthServiceException('Network error. Check your connection.');
     }
   }
@@ -93,10 +124,7 @@ class AuthService {
     });
   }
 
-  Future<void> login({
-    required String email,
-    required String password,
-  }) async {
+  Future<void> login({required String email, required String password}) async {
     final json = await _post('/auth/login', {
       'email': email,
       'password': password,
@@ -110,17 +138,22 @@ class AuthService {
 
   Future<void> signInWithGoogle() async {
     try {
+      _log('Google sign-in start');
       final idToken = await _obtainGoogleIdToken();
       if (idToken == null || idToken.isEmpty) {
+        _log('Google sign-in canceled before backend request');
         return;
       }
 
+      _log('Google ID token received; calling backend');
       final json = await _post('/auth/google', {'idToken': idToken});
       final customToken = json['customToken'];
       if (customToken is! String || customToken.isEmpty) {
         throw const AuthServiceException('Unexpected auth response.');
       }
+      _log('Firebase custom token received; signing into Firebase');
       await FirebaseAuth.instance.signInWithCustomToken(customToken);
+      _log('Google sign-in completed');
     } on AuthServiceException catch (error) {
       if (error.message == _googleRegisterFirstMessage) {
         pendingAuthError = error.message;
@@ -131,9 +164,17 @@ class AuthService {
     } on FirebaseAuthException catch (error) {
       throw AuthServiceException(_friendlyFirebaseError(error.code));
     } on PlatformException catch (error) {
+      _log(
+        'Google PlatformException code=${error.code} message=${error.message} details=${error.details}',
+      );
+      final details = '${error.code} ${error.message ?? ''}'.toLowerCase();
       throw AuthServiceException(
         error.code == 'network_error'
-            ? 'A network error occurred. Check your connection.'
+            ? 'Google sign-in could not reach Google services. Please try again.'
+            : details.contains('developer_error') ||
+                  details.contains('12500') ||
+                  details.contains('10')
+            ? _googleAndroidConfigMessage
             : 'Sign in failed. Please try again.',
       );
     } catch (error) {
@@ -145,6 +186,11 @@ class AuthService {
         throw const AuthServiceException(
           'A network error occurred. Check your connection.',
         );
+      }
+      if (message.contains('developer_error') ||
+          message.contains('api exception: 10') ||
+          message.contains('12500')) {
+        throw const AuthServiceException(_googleAndroidConfigMessage);
       }
       throw const AuthServiceException(
         'An unexpected error occurred. Please try again.',
@@ -158,6 +204,7 @@ class AuthService {
 
   Future<String?> _obtainGoogleIdToken() async {
     if (kIsWeb) {
+      _log('Opening Google sign-in popup');
       final provider = GoogleAuthProvider()
         ..setCustomParameters({'prompt': 'select_account'});
       final credential = await FirebaseAuth.instance.signInWithPopup(provider);
@@ -169,15 +216,22 @@ class AuthService {
       return null;
     }
 
-    final googleSignIn = GoogleSignIn(scopes: ['email']);
+    final googleSignIn = _googleSignIn();
+    _log('Clearing cached Google account before picker');
     await googleSignIn.signOut();
+    _log('Opening Google account picker');
     final googleUser = await googleSignIn.signIn();
     if (googleUser == null) {
       return null;
     }
 
-    final googleAuth = await googleUser.authentication;
-    return googleAuth.idToken;
+    _log('Google account selected; requesting auth tokens');
+    final googleAuth = await googleUser.authentication.timeout(_timeout);
+    final idToken = googleAuth.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw const AuthServiceException(_googleAndroidConfigMessage);
+    }
+    return idToken;
   }
 
   Future<void> _clearGoogleSession() async {
@@ -189,7 +243,7 @@ class AuthService {
       return;
     }
 
-    final googleSignIn = GoogleSignIn(scopes: ['email']);
+    final googleSignIn = _googleSignIn();
     try {
       await googleSignIn.disconnect();
     } catch (_) {

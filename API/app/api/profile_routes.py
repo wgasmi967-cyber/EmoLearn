@@ -101,6 +101,34 @@ def _profile_response(
     }
 
 
+async def _backfill_owned_preset_avatar(user_id: str, data: dict[str, Any]) -> None:
+    if data.get("avatarType") != "preset":
+        return
+
+    avatar_value = str(data.get("avatarValue") or "").strip()
+    if not avatar_value or avatar_value not in _AVATAR_PRESETS:
+        return
+
+    player_ref = get_db().collection("player_states").document(user_id)
+    player_doc = player_ref.get()
+    player_data = player_doc.to_dict() if player_doc.exists else {}
+    owned = list(
+        player_data.get("owned_avatar_preset_ids")
+        or ["boy1", "boy2", "girl1", "girl2"]
+    )
+    if avatar_value in owned:
+        return
+
+    owned.append(avatar_value)
+    player_ref.set(
+        {
+            "owned_avatar_preset_ids": owned,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+        },
+        merge=True,
+    )
+
+
 async def _verify_current_password(email: str, password: str) -> None:
     api_key = settings.FIREBASE_WEB_API_KEY.strip()
     if not api_key:
@@ -170,6 +198,7 @@ async def get_profile(
     user_record = auth.get_user(user_id)
     doc = get_db().collection("users").document(user_id).get()
     data = doc.to_dict() if doc.exists else {}
+    await _backfill_owned_preset_avatar(user_id, data or {})
     return _profile_response(user_id, user_record, data or {})
 
 
@@ -212,6 +241,18 @@ async def update_avatar(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Invalid avatar preset.",
         )
+    if request.avatar_type == "preset":
+        player_doc = get_db().collection("player_states").document(user_id).get()
+        player_data = player_doc.to_dict() if player_doc.exists else {}
+        owned = set(
+            player_data.get("owned_avatar_preset_ids")
+            or ["boy1", "boy2", "girl1", "girl2"]
+        )
+        if avatar_value not in owned:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Avatar preset is locked. Purchase it in the store first.",
+            )
     if request.avatar_type == "custom" and not (
         avatar_value.startswith("data:image") or avatar_value.startswith("http")
     ):

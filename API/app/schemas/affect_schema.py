@@ -75,6 +75,19 @@ class LogResponse(BaseModel):
     course_id: str | None = Field(None, description="Course updated by this action")
 
 
+class HintUnlockRequest(BaseModel):
+    user_id: str = Field(..., description="Unique learner identifier")
+    session_id: str = Field(..., description="Session identifier")
+    question_id: str = Field(..., description="Question identifier")
+
+
+class HintUnlockResponse(BaseModel):
+    question_id: str = Field(..., description="Question identifier")
+    hint_2: str = Field(..., description="Unlocked secondary hint")
+    remaining_hint_credits: int = Field(..., ge=0, description="Credits left after this request")
+    already_unlocked: bool = Field(..., description="True if the hint was already unlocked earlier")
+
+
 # ── FER schemas ───────────────────────────────────────────────────────────────
 
 class FramesLog(BaseModel):

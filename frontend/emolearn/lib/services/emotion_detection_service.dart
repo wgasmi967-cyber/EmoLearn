@@ -35,12 +35,14 @@ class EmotionSessionResult {
     required String sessionId,
     required String questionId,
     required String trigger,
+    required String captureId,
   }) {
     return {
       'userId': userId,
       'sessionId': sessionId,
       'questionId': questionId,
       'trigger': trigger,
+      'captureId': captureId,
       'vector': vector,
       'dominantEmotion': dominantEmotion,
       'framesWithFace': framesWithFace,
@@ -797,11 +799,14 @@ class EmotionDetectionService {
   }) async {
     try {
       final uri = Uri.parse('${BackendConfig.baseUrl}/emotion/result');
+      final captureId =
+          '${userId}_${sessionId}_${questionId}_${trigger}_${DateTime.now().millisecondsSinceEpoch}';
       final payload = result.toPayload(
         userId: userId,
         sessionId: sessionId,
         questionId: questionId,
         trigger: trigger,
+        captureId: captureId,
       );
       final response = await http.post(
         uri,

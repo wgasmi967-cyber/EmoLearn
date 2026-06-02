@@ -26,6 +26,8 @@ class PlayerStateModel {
   final int coinLifetimeEarned;
   final List<String> ownedEncouragementPackIds;
   final String activeEncouragementPackId;
+  final List<String> ownedAvatarPresetIds;
+  final int extraHintCredits;
 
   const PlayerStateModel({
     required this.userId,
@@ -54,6 +56,8 @@ class PlayerStateModel {
     required this.coinLifetimeEarned,
     required this.ownedEncouragementPackIds,
     required this.activeEncouragementPackId,
+    required this.ownedAvatarPresetIds,
+    required this.extraHintCredits,
   });
 
   factory PlayerStateModel.fromJson(Map<String, dynamic> json) {
@@ -101,10 +105,24 @@ class PlayerStateModel {
       courseXp: courseXp,
       coinBalance: (json['coin_balance'] as num?)?.toInt() ?? 0,
       coinLifetimeEarned: (json['coin_lifetime_earned'] as num?)?.toInt() ?? 0,
-      ownedEncouragementPackIds: (json['owned_encouragement_pack_ids'] as List<dynamic>? ?? const ["classic_coach", "focus_pulse", "streak_sparks", "calm_reset"])
-          .map((e) => e.toString())
-          .toList(),
-      activeEncouragementPackId: json['active_encouragement_pack_id']?.toString() ?? "classic_coach",
+      ownedEncouragementPackIds:
+          (json['owned_encouragement_pack_ids'] as List<dynamic>? ??
+                  const [
+                    "classic_coach",
+                    "focus_pulse",
+                    "streak_sparks",
+                    "calm_reset",
+                  ])
+              .map((e) => e.toString())
+              .toList(),
+      activeEncouragementPackId:
+          json['active_encouragement_pack_id']?.toString() ?? "classic_coach",
+      ownedAvatarPresetIds:
+          (json['owned_avatar_preset_ids'] as List<dynamic>? ??
+                  const ["boy1", "boy2", "girl1", "girl2"])
+              .map((e) => e.toString())
+              .toList(),
+      extraHintCredits: (json['extra_hint_credits'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -117,6 +135,10 @@ class StoreItemModel {
   final String category;
   final String previewColor;
   final String animationType;
+  final bool equippable;
+  final bool consumable;
+  final int grantAmount;
+  final String? avatarPresetId;
 
   const StoreItemModel({
     required this.id,
@@ -126,6 +148,10 @@ class StoreItemModel {
     required this.category,
     required this.previewColor,
     required this.animationType,
+    this.equippable = true,
+    this.consumable = false,
+    this.grantAmount = 1,
+    this.avatarPresetId,
   });
 
   factory StoreItemModel.fromJson(Map<String, dynamic> json) {
@@ -137,6 +163,10 @@ class StoreItemModel {
       category: json['category'] ?? 'encouragement_pack',
       previewColor: json['preview_color'] ?? '#4CAF50',
       animationType: json['animation_type'] ?? 'pulse',
+      equippable: json['equippable'] ?? true,
+      consumable: json['consumable'] ?? false,
+      grantAmount: json['grant_amount'] ?? 1,
+      avatarPresetId: json['avatar_preset_id'],
     );
   }
 }

@@ -73,6 +73,8 @@ class GamificationProvider with ChangeNotifier {
         coinLifetimeEarned: backendState.coinLifetimeEarned,
         ownedEncouragementPackIds: backendState.ownedEncouragementPackIds,
         activeEncouragementPackId: backendState.activeEncouragementPackId,
+        ownedAvatarPresetIds: backendState.ownedAvatarPresetIds,
+        extraHintCredits: backendState.extraHintCredits,
       );
       notifyListeners();
     } catch (e) {

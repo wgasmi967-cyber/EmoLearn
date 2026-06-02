@@ -178,75 +178,193 @@ class _CardWidgetState extends State<CardWidget> {
     });
   }
 
-  String _pickBubbleMessage(String action) {
-    const messages = <String, List<String>>{
+  static const Map<String, Map<String, List<String>>> _messagePacks = {
+    'classic_coach': {
       'thinking': [
         'I am thinking with you. Small steps first.',
         'Read it once for meaning, once for traps.',
         'The answer is hiding in the wording.',
-        'Take your time. Fast is nice, correct is nicer.',
-        'Look for the keyword before choosing.',
-        'One calm breath, then pick your move.',
       ],
       'happy': [
         'Yes! That answer landed cleanly.',
         'Nice hit. Your brain is collecting receipts.',
         'Correct. I saw that confidence.',
-        'Beautiful. Next one, same energy.',
-        'That was sharp. Keep the streak warm.',
-        'You got it. Tiny victory, real progress.',
       ],
       'angry': [
         'Not quite. The question got sneaky for a second.',
         'Wrong turn, not a dead end. We keep moving.',
-        'That one tried to trick you. Rude, honestly.',
-        'Close the tab in your brain and try the next one fresh.',
         'Missed it, learned from it. Fair trade.',
-        'The answer escaped. We will catch the next one.',
       ],
       'hint': [
         'Need a nudge? Start by removing the impossible choices.',
-        'Thirty seconds means the question is negotiating. Stay firm.',
         'Try explaining the question in your own words.',
-        'Look at the verbs. They usually reveal the job.',
-        'If two answers look close, compare the smallest detail.',
-        'No rush. The timer is not smarter than you.',
+        'The hint button is legal. I checked.',
       ],
       'streak': [
         'Three in a row. Now we are cooking.',
-        'That streak is getting suspiciously powerful.',
         'Momentum unlocked. Keep your hands on the wheel.',
-        'Your streak just entered the room loudly.',
-        'Careful, the questions are starting to fear you.',
         'Streak mode active. Stay precise.',
       ],
       'quiz_start': [
         'I am here. Let us make this quiz behave.',
-        'Default mode: thinking. Upgrade mode: winning.',
-        'Read carefully. I will handle the dramatic reactions.',
-        'Quiz started. Tiny focus bubble engaged.',
-        'Let us collect correct answers like evidence.',
         'First question, clean mind. Go.',
+        'Let us collect correct answers like evidence.',
       ],
       'quiz_complete': [
         'Session done. Your brain has receipts.',
-        'Good work. Even the mistakes paid rent.',
-        'Finished. That was real practice.',
         'Quiz complete. Progress has been recorded.',
         'Nice run. Go hydrate your neurons.',
-        'Done. The dashboard will remember this.',
       ],
       'idle': [
         'Still here. The question is not going anywhere.',
-        'Blank stare detected. Happens to the best learners.',
-        'Try one clue, not the whole answer.',
         'Pick the least wrong option if you are stuck.',
-        'The hint button is legal. I checked.',
         'A pause is fine. A plan is better.',
       ],
-    };
+    },
+    'focus_pulse': {
+      'thinking': [
+        'Find the keyword, then choose calmly.',
+        'One focused scan before you answer.',
+        'Precision first. Speed can wait.',
+      ],
+      'happy': [
+        'Focused and correct. Keep that rhythm.',
+        'Clean answer. Your attention paid off.',
+        'Good focus. Next question, same control.',
+      ],
+      'angry': [
+        'Reset your focus. One miss is just data.',
+        'Slow the next one down and recover.',
+        'Refocus. The next answer is still yours.',
+      ],
+      'hint': [
+        'Use the hint as a compass, not a shortcut.',
+        'Look for the smallest useful clue.',
+        'Break it into one focused step.',
+      ],
+      'streak': [
+        'Focus streak online.',
+        'Your attention is stacking wins.',
+        'Steady focus, strong streak.',
+      ],
+      'quiz_start': [
+        'Focus mode ready.',
+        'Quiet mind. Clear choices.',
+        'Let us lock in and begin.',
+      ],
+      'quiz_complete': [
+        'Focused session complete.',
+        'Your attention did real work today.',
+        'Done. Focus banked.',
+      ],
+      'idle': [
+        'Come back to one clue.',
+        'Refocus on the verb in the question.',
+        'Small pause. Clear next step.',
+      ],
+    },
+    'streak_sparks': {
+      'thinking': [
+        'Spark the next answer.',
+        'Momentum likes careful choices.',
+        'Charge up, then choose.',
+      ],
+      'happy': [
+        'That one sparked perfectly.',
+        'Correct. The streak approves.',
+        'Nice. Fire stays lit.',
+      ],
+      'angry': [
+        'Tiny spark lost, bigger one incoming.',
+        'Missed it. Reignite on the next one.',
+        'The streak can restart fast.',
+      ],
+      'hint': [
+        'A clue can restart the fire.',
+        'Use one hint and keep moving.',
+        'Look for the spark in the wording.',
+      ],
+      'streak': [
+        'Streak sparks flying.',
+        'You are heating up now.',
+        'Another one for the streak fire.',
+      ],
+      'quiz_start': [
+        'Streak sparks ready.',
+        'Let us light this quiz up.',
+        'First spark starts now.',
+      ],
+      'quiz_complete': [
+        'Session complete. Sparks banked.',
+        'Nice run. The streak remembers.',
+        'Finished with fuel for tomorrow.',
+      ],
+      'idle': [
+        'One spark is enough to restart.',
+        'Pick a clue and relight it.',
+        'Momentum is waiting for your move.',
+      ],
+    },
+    'calm_reset': {
+      'thinking': [
+        'Breathe once. Read once. Choose once.',
+        'Calm is allowed here.',
+        'The answer can wait for clarity.',
+      ],
+      'happy': [
+        'Correct. Calm worked.',
+        'A peaceful win.',
+        'Good answer. Stay soft and steady.',
+      ],
+      'angry': [
+        'It is okay. Reset gently.',
+        'One miss, one breath, next step.',
+        'No panic. Just information.',
+      ],
+      'hint': [
+        'A gentle clue may help.',
+        'Use the hint and keep breathing.',
+        'Make the question smaller.',
+      ],
+      'streak': [
+        'Steady streak, calm pace.',
+        'Consistency is quiet power.',
+        'Calm wins are still wins.',
+      ],
+      'quiz_start': [
+        'Calm reset ready.',
+        'No pressure. Just practice.',
+        'Begin with one easy breath.',
+      ],
+      'quiz_complete': [
+        'Session complete. Well done.',
+        'You practiced with care.',
+        'Done. Let the progress settle.',
+      ],
+      'idle': [
+        'Pause is fine. Return softly.',
+        'Try one small clue.',
+        'Take a breath and continue.',
+      ],
+    },
+  };
 
-    final pool = messages[action] ?? messages['thinking']!;
+  String _activePackId() {
+    if (!mounted) return 'classic_coach';
+    try {
+      return Provider.of<GamificationProvider>(
+        context,
+        listen: false,
+      ).state?.activeEncouragementPackId ?? 'classic_coach';
+    } catch (_) {
+      return 'classic_coach';
+    }
+  }
+
+  String _pickBubbleMessage(String action) {
+    final messages = _messagePacks[_activePackId()] ?? _messagePacks['classic_coach']!;
+    final fallbackMessages = _messagePacks['classic_coach']!;
+    final pool = messages[action] ?? fallbackMessages[action] ?? fallbackMessages['thinking']!;
     final previous = _lastBubbleByAction[action];
     var next = pool[_random.nextInt(pool.length)];
     if (pool.length > 1) {

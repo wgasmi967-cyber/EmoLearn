@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../models/dashboard_models.dart';
+import '../../../models/player_state_model.dart' as live_player;
 import '../../../providers/dashboard_provider.dart';
 import '../../../themes/learning_pulse_theme.dart';
 import '../Widgets/learning_pulse_shared_widgets.dart';
@@ -210,20 +211,26 @@ class _HeroCard extends StatelessWidget {
                   children: [
                     Text(
                       '${formatNumber(snapshot.player.xpTotal)} total XP',
-                      style: LPText.base(size: 12, color: const Color(0xFFD8EFD8)),
+                      style: LPText.base(
+                        size: 12,
+                        color: const Color(0xFFD8EFD8),
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    Container(
-                      width: 1,
-                      height: 10,
-                      color: Colors.white24,
-                    ),
+                    Container(width: 1, height: 10, color: Colors.white24),
                     const SizedBox(width: 12),
-                    const Icon(Icons.monetization_on, color: Color(0xFFFFE8A5), size: 14),
+                    const Icon(
+                      Icons.monetization_on,
+                      color: Color(0xFFFFE8A5),
+                      size: 14,
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       '${formatNumber(snapshot.player.coinBalance)} coins',
-                      style: LPText.base(size: 12, color: const Color(0xFFD8EFD8)),
+                      style: LPText.base(
+                        size: 12,
+                        color: const Color(0xFFD8EFD8),
+                      ),
                     ),
                   ],
                 ),
@@ -241,10 +248,16 @@ class _HeroCard extends StatelessWidget {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const EncouragementStoreScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const EncouragementStoreScreen(),
+                ),
               );
             },
-            icon: const Icon(Icons.shopping_bag_rounded, color: Colors.white, size: 24),
+            icon: const Icon(
+              Icons.shopping_bag_rounded,
+              color: Colors.white,
+              size: 24,
+            ),
             tooltip: 'Store',
           ),
           if (provider.isLoading)
@@ -262,23 +275,33 @@ class _HeroCard extends StatelessWidget {
   }
 }
 
-// ── Encouragement Store Screen ──
+// ── Rewards Store Screen ──
 
 class EncouragementStoreScreen extends StatefulWidget {
   const EncouragementStoreScreen({super.key});
 
   @override
-  State<EncouragementStoreScreen> createState() => _EncouragementStoreScreenState();
+  State<EncouragementStoreScreen> createState() =>
+      _EncouragementStoreScreenState();
 }
 
-class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
+class _EncouragementStoreScreenState extends State<EncouragementStoreScreen>
+    with SingleTickerProviderStateMixin {
   late Future<List<StoreItemModel>> _itemsFuture;
+  late TabController _tabController;
   final DashboardApiService _api = DashboardApiService();
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 3, vsync: this);
     _itemsFuture = _api.fetchStoreItems();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   @override
@@ -289,14 +312,31 @@ class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
-        title: const Text('Encouragement Store', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text(
+          'Rewards Store',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
         elevation: 0,
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: const Color(0xFF4F46E5),
+          unselectedLabelColor: Colors.grey.shade600,
+          indicatorColor: const Color(0xFF4F46E5),
+          tabs: const [
+            Tab(text: 'Messages'),
+            Tab(text: 'Avatars'),
+            Tab(text: 'Hints'),
+          ],
+        ),
       ),
       body: Column(
         children: [
-          _buildBalanceHeader(player?.coinBalance ?? 0),
+          _buildBalanceHeader(
+            player?.coinBalance ?? 0,
+            player?.extraHintCredits ?? 0,
+          ),
           Expanded(
             child: FutureBuilder<List<StoreItemModel>>(
               future: _itemsFuture,
@@ -305,33 +345,41 @@ class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError || !snapshot.hasData) {
-                  return const Center(child: Text('Failed to load store items'));
+                  return const Center(
+                    child: Text('Failed to load store items'),
+                  );
                 }
 
                 final items = snapshot.data!;
-                return GridView.builder(
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 16,
-                    mainAxisSpacing: 16,
-                    childAspectRatio: 0.75,
+                final messages = items
+                    .where((item) => item.category == 'encouragement_pack')
+                    .toList();
+                final avatars = items
+                    .where((item) => item.category == 'avatar_preset')
+                    .take(6)
+                    .toList();
+                final hintItem = items.firstWhere(
+                  (item) => item.category == 'hint_credit',
+                  orElse: () => const StoreItemModel(
+                    id: 'hint_credit_single',
+                    name: 'Hint Credit',
+                    description: 'Unlock one extra hint on any question.',
+                    price: 40,
+                    category: 'hint_credit',
+                    previewColor: '#FFC107',
+                    animationType: 'pulse',
+                    equippable: false,
+                    consumable: true,
                   ),
-                  itemCount: items.length,
-                  itemBuilder: (context, index) {
-                    final item = items[index];
-                    final isOwned = player?.ownedEncouragementPackIds.contains(item.id) ?? false;
-                    final isActive = player?.activeEncouragementPackId == item.id;
+                );
 
-                    return _StoreItemCard(
-                      item: item,
-                      isOwned: isOwned,
-                      isActive: isActive,
-                      canAfford: (player?.coinBalance ?? 0) >= item.price,
-                      onPurchase: () => _purchase(item),
-                      onEquip: () => _equip(item),
-                    );
-                  },
+                return TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildStoreGrid(messages, player, StoreTab.messages),
+                    _buildStoreGrid(avatars, player, StoreTab.avatars),
+                    _buildHintTab(hintItem, player),
+                  ],
                 );
               },
             ),
@@ -341,9 +389,131 @@ class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
     );
   }
 
-  Widget _buildBalanceHeader(int balance) {
+  Widget _buildStoreGrid(
+    List<StoreItemModel> items,
+    live_player.PlayerStateModel? player,
+    StoreTab tab,
+  ) {
+    return GridView.builder(
+      padding: const EdgeInsets.all(16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 16,
+        mainAxisSpacing: 16,
+        childAspectRatio: 0.75,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final isMessage = tab == StoreTab.messages;
+        final ownedAvatars = player?.ownedAvatarPresetIds ?? const [];
+        final isOwned = isMessage
+            ? player?.ownedEncouragementPackIds.contains(item.id) ?? false
+            : item.avatarPresetId != null &&
+                  ownedAvatars.contains(item.avatarPresetId);
+        final isActive =
+            isMessage && player?.activeEncouragementPackId == item.id;
+
+        return _StoreItemCard(
+          item: item,
+          isOwned: isOwned,
+          isActive: isActive,
+          canAfford: (player?.coinBalance ?? 0) >= item.price,
+          showLockOverlay: tab == StoreTab.avatars && !isOwned,
+          onPurchase: () => _purchase(item),
+          onEquip: isMessage ? () => _equip(item) : null,
+        );
+      },
+    );
+  }
+
+  Widget _buildHintTab(
+    StoreItemModel item,
+    live_player.PlayerStateModel? player,
+  ) {
+    final canAfford = (player?.coinBalance ?? 0) >= item.price;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Icon(
+                      Icons.lightbulb_rounded,
+                      color: Colors.amber,
+                      size: 34,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.name,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          item.description,
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Current credits: ${player?.extraHintCredits ?? 0}',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 18),
+              _ActionButton(
+                label: 'Buy for ${item.price} Coins',
+                color: canAfford ? Colors.amber.shade800 : Colors.grey.shade400,
+                onPressed: canAfford ? () => _purchase(item) : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBalanceHeader(int balance, int hintCredits) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
@@ -351,23 +521,27 @@ class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.monetization_on, color: Colors.amber, size: 32),
-          const SizedBox(width: 12),
+          const Icon(Icons.monetization_on, color: Colors.amber, size: 30),
+          const SizedBox(width: 8),
           Text(
             '$balance',
             style: const TextStyle(
-              fontSize: 32,
+              fontSize: 28,
               fontWeight: FontWeight.w900,
               color: Colors.black87,
             ),
           ),
+          const SizedBox(width: 18),
+          Container(width: 1, height: 28, color: Colors.grey.shade200),
+          const SizedBox(width: 18),
+          const Icon(Icons.lightbulb_rounded, color: Colors.orange, size: 26),
           const SizedBox(width: 8),
           Text(
-            'Coins Available',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey.shade500,
+            '$hintCredits credits',
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: Colors.black87,
             ),
           ),
         ],
@@ -376,15 +550,19 @@ class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
   }
 
   Future<void> _purchase(StoreItemModel item) async {
-    final uid = context.read<GamificationProvider>().userId;
+    final gamification = context.read<GamificationProvider>();
+    final uid = gamification.userId;
     if (uid == null) return;
 
     final success = await _api.purchaseItem(uid, item.id);
+    if (!mounted) return;
     if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Purchased ${item.name}!')),
-      );
-      setState(() {}); // Refresh owned state via Firestore
+      await gamification.refreshFromBackend();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Purchased ${item.name}!')));
+      setState(() {});
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Purchase failed. Not enough coins?')),
@@ -393,32 +571,40 @@ class _EncouragementStoreScreenState extends State<EncouragementStoreScreen> {
   }
 
   Future<void> _equip(StoreItemModel item) async {
-    final uid = context.read<GamificationProvider>().userId;
+    final gamification = context.read<GamificationProvider>();
+    final uid = gamification.userId;
     if (uid == null) return;
 
     final success = await _api.equipItem(uid, item.id);
+    if (!mounted) return;
     if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Equipped ${item.name}!')),
-      );
+      await gamification.refreshFromBackend();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Equipped ${item.name}!')));
       setState(() {});
     }
   }
 }
+
+enum StoreTab { messages, avatars, hints }
 
 class _StoreItemCard extends StatelessWidget {
   final StoreItemModel item;
   final bool isOwned;
   final bool isActive;
   final bool canAfford;
+  final bool showLockOverlay;
   final VoidCallback onPurchase;
-  final VoidCallback onEquip;
+  final VoidCallback? onEquip;
 
   const _StoreItemCard({
     required this.item,
     required this.isOwned,
     required this.isActive,
     required this.canAfford,
+    required this.showLockOverlay,
     required this.onPurchase,
     required this.onEquip,
   });
@@ -426,6 +612,9 @@ class _StoreItemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _parseColor(item.previewColor);
+    final icon = item.category == 'avatar_preset'
+        ? Icons.face_retouching_natural_rounded
+        : Icons.auto_awesome;
 
     return Container(
       decoration: BoxDecoration(
@@ -452,15 +641,36 @@ class _StoreItemCard extends StatelessWidget {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  Icon(Icons.auto_awesome, color: color, size: 48),
-                  if (isActive)
+                  Icon(icon, color: color, size: 48),
+                  if (showLockOverlay)
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.42),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.lock_rounded,
+                          color: Colors.white,
+                          size: 30,
+                        ),
+                      ),
+                    ),
+                  if (isActive || isOwned && item.category == 'avatar_preset')
                     Positioned(
                       top: 8,
                       right: 8,
                       child: Container(
                         padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle),
-                        child: const Icon(Icons.check, color: Colors.white, size: 12),
+                        decoration: const BoxDecoration(
+                          color: Colors.green,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.check,
+                          color: Colors.white,
+                          size: 12,
+                        ),
                       ),
                     ),
                 ],
@@ -474,7 +684,10 @@ class _StoreItemCard extends StatelessWidget {
               children: [
                 Text(
                   item.name,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -487,13 +700,29 @@ class _StoreItemCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 if (isActive)
-                  _ActionButton(label: 'Active', color: Colors.green.shade600, onPressed: null)
+                  _ActionButton(
+                    label: 'Active',
+                    color: Colors.green.shade600,
+                    onPressed: null,
+                  )
+                else if (isOwned && onEquip != null)
+                  _ActionButton(
+                    label: 'Equip',
+                    color: Colors.blue.shade600,
+                    onPressed: onEquip,
+                  )
                 else if (isOwned)
-                  _ActionButton(label: 'Equip', color: Colors.blue.shade600, onPressed: onEquip)
+                  _ActionButton(
+                    label: 'Unlocked',
+                    color: Colors.green.shade600,
+                    onPressed: null,
+                  )
                 else
                   _ActionButton(
                     label: '${item.price} Coins',
-                    color: canAfford ? Colors.amber.shade800 : Colors.grey.shade400,
+                    color: canAfford
+                        ? Colors.amber.shade800
+                        : Colors.grey.shade400,
                     onPressed: canAfford ? onPurchase : null,
                   ),
               ],
@@ -518,7 +747,11 @@ class _ActionButton extends StatelessWidget {
   final Color color;
   final VoidCallback? onPressed;
 
-  const _ActionButton({required this.label, required this.color, required this.onPressed});
+  const _ActionButton({
+    required this.label,
+    required this.color,
+    required this.onPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -531,7 +764,9 @@ class _ActionButton extends StatelessWidget {
           foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(vertical: 8),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           disabledBackgroundColor: color.withOpacity(0.3),
         ),
         child: Text(

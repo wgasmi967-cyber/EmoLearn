@@ -1,1 +1,369 @@
 2026-05-17 21:24:11 | INFO     | app.services.affect_service:__init__:97 | AffectModelLoader: loading artefacts...
+2026-06-02 15:52:46 | INFO     | app.services.affect_service:__init__:97 | AffectModelLoader: loading artefacts...
+2026-06-02 15:55:33 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 15:56:37 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 15:56:38 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 15:57:36 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 15:58:08 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 15:58:08 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 15:58:08 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:02:28 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 16:02:35 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 16:02:36 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 16:02:36 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:02:56 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 16:02:56 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=1925750939120
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 16:02:56 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 16:02:56 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 16:03:23 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 16:03:31 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 16:07:02 | INFO     | app.services.gamification_service:__init__:71 | GamificationService initialized
+2026-06-02 16:26:04 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 16:26:04 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 16:26:04 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 16:26:04 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 16:26:13 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 16:26:18 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 16:26:18 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 16:26:18 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:26:59 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 16:26:59 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=2473293076752
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 16:26:59 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 16:26:59 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 16:28:41 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 16:28:41 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 16:28:41 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 16:28:41 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 16:28:50 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 16:28:57 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 16:28:57 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 16:28:57 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:29:13 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 16:29:13 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=1663064302720
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 16:29:13 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 16:29:13 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 16:29:51 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 16:29:51 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 16:29:51 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 16:29:51 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 16:29:58 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 16:30:03 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 16:30:03 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 16:30:03 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:30:18 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 16:30:18 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=1940687785376
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 16:30:18 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 16:30:18 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 17:18:04 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 17:18:04 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 17:18:04 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 17:18:04 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 17:18:38 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 17:19:26 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 17:19:26 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 17:19:26 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 17:19:27 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 17:19:27 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 17:19:27 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 17:19:27 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 17:19:27 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 17:19:27 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 17:19:27 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:20:40 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 17:20:40 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=1993746765712
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 17:20:40 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 17:20:40 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 17:20:53 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 17:21:05 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 17:21:06 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 17:21:06 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:21:31 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 17:21:31 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=2997289177824
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 17:21:31 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 17:21:31 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 17:21:40 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 17:21:49 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 17:21:49 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 17:21:49 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:22:05 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 17:22:05 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=2694420657840
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 17:22:05 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 17:22:05 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 17:24:59 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 17:24:59 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 17:24:59 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 17:24:59 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 17:25:05 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 17:25:11 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 17:25:11 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 17:25:11 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:25:26 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 17:25:26 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=1949389024496
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 17:25:26 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 17:25:26 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 17:30:01 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 17:30:01 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 17:30:01 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 17:30:01 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 17:30:20 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 17:30:30 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 17:30:30 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 17:30:30 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:30:45 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 17:30:45 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=1330234760256
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 17:30:45 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 17:30:45 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-02 17:45:02 | INFO     | app.main:lifespan:112 | RAG Quiz Generation Service — Shutting down
+2026-06-02 17:45:02 | INFO     | app.rag.vector_store:close:121 | Vector store closed
+2026-06-02 17:45:02 | INFO     | app.main:lifespan:118 | VectorStoreManager closed successfully
+2026-06-02 17:45:02 | INFO     | app.main:lifespan:124 | Redis client closed successfully
+2026-06-02 17:45:10 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-02 17:45:16 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:64 | ============================================================
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:65 | RAG Quiz Generation Service — Starting up
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:66 | ============================================================
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:67 | LLM Model:        mistralai/Mistral-7B-Instruct-v0.2
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:68 | Embedding Model:  sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:69 | Vector Store:     Qdrant primary, FAISS fallback enabled | 
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:70 | Top-K Retrieval:  5
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:71 | Max Retries:      3
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:76 | Directories ready: uploads=./uploads
+2026-06-02 17:45:16 | INFO     | app.main:lifespan:80 | Pre-loading embedding model...
+2026-06-02 17:45:16 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:45:32 | INFO     | app.rag.embeddings:get_embedding_model:66 | Embedding model loaded successfully: sentence-transformers/all-MiniLM-L6-v2
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:83 | Embedding model ready
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:87 | LLM will be loaded on first quiz generation request (lazy loading)
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:91 | Initializing vector store backend...
+2026-06-02 17:45:32 | INFO     | app.rag.vector_store:_init_primary:88 | Vector store backend: faiss
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:93 | Vector store initialized | backend=faiss | client_id=2539951199184
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:101 | Initializing Redis backend...
+2026-06-02 17:45:32 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
+2026-06-02 17:45:32 | INFO     | app.main:lifespan:107 | ============================================================

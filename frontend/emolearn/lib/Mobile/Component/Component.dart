@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 export 'AppThemeProvider.dart';
 export 'AppLanguageProvider.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/course_category.dart';
+import '../../providers/gamification_provider.dart';
 import '../../services/profile_service.dart';
 import '../Course/FirebaseCourseScreen.dart';
 
@@ -729,6 +731,9 @@ class _AvatarPickerState extends State<AvatarPicker> {
   @override
   Widget build(BuildContext context) {
     final primaryColor = Theme.of(context).colorScheme.primary;
+    final ownedAvatarIds =
+        context.watch<GamificationProvider>().state?.ownedAvatarPresetIds ??
+        const ['boy1', 'boy2', 'girl1', 'girl2'];
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -795,9 +800,18 @@ class _AvatarPickerState extends State<AvatarPicker> {
 
                           final id = avatarIds[index - 2];
                           final isSelected = selectedAvatarId == id;
+                          final isLocked = !ownedAvatarIds.contains(id);
 
                           return GestureDetector(
                             onTap: () {
+                              if (isLocked) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Purchase in store'),
+                                  ),
+                                );
+                                return;
+                              }
                               setState(() {
                                 selectedAvatarId = id;
                                 localSelectedFile = null;
@@ -824,11 +838,30 @@ class _AvatarPickerState extends State<AvatarPicker> {
                                       ]
                                     : null,
                               ),
-                              child: ClipOval(
-                                child: Image.asset(
-                                  avatarAssets[id]!,
-                                  fit: BoxFit.cover,
-                                ),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  ClipOval(
+                                    child: Image.asset(
+                                      avatarAssets[id]!,
+                                      fit: BoxFit.cover,
+                                      color: isLocked ? Colors.black.withOpacity(0.28) : null,
+                                      colorBlendMode: isLocked ? BlendMode.darken : null,
+                                    ),
+                                  ),
+                                  if (isLocked)
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Colors.black.withOpacity(0.35),
+                                      ),
+                                      child: const Icon(
+                                        Icons.lock_rounded,
+                                        color: Colors.white,
+                                        size: 22,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           );

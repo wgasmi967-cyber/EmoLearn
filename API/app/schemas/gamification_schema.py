@@ -61,6 +61,10 @@ class StoreItem(BaseModel):
     category: str = "encouragement_pack"
     preview_color: str = "#4CAF50"
     animation_type: str = "pulse"
+    equippable: bool = True
+    consumable: bool = False
+    grant_amount: int = 1
+    avatar_preset_id: Optional[str] = None
 
 class CoinEvent(BaseModel):
     event_id: str
@@ -85,6 +89,10 @@ class PlayerState(BaseModel):
         default_factory=lambda: ["classic_coach", "focus_pulse", "streak_sparks", "calm_reset"]
     )
     active_encouragement_pack_id: str = "classic_coach"
+    owned_avatar_preset_ids: list[str] = Field(
+        default_factory=lambda: ["boy1", "boy2", "girl1", "girl2"]
+    )
+    extra_hint_credits: int = 0
 
     current_streak: int = 0
     longest_streak: int = 0
@@ -128,6 +136,8 @@ class PlayerState(BaseModel):
             "coin_lifetime_earned": self.coin_lifetime_earned,
             "owned_encouragement_pack_ids": self.owned_encouragement_pack_ids,
             "active_encouragement_pack_id": self.active_encouragement_pack_id,
+            "owned_avatar_preset_ids": self.owned_avatar_preset_ids,
+            "extra_hint_credits": self.extra_hint_credits,
             "current_streak": self.current_streak,
             "longest_streak": self.longest_streak,
             "last_login_date": self.last_login_date,
@@ -155,7 +165,8 @@ class PlayerState(BaseModel):
 
     @classmethod
     def from_firestore_dict(cls, data: dict) -> "PlayerState":
-        return cls(**data)
+        filtered = {k: v for k, v in data.items() if k in cls.model_fields}
+        return cls(**filtered)
 
 
 class XPChange(BaseModel):

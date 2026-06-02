@@ -32,8 +32,8 @@ AFFECT CLASSES (index order must match training label encoding):
 ────────────────────────────────────────────────────────────
 """
 
-import os
 import pickle
+from pathlib import Path
 
 import numpy as np
 
@@ -42,10 +42,11 @@ from app.utils.logger import logger
 
 # ── Path constants ─────────────────────────────────────────────────────────────
 
-MODEL_DIR        = os.path.join("app", "affect", "model")
-LSTM_MODEL_PATH  = os.path.join(MODEL_DIR, "affect_lstm_model.keras")
-OHE_PATH         = os.path.join(MODEL_DIR, "affect_ohe.pkl")
-OUTPUT_NORM_PATH = os.path.join(MODEL_DIR, "affect_output_norm.pkl")
+PACKAGE_DIR = Path(__file__).resolve().parents[1]
+MODEL_DIR = PACKAGE_DIR / "affect" / "model"
+LSTM_MODEL_PATH = MODEL_DIR / "affect_lstm_model.keras"
+OHE_PATH = MODEL_DIR / "affect_ohe.pkl"
+OUTPUT_NORM_PATH = MODEL_DIR / "affect_output_norm.pkl"
 
 # Index order must exactly match training label encoding.
 AFFECT_CLASSES = ["CONCENTRATING", "BORED", "FRUSTRATED", "CONFUSED"]
@@ -110,7 +111,7 @@ class AffectModelLoader:
         Load the Keras 3 LSTM model from .keras native format.
         TensorFlow imported inside method to defer its slow startup cost.
         """
-        if not os.path.isfile(LSTM_MODEL_PATH):
+        if not LSTM_MODEL_PATH.is_file():
             raise RuntimeError(
                 f"LSTM model file not found at: '{LSTM_MODEL_PATH}'\n"
                 f"Expected file : affect_lstm_model.keras\n"
@@ -129,9 +130,9 @@ class AffectModelLoader:
         logger.info("Keras LSTM model loaded successfully")
         return model
 
-    def _load_pickle(self, path: str, filename: str):
+    def _load_pickle(self, path: Path, filename: str):
         """Load a pickle artefact — raises RuntimeError if file missing."""
-        if not os.path.isfile(path):
+        if not path.is_file():
             raise RuntimeError(
                 f"Required artefact not found at: '{path}'\n"
                 f"Place '{filename}' inside: app/affect/model/"

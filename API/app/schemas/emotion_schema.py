@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -22,6 +22,17 @@ class EmotionVector(BaseModel):
 class EmotionResultRequest(BaseModel):
     userId: str = Field(..., min_length=1)
     sessionId: str = Field(..., min_length=1)
+    questionId: str = Field(
+        ...,
+        min_length=1,
+        description="Question ID for per-question FER keying",
+    )
+    trigger: str = Field(
+        ...,
+        min_length=1,
+        description="question_shown, result_shown_correct, or result_shown_incorrect",
+    )
+    captureId: Optional[str] = Field(None, description="Unique capture identifier")
     vector: EmotionVector
     dominantEmotion: Literal["happy", "neutral", "frustrated"]
     framesWithFace: int = Field(..., ge=0)
@@ -46,3 +57,4 @@ class EmotionResultResponse(BaseModel):
     dominantEmotion: Literal["happy", "neutral", "frustrated"]
     badgesUnlocked: list[str]
     sessionId: str
+    captureId: Optional[str] = None

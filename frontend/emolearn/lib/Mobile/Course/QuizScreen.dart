@@ -4,7 +4,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:emolearn/services/backend_config.dart';
+import 'package:emolearn/services/dashboard_api_service.dart';
+import 'package:provider/provider.dart';
 
+import '../../providers/gamification_provider.dart';
 import '../Assignment/Card.dart';
 import '../Assignment/Correct.dart';
 import '../Assignment/incorrect.dart';
@@ -40,7 +43,12 @@ class _QuizScreenState extends State<QuizScreen> {
   DateTime _questionShownAt = DateTime.now();
   DateTime? _firstInteractionAt;
   bool _hintUsed = false;
+  String? _hint2Text;
+  bool _hint2Unlocked = false;
+  bool _hint2Loading = false;
+  int _hintDisplayIndex = 1;
   final SessionQuestionService _questionService = SessionQuestionService();
+  final DashboardApiService _dashboardApi = DashboardApiService();
 
   String get _backendBaseUrl => BackendConfig.baseUrl;
 
@@ -51,6 +59,10 @@ class _QuizScreenState extends State<QuizScreen> {
     _questionShownAt = DateTime.now();
     _firstInteractionAt = null;
     _hintUsed = false;
+    _hint2Text = null;
+    _hint2Unlocked = false;
+    _hint2Loading = false;
+    _hintDisplayIndex = 1;
   }
 
   Map<String, dynamic> _extractCurrentQuestion(dynamic payload) {
@@ -329,6 +341,10 @@ class _QuizScreenState extends State<QuizScreen> {
           _questionShownAt = DateTime.now();
           _firstInteractionAt = null;
           _hintUsed = false;
+          _hint2Text = null;
+          _hint2Unlocked = false;
+          _hint2Loading = false;
+          _hintDisplayIndex = 1;
         });
       } on SessionQuestionTimeoutException catch (e) {
         _showError(e.toString());
@@ -425,47 +441,147 @@ class _QuizScreenState extends State<QuizScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(999),
-                ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final gamification = context.watch<GamificationProvider>();
+            final credits = gamification.state?.extraHintCredits ?? 0;
+            final showingHint2 = _hint2Unlocked && _hintDisplayIndex == 2;
+            final displayText = showingHint2
+                ? (_hint2Text ?? '')
+                : (hintText.isNotEmpty
+                      ? hintText
+                      : 'No hint available for this question.');
+
+            Future<void> unlockHint2() async {
+              final userId = widget.sessionData['user_id']?.toString() ?? '';
+              final sessionId =
+                  widget.sessionData['session_id']?.toString() ?? '';
+              final questionId =
+                  _currentQuestion['question_id']?.toString() ?? '';
+              if (userId.isEmpty || sessionId.isEmpty || questionId.isEmpty) {
+                _showError('Session data is invalid.');
+                return;
+              }
+              setState(() => _hint2Loading = true);
+              setSheetState(() {});
+              try {
+                final result = await _dashboardApi.unlockHint(
+                  userId: userId,
+                  sessionId: sessionId,
+                  questionId: questionId,
+                );
+                if (!mounted) return;
+                setState(() {
+                  _hint2Text = result['hint_2']?.toString() ?? '';
+                  _hint2Unlocked = true;
+                  _hintDisplayIndex = 2;
+                });
+                await gamification.refreshFromBackend();
+              } catch (e) {
+                if (mounted) _showError(e.toString());
+              } finally {
+                if (mounted) {
+                  setState(() => _hint2Loading = false);
+                  setSheetState(() {});
+                }
+              }
+            }
+
+            return Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Hint',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    showingHint2 ? 'Extra Hint' : 'Hint',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    displayText,
+                    style: const TextStyle(fontSize: 14, height: 1.5),
+                  ),
+                  const SizedBox(height: 18),
+                  if (_hint2Unlocked)
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () {
+                          setState(() {
+                            _hintDisplayIndex = _hintDisplayIndex == 1 ? 2 : 1;
+                          });
+                          setSheetState(() {});
+                        },
+                        child: Text(
+                          _hintDisplayIndex == 1
+                              ? 'Show extra hint'
+                              : 'Show first hint',
+                        ),
+                      ),
+                    )
+                  else if (credits > 0)
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: _hint2Loading ? null : unlockHint2,
+                        child: _hint2Loading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Use 1 credit'),
+                      ),
+                    )
+                  else
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        'No credits — buy in store',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.orange,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      child: const Text('Close'),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                hintText.isNotEmpty
-                    ? hintText
-                    : 'No hint available for this question.',
-                style: const TextStyle(fontSize: 14, height: 1.5),
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

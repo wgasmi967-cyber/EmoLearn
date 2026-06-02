@@ -99,8 +99,15 @@ class DashboardProvider extends ChangeNotifier {
         courseXp: const {},
         coinBalance: 0,
         coinLifetimeEarned: 0,
-        ownedEncouragementPackIds: const ["classic_coach", "focus_pulse", "streak_sparks", "calm_reset"],
+        ownedEncouragementPackIds: const [
+          "classic_coach",
+          "focus_pulse",
+          "streak_sparks",
+          "calm_reset",
+        ],
         activeEncouragementPackId: "classic_coach",
+        ownedAvatarPresetIds: const ["boy1", "boy2", "girl1", "girl2"],
+        extraHintCredits: 0,
       ),
       xpProgress: XpProgressModel(
         xpTotal: 0,

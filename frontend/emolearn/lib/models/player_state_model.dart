@@ -11,6 +11,8 @@ class PlayerStateModel {
   final int coinLifetimeEarned;
   final List<String> ownedEncouragementPackIds;
   final String activeEncouragementPackId;
+  final List<String> ownedAvatarPresetIds;
+  final int extraHintCredits;
 
   PlayerStateModel({
     required this.userId,
@@ -29,6 +31,8 @@ class PlayerStateModel {
       "calm_reset",
     ],
     this.activeEncouragementPackId = "classic_coach",
+    this.ownedAvatarPresetIds = const ["boy1", "boy2", "girl1", "girl2"],
+    this.extraHintCredits = 0,
   });
 
   double get accuracy => totalQuestionsAnswered > 0
@@ -63,6 +67,10 @@ class PlayerStateModel {
       ),
       activeEncouragementPackId:
           data['active_encouragement_pack_id'] ?? "classic_coach",
+      ownedAvatarPresetIds: List<String>.from(
+        data['owned_avatar_preset_ids'] ?? ["boy1", "boy2", "girl1", "girl2"],
+      ),
+      extraHintCredits: data['extra_hint_credits'] ?? 0,
     );
   }
 
@@ -79,6 +87,8 @@ class PlayerStateModel {
       'coin_lifetime_earned': coinLifetimeEarned,
       'owned_encouragement_pack_ids': ownedEncouragementPackIds,
       'active_encouragement_pack_id': activeEncouragementPackId,
+      'owned_avatar_preset_ids': ownedAvatarPresetIds,
+      'extra_hint_credits': extraHintCredits,
     };
   }
 }

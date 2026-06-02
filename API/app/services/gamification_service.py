@@ -46,6 +46,13 @@ STORE_ITEMS = {
     "neon_vibe": StoreItem(id="neon_vibe", name="Neon Vibe", description="Electrifying feedback.", price=500, preview_color="#E91E63", animation_type="sparkle"),
     "zen_master": StoreItem(id="zen_master", name="Zen Master", description="Deeply focused feedback.", price=750, preview_color="#00BCD4", animation_type="fade"),
     "galactic_hero": StoreItem(id="galactic_hero", name="Galactic Hero", description="Out of this world feedback.", price=1000, preview_color="#3F51B5", animation_type="bounce"),
+    "avatar_boy3": StoreItem(id="avatar_boy3", name="Boy 3", description="Unlock a new avatar.", price=150, category="avatar_preset", preview_color="#8BC34A", equippable=True, consumable=False, avatar_preset_id="boy3"),
+    "avatar_girl3": StoreItem(id="avatar_girl3", name="Girl 3", description="Unlock a new avatar.", price=150, category="avatar_preset", preview_color="#FF80AB", equippable=True, consumable=False, avatar_preset_id="girl3"),
+    "avatar_boy4": StoreItem(id="avatar_boy4", name="Boy 4", description="Unlock a new avatar.", price=200, category="avatar_preset", preview_color="#009688", equippable=True, consumable=False, avatar_preset_id="boy4"),
+    "avatar_girl4": StoreItem(id="avatar_girl4", name="Girl 4", description="Unlock a new avatar.", price=200, category="avatar_preset", preview_color="#E040FB", equippable=True, consumable=False, avatar_preset_id="girl4"),
+    "avatar_boy5": StoreItem(id="avatar_boy5", name="Boy 5", description="Unlock a new avatar.", price=250, category="avatar_preset", preview_color="#3F51B5", equippable=True, consumable=False, avatar_preset_id="boy5"),
+    "avatar_girl5": StoreItem(id="avatar_girl5", name="Girl 5", description="Unlock a new avatar.", price=250, category="avatar_preset", preview_color="#F50057", equippable=True, consumable=False, avatar_preset_id="girl5"),
+    "hint_credit_single": StoreItem(id="hint_credit_single", name="Hint Credit", description="Unlock an extra hint on any question.", price=40, category="hint_credit", preview_color="#FFC107", equippable=False, consumable=True, grant_amount=1),
 }
 
 from app.api.notifications import _create_and_send
@@ -144,21 +151,37 @@ class GamificationService:
         item = STORE_ITEMS[item_id]
         state = await self.get_player_state(user_id)
 
-        if item_id in state.owned_encouragement_pack_ids:
-            return True # Already owned
+        if item.category == "encouragement_pack":
+            if item_id in state.owned_encouragement_pack_ids:
+                return True
+            if state.coin_balance < item.price:
+                return False
+            state.coin_balance -= item.price
+            state.owned_encouragement_pack_ids.append(item_id)
+        elif item.category == "avatar_preset":
+            if item.avatar_preset_id in state.owned_avatar_preset_ids:
+                return True
+            if state.coin_balance < item.price:
+                return False
+            state.coin_balance -= item.price
+            state.owned_avatar_preset_ids.append(item.avatar_preset_id)
+        elif item.category == "hint_credit":
+            if state.coin_balance < item.price:
+                return False
+            state.coin_balance -= item.price
+            state.extra_hint_credits += item.grant_amount
+        else:
+            return False
 
-        if state.coin_balance < item.price:
-            return False # Not enough coins
-
-        state.coin_balance -= item.price
-        state.owned_encouragement_pack_ids.append(item_id)
         await self._save_player_state(state)
-
         logger.info(f"User {user_id} purchased {item_id}")
         return True
 
     async def equip_item(self, user_id: str, item_id: str) -> bool:
         """Equip an owned item."""
+        if item_id in STORE_ITEMS and not STORE_ITEMS[item_id].equippable:
+            return False
+
         state = await self.get_player_state(user_id)
 
         if item_id not in state.owned_encouragement_pack_ids:
@@ -169,6 +192,16 @@ class GamificationService:
 
         logger.info(f"User {user_id} equipped {item_id}")
         return True
+
+    async def consume_hint_credit(self, user_id: str) -> tuple[bool, int]:
+        """Consume one hint credit. Returns (success, remaining_credits)."""
+        state = await self.get_player_state(user_id)
+        if state.extra_hint_credits <= 0:
+            return False, 0
+        state.extra_hint_credits -= 1
+        await self._save_player_state(state)
+        logger.info(f"User {user_id} consumed 1 hint credit, remaining={state.extra_hint_credits}")
+        return True, state.extra_hint_credits
 
     async def _add_xp(self, state: PlayerState, amount: int, reason: str) -> XPChange:
         """Add XP and return change info."""

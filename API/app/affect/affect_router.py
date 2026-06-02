@@ -21,6 +21,7 @@ from app.RL.rl_state_builder import RLStateBuilder
 from app.RL.rule_based_policy import RuleBasedPolicy
 from app.affect.feature_extractor import extract_action_features
 from app.affect.fer_store import FerStore
+from app.affect.fusion import combine_fer_occasions
 from app.affect.session_buffer import SessionBuffer
 from app.schemas.affect_schema import ActionLog, FerLogResponse, FramesLog, LogResponse, PredictRequest
 from app.services.affect_service import affect_model
@@ -36,8 +37,12 @@ from app.utils.logger import logger
 router = APIRouter(prefix="/affect", tags=["Affect Detection"])
 
 session_buffer = SessionBuffer()
-fer_store = FerStore()
 _prefetch_tasks: set[asyncio.Task] = set()
+
+
+def _get_fer_store() -> FerStore:
+    from app.api.emotion_routes import get_fer_store
+    return get_fer_store()
 
 
 def _track_prefetch_task(task: asyncio.Task, user_id: str, question_id: str) -> None:
@@ -154,6 +159,7 @@ async def log_action(
     )
 
     gamification_result = None
+    gam_service = None
     learning_result = None
     try:
         gam_service = await get_gamification_service()
@@ -209,14 +215,38 @@ async def log_action(
         )
 
     fer_vector = None
-    if payload.fer_vector:
+    fer_source = "NONE"
+    store = _get_fer_store()
+    session_id = updated_ks.session_id if updated_ks else ""
+    occ1, occ2 = store.get_occasions(payload.user_id, session_id, payload.question_id)
+
+    if occ1 is not None or occ2 is not None:
+        if occ1 is not None and occ2 is not None:
+            combined = combine_fer_occasions(occ1, occ2)
+            fer_source = "STORE_FUSED"
+        elif occ2 is not None:
+            combined = occ2
+            fer_source = "STORE_OCC2_ONLY"
+        else:
+            combined = occ1
+            fer_source = "STORE_OCC1_ONLY"
+        fer_vector = {
+            "happy": float(combined[0]),
+            "neutral": float(combined[1]),
+            "confused": float(combined[2]),
+        }
+        logger.debug(
+            f"FER_FROM_STORE | user_id={payload.user_id} | source={fer_source} | fer_vector={fer_vector}"
+        )
+    elif payload.fer_vector:
         fer_vector = {
             "happy": float(payload.fer_vector.get("happy", 0.0)),
             "neutral": float(payload.fer_vector.get("neutral", 0.0)),
             "confused": float(payload.fer_vector.get("frustrated", payload.fer_vector.get("confused", 0.0))),
         }
+        fer_source = "REQUEST_FALLBACK"
         logger.debug(
-            f"FER_VECTOR_RECEIVED | user_id={payload.user_id} | "
+            f"FER_FROM_REQUEST | user_id={payload.user_id} | "
             f"nb_frames={payload.fer_vector.get('nb_frames', 0)} | fer_vector={fer_vector}"
         )
     else:
@@ -273,6 +303,15 @@ async def log_action(
         f"end_session={action_bundle.get('end_session', False)}"
     )
 
+    active_pack_id = "classic_coach"
+    try:
+        if gam_service is None:
+            gam_service = await get_gamification_service()
+        player_state = await gam_service.get_player_state(payload.user_id)
+        active_pack_id = player_state.active_encouragement_pack_id or "classic_coach"
+    except Exception as pack_err:
+        logger.warning(f"Active encouragement pack lookup failed (non-critical): {pack_err}")
+
     execution_task = asyncio.create_task(executor.execute_action(
         user_id=payload.user_id,
         session_id=updated_ks.session_id,
@@ -280,8 +319,11 @@ async def log_action(
         document_id=document_id,
         quiz_id=quiz_id,
         question_id=payload.question_id,
+        pack_id=active_pack_id,
     ))
     _track_prefetch_task(execution_task, payload.user_id, payload.question_id)
+
+    store.clear_question(payload.user_id, session_id, payload.question_id)
 
     logger.info(
         f"LOG_ACTION_END | user_id={payload.user_id} | buffer_length={new_len} | "
@@ -333,8 +375,10 @@ async def log_frames(payload: FramesLog) -> FerLogResponse:
             ),
         )
 
-    fer_store.store_occasion(
+    _get_fer_store().store_occasion(
         user_id=payload.user_id,
+        session_id="legacy",
+        question_id="legacy",
         occasion=payload.occasion,
         fer_vector=fer_vector,
     )
@@ -357,5 +401,5 @@ async def log_frames(payload: FramesLog) -> FerLogResponse:
 async def reset_session(request: PredictRequest):
     logger.info(f"Session reset | user_id={request.user_id}")
     session_buffer.clear(request.user_id)
-    fer_store.clear(request.user_id)
+    _get_fer_store().clear(request.user_id)
     return {"status": "reset", "user_id": request.user_id}

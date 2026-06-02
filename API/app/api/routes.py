@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 
 from app.rag.vector_store import VectorStoreManager
 from app.schemas.course_schema import CourseMetadata
+from app.schemas.affect_schema import HintUnlockRequest, HintUnlockResponse
 from app.schemas.quiz_schema import (
     DocumentUploadResponse,
     DocumentUploadResponse,
@@ -38,7 +39,7 @@ from app.services.knowledge_state_service import get_knowledge_state_service
 from app.services.question_registry import get_question_registry, infer_skill_from_question_text
 from app.services.course_service import CourseService
 from app.services.question_delivery_service import get_delivery_service
-from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY
+from app.services.redis_client import get_redis, TTL_QUIZ_REGISTRY, TTL_SESSION
 from app.services.session_manager import SessionManager
 from app.services.gamification_service import get_gamification_service
 from app.services.learning_progress_service import get_learning_progress_service
@@ -53,6 +54,22 @@ def get_vector_store_manager() -> VectorStoreManager:
     from app.main import get_vector_store_manager as _get_vector_store_manager
 
     return _get_vector_store_manager()
+
+
+def _build_hint_two(question_payload: dict | None) -> str:
+    payload = question_payload or {}
+    explanation = str(payload.get("explanation") or "").strip()
+    correct_answer = payload.get("correct_answer")
+
+    if explanation:
+        if correct_answer not in (None, ""):
+            return f"{explanation}\n\nCorrect answer: {correct_answer}"
+        return explanation
+
+    if correct_answer not in (None, ""):
+        return f"Focus on the key concept and work toward this answer: {correct_answer}"
+
+    return "Review the important idea behind the question and eliminate the weakest choices first."
 
 
 @lru_cache()
@@ -699,6 +716,63 @@ async def session_next(
         "course_description": course_schema.course_description,
         "course_details": course_schema.course_details,
     }
+
+
+@router.post(
+    "/session/hint/unlock",
+    response_model=HintUnlockResponse,
+    status_code=status.HTTP_200_OK,
+    tags=["Session"],
+    summary="Unlock a secondary hint for the current question",
+)
+async def unlock_hint(request: HintUnlockRequest) -> HintUnlockResponse:
+    redis_client = await get_redis()
+    cache_key = f"hint2:{request.user_id}:{request.session_id}:{request.question_id}"
+
+    cached_hint = await redis_client.get(cache_key)
+    gam_service = await get_gamification_service()
+    player_state = await gam_service.get_player_state(request.user_id)
+    remaining_credits = player_state.extra_hint_credits
+
+    if cached_hint:
+        return HintUnlockResponse(
+            question_id=request.question_id,
+            hint_2=cached_hint,
+            remaining_hint_credits=remaining_credits,
+            already_unlocked=True,
+        )
+
+    if remaining_credits <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="No extra hint credits available.",
+        )
+
+    registry = await get_question_registry()
+    question_meta = await registry.get(request.question_id)
+    question_payload = question_meta.question_payload if question_meta else None
+
+    if not question_payload:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Question payload not found for question_id={request.question_id}.",
+        )
+
+    hint_two = _build_hint_two(question_payload)
+    consumed, remaining_after = await gam_service.consume_hint_credit(request.user_id)
+    if not consumed:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="No extra hint credits available.",
+        )
+
+    await redis_client.set(cache_key, hint_two, ttl=TTL_SESSION)
+    return HintUnlockResponse(
+        question_id=request.question_id,
+        hint_2=hint_two,
+        remaining_hint_credits=remaining_after,
+        already_unlocked=False,
+    )
 
 
 @router.post(
