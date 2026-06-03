@@ -10,6 +10,7 @@ from app.chat.chat_memory_service import ChatMemoryService
 from app.chat.chat_intent_router import ChatIntentRouter
 from app.chat.chat_history_service import ChatHistoryService
 from app.chat.schemas import ChatMessage, ChatConversationState
+from app.chat.chat_study_service import ChatStudyService
 from app.utils.config import settings
 from app.utils.logger import logger
 
@@ -34,16 +35,20 @@ class ChatOrchestratorService:
         self._memory = ChatMemoryService()
         self._history = ChatHistoryService()
         self._router = ChatIntentRouter()
+        self._study = ChatStudyService()
 
     async def _call_hf_api(self, prompt: str) -> str:
         """Call HuggingFace router/OpenAI-compatible chat completions."""
-        if settings.HF_INFERENCE_ENDPOINT:
+        if settings.LLM_API_BASE_URL:
+            url = settings.LLM_API_BASE_URL
+        elif settings.HF_INFERENCE_ENDPOINT:
             url = settings.HF_INFERENCE_ENDPOINT
         else:
             url = "https://router.huggingface.co/v1/chat/completions"
 
+        api_key = settings.LLM_API_KEY or settings.HUGGINGFACE_TOKEN
         headers = {
-            "Authorization": f"Bearer {settings.HUGGINGFACE_TOKEN}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
 
@@ -88,7 +93,50 @@ class ChatOrchestratorService:
 
         # STEP 2: Retrieval-first flow (embed & search before deciding)
         assistant_text = ""
+        mode = "smalltalk"
+        message_type = "text"
+        actions = []
+        study_result = None
         try:
+            if self._study.has_uploaded_documents(state):
+                if self._study.should_offer_study_choices(message_text):
+                    choice_response = self._study.build_choice_response(state)
+                    assistant_text = choice_response["response"]
+                    message_type = choice_response["message_type"]
+                    actions = choice_response["actions"]
+                    mode = "study_choice"
+                else:
+                    study_intent = self._study.detect_intent(message_text)
+                    if study_intent:
+                        generated = await self._study.generate_study_result(
+                            state=state,
+                            user_id=user_id,
+                            message_text=message_text,
+                            intent=study_intent,
+                        )
+                        assistant_text = f"I prepared {study_intent} for {generated.title}."
+                        mode = study_intent
+                        message_type = "study_result"
+                        study_result = generated.model_dump()
+                        actions = [
+                            {
+                                "label": (
+                                    "Open Quiz"
+                                    if study_intent == "quiz"
+                                    else "Open Flashcards"
+                                    if study_intent == "flashcards"
+                                    else "Open Summary"
+                                ),
+                                "action_type": "open_study_result",
+                                "target_kind": "study_result",
+                                "target_ids": generated.document_ids,
+                                "payload": {"mode": study_intent},
+                            }
+                        ]
+
+            if assistant_text:
+                raise StopAsyncIteration()
+
             # Determine document context (prefer conversation state)
             document_id = None
             if state.last_document_context and isinstance(state.last_document_context, dict):
@@ -104,7 +152,6 @@ class ChatOrchestratorService:
             if not document_id:
                 # No document to search — treat as smalltalk / general LLM path
                 logger.info("No document_id found — skipping retrieval; routing to LLM smalltalk path")
-                mode = "smalltalk"
                 prompt_parts = []
                 if state.conversation_summary:
                     prompt_parts.append(f"Conversation summary: {state.conversation_summary}")
@@ -185,6 +232,8 @@ class ChatOrchestratorService:
                         prompt_parts.append(f"User: {message_text}")
                         prompt = "\n\n".join(prompt_parts)
                         assistant_text = await self._call_hf_api(prompt)
+        except StopAsyncIteration:
+            pass
         except FileNotFoundError:
             assistant_text = "No indexed document found for the referenced document id."
             logger.info("Vector store has no index for requested document")
@@ -198,7 +247,14 @@ class ChatOrchestratorService:
         # STEP 4: Store both user and assistant messages in history
         ts = datetime.utcnow().isoformat()
         user_msg = ChatMessage(role="user", content=message_text, timestamp=ts)
-        assistant_msg = ChatMessage(role="assistant", content=assistant_text, timestamp=datetime.utcnow().isoformat())
+        assistant_msg = ChatMessage(
+            role="assistant",
+            content=assistant_text,
+            timestamp=datetime.utcnow().isoformat(),
+            message_type=message_type,
+            actions=actions,
+            study_result=study_result,
+        )
 
         try:
             user_msg_id = await self._history.save_message(user_id, conversation_id, user_msg)
@@ -230,6 +286,9 @@ class ChatOrchestratorService:
             "response": assistant_text,
             "mode_used": mode,
             "turn_count": state.turn_count,
+            "message_type": message_type,
+            "actions": actions,
+            "study_result": study_result,
         }
 
 

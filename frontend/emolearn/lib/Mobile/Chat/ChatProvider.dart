@@ -15,6 +15,86 @@ import 'package:emolearn/services/session_question_service.dart';
 
 enum PendingFileType { pdf, image }
 
+class ChatActionData {
+  final String label;
+  final String actionType;
+  final String targetKind;
+  final String? targetId;
+  final List<String> targetIds;
+  final Map<String, dynamic>? payload;
+
+  const ChatActionData({
+    required this.label,
+    required this.actionType,
+    required this.targetKind,
+    this.targetId,
+    this.targetIds = const [],
+    this.payload,
+  });
+
+  factory ChatActionData.fromJson(Map<String, dynamic> json) {
+    return ChatActionData(
+      label: (json['label'] ?? '').toString(),
+      actionType: (json['action_type'] ?? '').toString(),
+      targetKind: (json['target_kind'] ?? '').toString(),
+      targetId: json['target_id'] as String?,
+      targetIds: (json['target_ids'] as List? ?? const [])
+          .map((item) => item.toString())
+          .toList(),
+      payload: json['payload'] is Map
+          ? Map<String, dynamic>.from(json['payload'] as Map)
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'label': label,
+    'action_type': actionType,
+    'target_kind': targetKind,
+    'target_id': targetId,
+    'target_ids': targetIds,
+    'payload': payload,
+  };
+}
+
+class ChatStudyResultData {
+  final String type;
+  final String scope;
+  final List<String> documentIds;
+  final String title;
+  final Map<String, dynamic> payload;
+
+  const ChatStudyResultData({
+    required this.type,
+    required this.scope,
+    required this.documentIds,
+    required this.title,
+    required this.payload,
+  });
+
+  factory ChatStudyResultData.fromJson(Map<String, dynamic> json) {
+    return ChatStudyResultData(
+      type: (json['type'] ?? '').toString(),
+      scope: (json['scope'] ?? '').toString(),
+      documentIds: (json['document_ids'] as List? ?? const [])
+          .map((item) => item.toString())
+          .toList(),
+      title: (json['title'] ?? '').toString(),
+      payload: json['payload'] is Map
+          ? Map<String, dynamic>.from(json['payload'] as Map)
+          : <String, dynamic>{},
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'scope': scope,
+    'document_ids': documentIds,
+    'title': title,
+    'payload': payload,
+  };
+}
+
 class ChatMessage {
   final String text;
   final bool isMe;
@@ -28,6 +108,9 @@ class ChatMessage {
   final String? instructorName;
   final List<String> details;
   final bool showQuizButton;
+  final String messageType;
+  final List<ChatActionData> actions;
+  final ChatStudyResultData? studyResult;
 
   const ChatMessage({
     required this.text,
@@ -42,6 +125,9 @@ class ChatMessage {
     this.instructorName,
     this.details = const [],
     this.showQuizButton = false,
+    this.messageType = 'text',
+    this.actions = const [],
+    this.studyResult,
   });
 
   Map<String, dynamic> toJson() {
@@ -58,6 +144,9 @@ class ChatMessage {
       'instructorName': instructorName,
       'details': details,
       'showQuizButton': showQuizButton,
+      'messageType': messageType,
+      'actions': actions.map((item) => item.toJson()).toList(),
+      'studyResult': studyResult?.toJson(),
     };
   }
 
@@ -75,6 +164,39 @@ class ChatMessage {
       instructorName: json['instructorName'] as String?,
       details: List<String>.from(json['details'] ?? const []),
       showQuizButton: json['showQuizButton'] as bool? ?? false,
+      messageType: (json['messageType'] ?? 'text').toString(),
+      actions: (json['actions'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => ChatActionData.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      studyResult: json['studyResult'] is Map
+          ? ChatStudyResultData.fromJson(
+              Map<String, dynamic>.from(json['studyResult'] as Map),
+            )
+          : null,
+    );
+  }
+
+  factory ChatMessage.fromBackendJson(Map<String, dynamic> json) {
+    final studyResult = json['study_result'] is Map
+        ? ChatStudyResultData.fromJson(
+            Map<String, dynamic>.from(json['study_result'] as Map),
+          )
+        : null;
+    return ChatMessage(
+      text: (json['content'] ?? json['response'] ?? '').toString(),
+      isMe: (json['role'] ?? 'assistant') == 'user',
+      time: DateTime.tryParse((json['timestamp'] ?? '').toString()) ?? DateTime.now(),
+      messageType: (json['message_type'] ?? 'text').toString(),
+      actions: (json['actions'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => ChatActionData.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      studyResult: studyResult,
+      documentId: studyResult?.documentIds.isNotEmpty == true
+          ? studyResult!.documentIds.first
+          : json['documentId'] as String?,
+      courseName: studyResult?.title,
     );
   }
 }
@@ -109,7 +231,7 @@ class DocumentAnalysisResult {
       details: List<String>.from(json['details'] ?? const []),
       assistantMessage:
           json['assistant_message'] as String? ??
-          'I verified your document. You can generate a quiz now.',
+          'Your PDF is ready. I can turn it into a quiz challenge, a flashcard deck, or a quick study snapshot.',
     );
   }
 }
@@ -296,7 +418,7 @@ class ChatProvider extends ChangeNotifier {
 
     if (!hasValidPdfPath) {
       _addAssistantMessage(
-        'Please attach a PDF course document so I can verify it, extract the course details, and prepare a quiz for you.',
+        'Please attach a PDF course document so I can read it and help with a quiz, flashcards, or a summary.',
       );
       return;
     }
@@ -305,6 +427,7 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      await _ensureConversationStarted();
       final analysis = await _analyzeDocument(
         filePath: sentFilePaths[pdfIndex].trim(),
         userMessage: trimmedText,
@@ -321,7 +444,8 @@ class ChatProvider extends ChangeNotifier {
           courseName: analysis.courseName,
           instructorName: analysis.instructorName,
           details: analysis.details,
-          showQuizButton: true,
+          messageType: 'study_choice',
+          actions: _defaultStudyActions(analysis.documentId),
         ),
       );
       notifyListeners();
@@ -365,15 +489,14 @@ class ChatProvider extends ChangeNotifier {
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final data = jsonDecode(response.body);
-        final assistantResponse = data['response'] as String;
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
 
         _messages.add(
-          ChatMessage(
-            text: assistantResponse,
-            isMe: false,
-            time: DateTime.now(),
-          ),
+          ChatMessage.fromBackendJson({
+            ...data,
+            'role': 'assistant',
+            'timestamp': DateTime.now().toIso8601String(),
+          }),
         );
         notifyListeners();
         await _saveToPrefs();
@@ -638,6 +761,9 @@ class ChatProvider extends ChangeNotifier {
 
     request.fields['user_message'] = userMessage;
     request.fields['user_id'] = userId;
+    if (_conversationId != null) {
+      request.fields['conversation_id'] = _conversationId!;
+    }
     request.files.add(
       await http.MultipartFile.fromPath(
         'file',
@@ -792,11 +918,7 @@ class ChatProvider extends ChangeNotifier {
           _messages.clear();
           for (var m in history) {
             _messages.add(
-              ChatMessage(
-                text: m['content'] ?? '',
-                isMe: m['role'] == 'user',
-                time: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-              ),
+              ChatMessage.fromBackendJson(Map<String, dynamic>.from(m as Map)),
             );
           }
           await _saveToPrefs();
@@ -830,17 +952,16 @@ class ChatProvider extends ChangeNotifier {
 
         // Check if we already have a quiz button message for this documentId
         final alreadyShown = _messages.any(
-          (m) => !m.isMe && m.showQuizButton && m.documentId == docId,
+          (m) => !m.isMe && m.documentId == docId,
         );
 
         if (!alreadyShown) {
-          // If not shown, add it as a new assistant message
           _messages.add(
             ChatMessage(
               text:
                   data['course_description'] ??
                   data['description'] ??
-                  'Your quiz is ready!',
+                  'Your PDF is ready. I can turn it into a quiz challenge, a flashcard deck, or a quick study snapshot.',
               isMe: false,
               time: (data['savedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
               documentId: docId,
@@ -849,7 +970,8 @@ class ChatProvider extends ChangeNotifier {
               details: List<String>.from(
                 data['course_details'] ?? data['details'] ?? [],
               ),
-              showQuizButton: true,
+              messageType: 'study_choice',
+              actions: _defaultStudyActions(docId),
             ),
           );
           changed = true;
@@ -862,5 +984,26 @@ class ChatProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('Error syncing with Firestore: $e');
     }
+  }
+
+  List<ChatActionData> _defaultStudyActions(String documentId) {
+    return const [
+      'quiz',
+      'flashcards',
+      'summary',
+    ].map((mode) {
+      final label = mode == 'quiz'
+          ? 'Spark a Quiz'
+          : mode == 'flashcards'
+          ? 'Flip Flashcards'
+          : 'Quick Summary';
+      return ChatActionData(
+        label: label,
+        actionType: 'study_mode',
+        targetKind: 'documents',
+        targetIds: [documentId],
+        payload: {'mode': mode},
+      );
+    }).toList();
   }
 }

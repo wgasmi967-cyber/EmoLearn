@@ -215,6 +215,32 @@ Return only JSON. [/INST]"""
             sections_covered=[str(item) for item in payload.get("sections_covered", metadata.course_details)][:12],
         )
 
+    async def generate_summary_payload(
+        self,
+        *,
+        metadata: CourseMetadata,
+        course_text: str,
+        language: str = "en",
+    ) -> CourseSummaryResponse:
+        normalized_language = self._normalize_language(language)
+        vector_manager = get_vector_store_manager_with_fallback()
+        retriever = DocumentRetriever(vector_manager)
+        rag_agent = RAGAgent(retriever=retriever)
+
+        prompt = self._course_prompt(
+            course_text=course_text[:12000],
+            metadata=metadata,
+            language=normalized_language,
+        )
+
+        try:
+            raw_output = await rag_agent.generate_from_prompt(prompt)
+            payload = self._extract_json(raw_output)
+            return self._response_from_payload(payload, metadata, course_text)
+        except Exception as exc:
+            logger.warning("Summary generation fallback used | course_id={} | error={}", metadata.course_id, exc)
+            return self._fallback_summary(metadata, course_text, normalized_language)
+
     async def get_summary(
         self,
         *,
@@ -244,11 +270,8 @@ Return only JSON. [/INST]"""
             if metadata is None:
                 raise FileNotFoundError(f"Course metadata not found: {course_id}")
 
-        normalized_language = self._normalize_language(language)
-
         vector_manager = get_vector_store_manager_with_fallback()
         retriever = DocumentRetriever(vector_manager)
-        rag_agent = RAGAgent(retriever=retriever)
 
         course_text = ""
         try:
@@ -263,20 +286,11 @@ Return only JSON. [/INST]"""
             course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
         if not course_text:
             course_text = f"{metadata.course_title}\n{metadata.course_description}\n" + "\n".join(metadata.course_details)
-
-        prompt = self._course_prompt(
-            course_text=course_text[:12000],
+        response = await self.generate_summary_payload(
             metadata=metadata,
-            language=normalized_language,
+            course_text=course_text,
+            language=language,
         )
-
-        try:
-            raw_output = await rag_agent.generate_from_prompt(prompt)
-            payload = self._extract_json(raw_output)
-            response = self._response_from_payload(payload, metadata, course_text)
-        except Exception as exc:
-            logger.warning("Summary generation fallback used | course_id={} | error={}", course_id, exc)
-            response = self._fallback_summary(metadata, course_text, normalized_language)
 
         stored_summary = response.model_dump(by_alias=True)
         stored_summary["created_by_user_id"] = user_id

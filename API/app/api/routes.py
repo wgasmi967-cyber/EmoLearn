@@ -31,6 +31,7 @@ from app.schemas.request_schema import (
     FlashcardRequest,
     SessionStartRequest,
 )
+from app.chat.chat_study_service import ChatStudyService
 from app.services.course_service import get_course_service
 from app.services.course_summary_service import get_course_summary_service
 from app.services.document_processor import DocumentProcessor
@@ -547,6 +548,7 @@ async def upload_document(
     user_id: str = Form(..., description="Uploader user identifier"),
     file: UploadFile = File(..., description="PDF course document to upload"),
     user_message: Optional[str] = Form(None, description="User's message accompanying the file"),
+    conversation_id: Optional[str] = Form(None, description="Optional chat conversation identifier"),
     processor: DocumentProcessor = Depends(get_document_processor),
 ) -> DocumentUploadResponse:
     if not file.filename.lower().endswith(".pdf"):
@@ -585,6 +587,21 @@ async def upload_document(
             await gam_service.on_document_uploaded(user_id)
         except Exception as gam_err:
             logger.warning(f"Gamification document upload failed (non-critical): {gam_err}")
+
+        if conversation_id:
+            try:
+                study_service = ChatStudyService()
+                await study_service.register_uploaded_document(
+                    conversation_id=conversation_id,
+                    document_id=result.document_id,
+                    filename=result.filename,
+                    course_title=result.course_name,
+                )
+            except Exception as chat_err:
+                logger.warning(
+                    f"Chat upload registration failed (non-critical) | "
+                    f"conversation_id={conversation_id} | error={chat_err}"
+                )
 
         return result
     except ValueError as e:

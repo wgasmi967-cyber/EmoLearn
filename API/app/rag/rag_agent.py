@@ -43,9 +43,11 @@ class RAGAgent:
         self.retriever = retriever
         self.generation_memory = generation_memory
 
+        api_key = settings.LLM_API_KEY or settings.HUGGINGFACE_TOKEN
+
         # Auth header — sent with every request
         self.headers = {
-            "Authorization": f"Bearer {settings.HUGGINGFACE_TOKEN}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
 
@@ -65,8 +67,10 @@ class RAGAgent:
           data["choices"][0]["message"]["content"]
           (replaces old data[0]["generated_text"])
         """
+        if settings.LLM_API_BASE_URL:
+            url = settings.LLM_API_BASE_URL
         # Use dedicated endpoint if provided, otherwise use router
-        if settings.HF_INFERENCE_ENDPOINT:
+        elif settings.HF_INFERENCE_ENDPOINT:
             url = settings.HF_INFERENCE_ENDPOINT
         else:
             url = "https://router.huggingface.co/v1/chat/completions"
@@ -107,9 +111,8 @@ class RAGAgent:
 
                 elif response.status_code == 401:
                     raise RuntimeError(
-                        "HuggingFace API: 401 Unauthorized. "
-                        "Your HUGGINGFACE_TOKEN is missing or invalid. "
-                        "Get your token at: https://huggingface.co/settings/tokens"
+                        "LLM API: 401 Unauthorized. "
+                        "Your LLM_API_KEY (or fallback HUGGINGFACE_TOKEN) is missing or invalid."
                     )
 
                 elif response.status_code == 403:
@@ -125,10 +128,10 @@ class RAGAgent:
 
                 else:
                     raise RuntimeError(
-                        f"HuggingFace API: {response.status_code} — {response.text[:300]}"
+                        f"LLM API: {response.status_code} — {response.text[:300]}"
                     )
 
-        raise RuntimeError("HuggingFace API failed after 3 attempts")
+        raise RuntimeError("LLM API failed after 3 attempts")
 
     async def generate_from_prompt(self, prompt: str) -> str:
         """Generate raw LLM output from a custom prompt."""

@@ -50,6 +50,7 @@ class AuthService:
                 "email": email,
                 "uid": user_record.uid,
                 "provider": "email",
+                "themeName": "purpleWhite",
                 "fcmTokens": [],
                 "createdAt": firestore.SERVER_TIMESTAMP,
                 "onboarding_completed": False,

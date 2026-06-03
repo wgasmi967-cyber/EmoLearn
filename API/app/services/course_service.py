@@ -29,8 +29,9 @@ class CourseService:
     """
 
     def __init__(self):
+        api_key = settings.LLM_API_KEY or settings.HUGGINGFACE_TOKEN
         self.headers = {
-            "Authorization": f"Bearer {settings.HUGGINGFACE_TOKEN}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         logger.info("CourseService initialized")
@@ -41,7 +42,9 @@ class CourseService:
 
     async def _call_hf_api(self, prompt: str) -> str:
         """Call HuggingFace API and return the generated text."""
-        if settings.HF_INFERENCE_ENDPOINT:
+        if settings.LLM_API_BASE_URL:
+            url = settings.LLM_API_BASE_URL
+        elif settings.HF_INFERENCE_ENDPOINT:
             url = settings.HF_INFERENCE_ENDPOINT
         else:
             url = "https://router.huggingface.co/v1/chat/completions"
@@ -81,8 +84,8 @@ class CourseService:
 
                 elif response.status_code == 401:
                     raise RuntimeError(
-                        "HuggingFace API: 401 Unauthorized. "
-                        "Set a valid HUGGINGFACE_TOKEN in API/.env."
+                        "LLM API: 401 Unauthorized. "
+                        "Set a valid LLM_API_KEY in API/.env."
                     )
 
                 elif response.status_code == 429:
@@ -91,7 +94,7 @@ class CourseService:
                     continue
 
                 else:
-                    raise RuntimeError(f"HF API error: {response.status_code} — {response.text}")
+                    raise RuntimeError(f"LLM API error: {response.status_code} — {response.text}")
 
         raise RuntimeError("HF call failed after 3 attempts")
 

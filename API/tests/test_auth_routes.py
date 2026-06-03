@@ -84,6 +84,7 @@ async def test_register_writes_expected_user_fields(service_env, monkeypatch):
     assert payload["email"] == "ada@example.com"
     assert payload["uid"] == "user-123"
     assert payload["provider"] == "email"
+    assert payload["themeName"] == "purpleWhite"
     assert payload["fcmTokens"] == []
     assert payload["onboarding_completed"] is False
     assert "createdAt" in payload

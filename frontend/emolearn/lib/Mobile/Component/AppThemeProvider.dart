@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +32,8 @@ class AppColors {
 
 class AppThemeProvider extends ChangeNotifier {
   static const String _prefsKey = 'app_theme';
+  static const String _defaultThemeName = 'purpleWhite';
+  static const String _firestoreThemeField = 'themeName';
 
   static final Map<String, AppColors> themes = {
     'purpleWhite': AppColors(
@@ -98,10 +104,19 @@ class AppThemeProvider extends ChangeNotifier {
     ),
   };
 
-  String _currentThemeName = 'purpleWhite';
+  String _currentThemeName = _defaultThemeName;
+  StreamSubscription<User?>? _authSubscription;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _themeSubscription;
 
   AppThemeProvider() {
     _loadTheme();
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
+      _handleAuthChanged,
+      onError: (error) {
+        debugPrint('THEME_PROVIDER: auth listener error: $error');
+      },
+    );
   }
 
   static AppThemeProvider of(BuildContext context) {
@@ -171,7 +186,7 @@ class AppThemeProvider extends ChangeNotifier {
   }
 
   AppColors get currentTheme =>
-      themes[_currentThemeName] ?? themes['purpleWhite']!;
+      themes[_currentThemeName] ?? themes[_defaultThemeName]!;
 
   String get currentThemeName => _currentThemeName;
 
@@ -184,20 +199,108 @@ class AppThemeProvider extends ChangeNotifier {
   }
 
   Future<void> changeTheme(String themeName) async {
-    if (themes.containsKey(themeName)) {
-      _currentThemeName = themeName;
-      notifyListeners();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKey, themeName);
+    if (!themes.containsKey(themeName)) return;
+
+    await _applyTheme(themeName, persistLocal: true);
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    try {
+      await _userThemeDoc(
+        uid,
+      ).set({_firestoreThemeField: themeName}, SetOptions(merge: true));
+    } catch (error) {
+      debugPrint('THEME_PROVIDER: failed to save theme to Firestore: $error');
     }
   }
 
   Future<void> _loadTheme() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_prefsKey);
-    if (saved != null && themes.containsKey(saved)) {
-      _currentThemeName = saved;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_prefsKey);
+      if (saved != null && themes.containsKey(saved)) {
+        await _applyTheme(saved, persistLocal: false);
+        return;
+      }
+    } catch (error) {
+      debugPrint('THEME_PROVIDER: failed to load local theme: $error');
+    }
+
+    await _applyTheme(_defaultThemeName, persistLocal: false);
+  }
+
+  Future<void> _handleAuthChanged(User? user) async {
+    final previousThemeSubscription = _themeSubscription;
+    if (previousThemeSubscription != null) {
+      await previousThemeSubscription.cancel();
+    }
+    _themeSubscription = null;
+
+    if (user == null) {
+      await _loadTheme();
+      return;
+    }
+
+    final docRef = _userThemeDoc(user.uid);
+    _themeSubscription = docRef.snapshots().listen(
+      (snapshot) async {
+        final data = snapshot.data();
+        final saved = data?[_firestoreThemeField];
+
+        if (saved is String && themes.containsKey(saved)) {
+          await _applyTheme(saved, persistLocal: true);
+          return;
+        }
+
+        await _applyTheme(_defaultThemeName, persistLocal: true);
+        try {
+          await docRef.set({
+            _firestoreThemeField: _defaultThemeName,
+          }, SetOptions(merge: true));
+        } catch (error) {
+          debugPrint(
+            'THEME_PROVIDER: failed to seed default theme in Firestore: $error',
+          );
+        }
+      },
+      onError: (error) {
+        debugPrint('THEME_PROVIDER: theme listener error: $error');
+      },
+    );
+  }
+
+  Future<void> _applyTheme(
+    String themeName, {
+    required bool persistLocal,
+  }) async {
+    final resolvedTheme = themes.containsKey(themeName)
+        ? themeName
+        : _defaultThemeName;
+
+    if (_currentThemeName != resolvedTheme) {
+      _currentThemeName = resolvedTheme;
       notifyListeners();
     }
+
+    if (!persistLocal) return;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsKey, resolvedTheme);
+    } catch (error) {
+      debugPrint('THEME_PROVIDER: failed to save local theme: $error');
+    }
+  }
+
+  DocumentReference<Map<String, dynamic>> _userThemeDoc(String uid) {
+    return FirebaseFirestore.instance.collection('users').doc(uid);
+  }
+
+  @override
+  void dispose() {
+    _themeSubscription?.cancel();
+    _authSubscription?.cancel();
+    super.dispose();
   }
 }

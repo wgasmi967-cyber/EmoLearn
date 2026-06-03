@@ -28,10 +28,12 @@ class Settings(BaseSettings):
     # ── LLM Configuration ──────────────────────────────────────────────
     LLM_MODEL_NAME:       str   = "mistralai/Mistral-7B-Instruct-v0.2"
     EMBEDDING_MODEL_NAME: str   = "sentence-transformers/all-MiniLM-L6-v2"
+    LLM_API_KEY:          str   = ""
+    LLM_API_BASE_URL:     str   = ""
     HUGGINGFACE_TOKEN:    str   = ""
     LLM_MAX_NEW_TOKENS:   int   = 2048
     LLM_TEMPERATURE:      float = 0.3
-    HF_INFERENCE_ENDPOINT: str  = ""   # Leave empty = free API
+    HF_INFERENCE_ENDPOINT: str  = ""   # Backward-compatible fallback
 
     # ── Qdrant Vector Database ─────────────────────────────────────────
     # Set these in .env after creating your Qdrant Cloud cluster:

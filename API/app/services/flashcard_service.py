@@ -249,6 +249,35 @@ Return only JSON. [/INST]"""
             topics_covered=topics_covered,
         )
 
+    async def generate_flashcards_payload(
+        self,
+        *,
+        metadata: CourseMetadata,
+        course_text: str,
+        language: str = "en",
+        difficulty: str = "medium",
+    ) -> FlashcardResponse:
+        normalized_language = self._normalize_language(language)
+        normalized_difficulty = self._normalize_difficulty(difficulty)
+        vector_manager = get_vector_store_manager_with_fallback()
+        retriever = DocumentRetriever(vector_manager)
+        rag_agent = RAGAgent(retriever=retriever)
+
+        prompt = self._build_prompt(
+            course_text=course_text[:14000],
+            metadata=metadata,
+            language=normalized_language,
+            difficulty=normalized_difficulty,
+        )
+
+        try:
+            raw_output = await rag_agent.generate_from_prompt(prompt)
+            payload = self._extract_json(raw_output)
+            return self._response_from_payload(payload, metadata, normalized_difficulty)
+        except Exception as exc:
+            logger.warning("Flashcard generation fallback used | course_id={} | error={}", metadata.course_id, exc)
+            return self._fallback_cards(metadata, normalized_difficulty)
+
     async def get_flashcards(
         self,
         *,
@@ -279,12 +308,10 @@ Return only JSON. [/INST]"""
             if metadata is None:
                 raise FileNotFoundError(f"Course metadata not found: {course_id}")
 
-        normalized_language = self._normalize_language(language)
         normalized_difficulty = self._normalize_difficulty(difficulty)
 
         vector_manager = get_vector_store_manager_with_fallback()
         retriever = DocumentRetriever(vector_manager)
-        rag_agent = RAGAgent(retriever=retriever)
 
         course_text = ""
         try:
@@ -299,25 +326,16 @@ Return only JSON. [/INST]"""
             course_text = "\n\n".join(chunk.page_content for chunk in chunks).strip()
         if not course_text:
             course_text = f"{metadata.course_title}\n{metadata.course_description}\n" + "\n".join(metadata.course_details)
-
-        prompt = self._build_prompt(
-            course_text=course_text[:14000],
+        response = await self.generate_flashcards_payload(
             metadata=metadata,
-            language=normalized_language,
-            difficulty=normalized_difficulty,
+            course_text=course_text,
+            language=language,
+            difficulty=difficulty,
         )
-
-        try:
-            raw_output = await rag_agent.generate_from_prompt(prompt)
-            payload = self._extract_json(raw_output)
-            response = self._response_from_payload(payload, metadata, normalized_difficulty)
-        except Exception as exc:
-            logger.warning("Flashcard generation fallback used | course_id={} | error={}", course_id, exc)
-            response = self._fallback_cards(metadata, normalized_difficulty)
 
         stored_flashcards = response.model_dump(by_alias=True)
         stored_flashcards["created_by_user_id"] = user_id
-        stored_flashcards["language"] = normalized_language
+        stored_flashcards["language"] = self._normalize_language(language)
         stored_flashcards["difficulty"] = normalized_difficulty
         stored_flashcards["generated_at"] = response.generated_at.isoformat()
 
