@@ -113,7 +113,7 @@ class FCMTokenService {
         builder: (_) => AlertDialog(
           title: const Text('Enable notifications'),
           content: const Text(
-            'Notifications are off. Please allow them to receive quiz updates, rewards, and alerts.',
+            'Notifications are off. Please allow them to receive assignment updates, rewards, and alerts.',
           ),
           actions: [
             TextButton(

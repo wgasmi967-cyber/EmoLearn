@@ -6,21 +6,29 @@ Current flow covered here:
   - POST /session/start initializes the learner session on course selection
   - GET /session/next returns precomputed questions from Firebase or Redis
   - POST /affect/log/action updates KS and prepares the next question
-  - GET /quiz/{quiz_id} returns cached quizzes when present
+  - POST /session/end finalizes a learner session
   - GET /health reports service health
 """
 
+import json
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from httpx import AsyncClient
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
 
+from app.affect import affect_router
 from app.main import app
+from app.schemas.quiz_schema import Question, QuestionType
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def client():
-    async with AsyncClient(app=app, base_url="http://test") as ac:
+    app.state.vector_store_manager = MagicMock()
+    app.state.vector_store_backend = "test"
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
 
 
@@ -110,17 +118,37 @@ async def test_upload_document_returns_starter_questions(client, sample_pdf_byte
             MagicMock(page_content="Chunk 1"),
             MagicMock(page_content="Chunk 2"),
         ]
+        starter_questions = [
+            Question(
+                question_id="q1",
+                type=QuestionType.RADIO,
+                question="What is machine learning?",
+                options=["A", "B", "C", "D"],
+                correct_answer="A",
+                explanation="ML is a subset of AI",
+                hint="Not correct: B, C",
+                is_last_question=False,
+            ),
+            Question(
+                question_id="q2",
+                type=QuestionType.FILL_BLANK,
+                question="The ___ improves with data.",
+                options=None,
+                correct_answer="model",
+                explanation="Models learn from data",
+                hint=None,
+                is_last_question=False,
+            ),
+        ]
         mock_course_service = AsyncMock()
-        mock_course_service.extract_course_package = AsyncMock(return_value=MagicMock(
+        mock_course_service.extract_metadata = AsyncMock(return_value=MagicMock(
             course_id="doc-123",
             course_title=mock_course_metadata["course_title"],
             course_instructor=mock_course_metadata["course_instructor"],
+            category=None,
             course_description=mock_course_metadata["course_description"],
             course_details=mock_course_metadata["course_details"],
-            starter_questions=[
-                MagicMock(model_dump=lambda: mock_course_metadata["starter_questions"][0], is_last_question=False, question="What is machine learning?"),
-                MagicMock(model_dump=lambda: mock_course_metadata["starter_questions"][1], is_last_question=False, question="The ___ improves with data."),
-            ],
+            starter_questions=starter_questions,
         ))
         mock_course_service.store_metadata_in_firebase = AsyncMock(return_value=True)
         mock_get_course_service.return_value = mock_course_service
@@ -163,7 +191,28 @@ async def test_session_start_initializes_context(client):
     )
     mock_course_schema = MagicMock(
         course_id="doc-123",
-        starter_questions=[MagicMock(), MagicMock()],
+        starter_questions=[
+            MagicMock(
+                question_id="q1",
+                model_dump=lambda mode="json": {
+                    "question_id": "q1",
+                    "question": "What is machine learning?",
+                    "type": "radio",
+                    "options": ["A", "B", "C", "D"],
+                    "is_last_question": False,
+                },
+            ),
+            MagicMock(
+                question_id="q2",
+                model_dump=lambda mode="json": {
+                    "question_id": "q2",
+                    "question": "The model improves with data.",
+                    "type": "fill_blank",
+                    "options": None,
+                    "is_last_question": False,
+                },
+            ),
+        ],
     )
 
     with patch("app.api.routes.SessionManager.initialize_session", new=AsyncMock(return_value=None)) as mock_init, \
@@ -221,23 +270,26 @@ async def test_session_next_returns_prepared_question(client):
     with patch("app.api.routes.get_knowledge_state_service") as mock_ks_svc, \
          patch("app.api.routes.get_course_service") as mock_course_service, \
          patch("app.api.routes.get_question_registry") as mock_registry, \
-         patch("app.services.quiz_generator.QuizGeneratorService.get_prepared_question") as mock_prepared:
+         patch("app.api.routes.get_redis") as mock_get_redis:
         mock_ks_svc.return_value = AsyncMock()
         mock_ks_svc.return_value.get = AsyncMock(return_value=mock_ks)
         mock_course_service.return_value = AsyncMock()
         mock_course_service.return_value.get_metadata_from_firebase = AsyncMock(return_value=mock_course_schema)
         mock_registry.return_value = AsyncMock()
-        mock_registry.return_value.pop_session_question = AsyncMock(
-            return_value={
-                "question_id": "q2",
-                "quiz_id": "quiz-123",
-                "course_id": "doc-123",
-                "question_order": 2,
-                "question_payload": {"question_id": "q2", "question": "Q2"},
-                "is_last_question": False,
-            }
+        mock_redis = AsyncMock()
+        mock_redis.lpop = AsyncMock(
+            return_value=json.dumps(
+                {
+                    "question_id": "q2",
+                    "quiz_id": "quiz-123",
+                    "course_id": "doc-123",
+                    "question_order": 2,
+                    "question_payload": {"question_id": "q2", "question": "Q2"},
+                    "is_last_question": False,
+                }
+            )
         )
-        mock_prepared.return_value = {"question_id": "q3", "question": "Prepared next question"}
+        mock_get_redis.return_value = mock_redis
 
         response = await client.get(
             "/session/next",
@@ -278,7 +330,6 @@ async def test_log_action_prepares_next_question(client):
          patch("app.RL.rl_state_builder.RLStateBuilder.extract_ks_metrics_for_policy") as mock_metrics, \
          patch("app.RL.rule_based_policy.RuleBasedPolicy.decide") as mock_policy, \
          patch("app.services.session_manager.SessionManager.log_rl_decision") as mock_log, \
-         patch("app.RL.action_executor.ActionExecutor.execute_action") as mock_execute, \
          patch("app.affect.affect_router.get_gamification_service") as mock_gamification, \
          patch("app.affect.affect_router.get_learning_progress_service") as mock_learning_progress:
         mock_registry.return_value = AsyncMock()
@@ -290,15 +341,23 @@ async def test_log_action_prepares_next_question(client):
         mock_metrics.return_value = {"mastery_estimate": 0.4}
         mock_policy.return_value = {"difficulty": "medium", "question_type": "radio", "trigger_hint": False}
         mock_log.return_value = None
-        mock_execute.return_value = {"question": {"question_id": "q3", "question": "Prepared question"}}
-        mock_gamification.return_value = AsyncMock()
-        mock_gamification.return_value.on_answer_submitted = AsyncMock(
+        mock_executor = MagicMock()
+        mock_executor.execute_action = AsyncMock(
+            return_value={"question": {"question_id": "q3", "question": "Prepared question"}}
+        )
+        mock_gamification_service = AsyncMock()
+        mock_gamification_service.on_answer_submitted = AsyncMock(
             return_value=MagicMock(xp_earned=10, xp_total=10, level=1, new_badges=[])
         )
+        mock_gamification_service.get_player_state = AsyncMock(
+            return_value=MagicMock(active_encouragement_pack_id="classic_coach")
+        )
+        mock_gamification.return_value = mock_gamification_service
         mock_learning_progress.return_value = AsyncMock()
         mock_learning_progress.return_value.record_quiz_answer = AsyncMock(
             return_value={"completed_now": True, "course_completion_xp": None}
         )
+        app.dependency_overrides[affect_router.get_action_executor] = lambda: mock_executor
 
         response = await client.post(
             "/affect/log/action",
@@ -319,16 +378,36 @@ async def test_log_action_prepares_next_question(client):
         assert data["status"] == "logged"
         assert data["course_completed"] is True
         assert data["course_id"] == "doc-123"
-        mock_execute.assert_awaited()
+        await asyncio.sleep(0.01)
+        mock_executor.execute_action.assert_awaited()
+        app.dependency_overrides.pop(affect_router.get_action_executor, None)
 
 
 @pytest.mark.asyncio
-async def test_get_quiz_from_cache(client):
-    mock_quiz = MagicMock(quiz_id="quiz-123")
+async def test_session_end_returns_gamification_result(client):
+    with patch(
+        "app.api.routes.SessionManager.finalize_session",
+        new=AsyncMock(
+            return_value={
+                "xp_earned": 25,
+                "xp_total": 125,
+                "level": 2,
+                "level_up": True,
+                "new_badges": ["quick_learner"],
+            }
+        ),
+    ):
+        response = await client.post(
+            "/session/end",
+            params={"user_id": "user-1", "session_id": "session-123"},
+        )
 
-    with patch("app.api.routes.QuizGeneratorService.get_quiz", return_value=mock_quiz):
-        response = await client.get("/quiz/quiz-123")
-        assert response.status_code == 200
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "completed"
+    assert data["xp_earned"] == 25
+    assert data["level_up"] is True
+    assert data["new_badges"] == ["quick_learner"]
 
 
 if __name__ == "__main__":

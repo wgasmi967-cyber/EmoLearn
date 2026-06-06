@@ -1,0 +1,130 @@
+@startuml
+title EmoLearn - Verified Physical Deployment Architecture
+
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+left to right direction
+
+' ========================
+' DEVICE 1: LEARNER PHONE
+' ========================
+node "Learner Smartphone\n<<device>>" as Smartphone {
+  node "Mobile Runtime\nFlutter / Android / iOS\n<<executionEnvironment>>" as MobileRuntime {
+    artifact "emolearn_mobile_app\nFlutter artifact\n<<artifact>>" as MobileApp {
+      component "Mobile UI and State\nScreens, Providers, Models\n<<component>>" as MobileUI
+      component "Backend API Client\nHTTP / JSON services\n<<component>>" as MobileApiClient
+      component "Firebase Client SDKs\nAuth, Firestore, FCM\n<<component>>" as FirebaseClientSdk
+      component "On-device FER Module\nCamera + ML Kit face detection\n+ TFLite emotion model\n<<component>>" as LocalFer
+    }
+
+    artifact "Local App Storage\npreferences, theme,\nlanguage, consent flags\n<<artifact>>" as LocalStorage
+  }
+}
+
+' ========================
+' DEVICE 2: BACKEND SERVER
+' ========================
+node "Application Server\n<<device>>" as AppServer {
+  node "Python Runtime\nFastAPI + Uvicorn\n<<executionEnvironment>>" as FastApiRuntime {
+    artifact "emolearn_backend_api\nFastAPI application\n<<artifact>>" as BackendApi {
+      component "API Routers\nauth, profile, home,\nsessions, chat,\nnotifications, gamification,\nemotion, affect\n<<component>>" as ApiRouters
+      component "Learning and Session Services\ncourse flows, progress,\nquiz/session management\n<<component>>" as LearningServices
+      component "RAG and Document Services\nPDF processing, retrieval,\nquiz/summary/flashcard generation\n<<component>>" as RagServices
+      component "Affect and Adaptation Services\nLSTM affect inference,\nfeature extraction,\nRL/adaptation logic\n<<component>>" as AffectServices
+      component "Firebase Admin Integration\nFirestore + FCM access\n<<component>>" as FirebaseAdminModule
+      component "Vector Store Manager\nQdrant primary,\nFAISS fallback\n<<component>>" as VectorStoreManager
+      component "Redis Client\nsession queue +\nknowledge-state cache\n<<component>>" as RedisClient
+    }
+
+    artifact "Affect Model Artifacts\n.keras model + pickle files\n<<artifact>>" as AffectArtifacts
+    artifact "Upload Directory\n./uploads PDFs\n<<artifact>>" as UploadDir
+    artifact "FAISS Local Index\nfallback vector index\n<<artifact>>" as FaissIndex
+    artifact "In-memory Fallback Store\nused when Redis unavailable\n<<artifact>>" as InMemoryFallback
+  }
+}
+
+' ========================
+' EXTERNAL SERVICES
+' ========================
+cloud "Firebase Cloud\n<<cloud>>" as FirebaseCloud {
+  component "Firebase Authentication\n<<service>>" as FirebaseAuth
+  database "Cloud Firestore\nusers, courses, progress,\nnotifications, player state\n<<database>>" as Firestore
+  component "Firebase Cloud Messaging\npush notifications\n<<service>>" as FCM
+}
+
+cloud "LLM Service\n<<cloud>>" as LlmCloud {
+  component "Hugging Face Router API\nchat completions / generation\n<<service>>" as HuggingFaceRouter
+}
+
+cloud "Vector Database Service\n<<cloud>>" as VectorCloud {
+  database "Qdrant Cloud\ncourse chunk embeddings\n<<database>>" as Qdrant
+}
+
+cloud "Cache Service (Optional)\n<<cloud>>" as CacheCloud {
+  database "Redis\nsession state and queue\n<<database>>" as Redis
+}
+
+' ========================
+' COMMUNICATIONS
+' ========================
+MobileUI --> MobileApiClient : uses
+MobileUI --> FirebaseClientSdk : auth / course / notif flows
+MobileUI --> LocalFer : starts local FER capture
+MobileUI --> LocalStorage : read / write settings
+
+MobileApiClient --> ApiRouters : HTTP / JSON
+LocalFer --> MobileApiClient : emotion summary only\n(no raw facial image upload)
+FirebaseClientSdk --> FirebaseAuth : sign in / token session
+FirebaseClientSdk --> Firestore : direct mobile reads / writes
+FirebaseClientSdk --> FCM : device token + message handling
+
+ApiRouters --> LearningServices : invokes use cases
+ApiRouters --> RagServices : quiz / summary / flashcard / PDF workflows
+ApiRouters --> AffectServices : affect logging / adaptation
+ApiRouters --> FirebaseAdminModule : notifications / admin reads
+
+LearningServices --> FirebaseAdminModule : player/profile/course persistence
+LearningServices --> RedisClient : session state access
+LearningServices --> RagServices : generated learning content
+RagServices --> UploadDir : store / read PDFs
+RagServices --> VectorStoreManager : embed / index / retrieve chunks
+AffectServices --> AffectArtifacts : load local backend LSTM artefacts
+AffectServices --> RedisClient : session history / transient state
+AffectServices --> FirebaseAdminModule : persist selected results
+FirebaseAdminModule --> Firestore : admin Firestore access
+FirebaseAdminModule --> FCM : send push notifications
+
+VectorStoreManager --> Qdrant : primary vector storage
+VectorStoreManager --> FaissIndex : local fallback index
+RedisClient --> Redis : primary cache backend
+RedisClient --> InMemoryFallback : local fallback when Redis unavailable
+RagServices --> HuggingFaceRouter : HTTPS inference calls
+
+note right of Smartphone
+Verified mobile-side deployment facts:
+- Flutter app targets Android/iOS and other Flutter platforms
+- Firebase SDKs run on the client
+- FER capture runs locally using camera, ML Kit, and TFLite
+- the backend receives emotion summaries, not raw frames
+end note
+
+note bottom of AppServer
+Verified backend-side deployment facts:
+- one FastAPI/Uvicorn application artifact
+- local uploads directory is on the backend server
+- affect model artefacts are loaded from app/affect/model
+- FAISS and in-memory cache are fallbacks inside the server runtime
+end note
+
+note bottom of VectorCloud
+The code initializes Qdrant as the primary vector backend.
+If Qdrant is unavailable, the server falls back to FAISS locally.
+end note
+
+note bottom of CacheCloud
+Redis is configurable through REDIS_URL.
+If Redis is unavailable, the code uses an in-memory fallback.
+end note
+
+@enduml

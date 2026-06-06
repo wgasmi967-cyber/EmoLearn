@@ -738,7 +738,7 @@ class _RecentCourseSectionState extends State<_RecentCourseSection> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: const Text(
-        'No recent course yet. Start a quiz to add one.',
+        'No recent course yet. Start an assignment to add one.',
         style: TextStyle(color: Colors.grey),
       ),
     );

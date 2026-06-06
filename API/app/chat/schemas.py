@@ -14,6 +14,11 @@ class ChatMessageRequest(BaseModel):
     message: str = Field(..., description="User message text")
 
 
+class ChatResumeRequest(BaseModel):
+    conversation_id: str = Field(..., description="Conversation identifier")
+    user_id: str = Field(..., description="User identifier")
+
+
 class ChatEndRequest(BaseModel):
     conversation_id: str = Field(..., description="Conversation identifier")
     user_id: str = Field(..., description="User identifier")
@@ -56,6 +61,11 @@ class ChatConversationState(BaseModel):
     conversation_id: str
     user_id: str
     started_at: str
+    title: str = "New chat"
+    last_update: Optional[str] = None
+    ended: bool = False
+    ended_at: Optional[str] = None
+    last_message_preview: Optional[str] = None
 
     # Conversation
     turn_count: int = 0

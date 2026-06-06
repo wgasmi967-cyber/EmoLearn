@@ -291,7 +291,7 @@ class _ChatView extends StatelessWidget {
                         height: 40,
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.add),
-                          label: const Text('New session'),
+                          label: const Text('New chat'),
                           onPressed: () async {
                             Navigator.of(ctx).pop();
                             await chat.startNewSession();
@@ -350,16 +350,37 @@ class _ChatView extends StatelessWidget {
                                     const Divider(height: 1),
                                 itemBuilder: (c, i) {
                                   // show newest first
-                                  final s = sessions[sessions.length - 1 - i];
+                                  final s = sessions[i];
                                   return ListTile(
                                     leading: const Icon(
                                       Icons.chat_bubble_outline,
                                     ),
-                                    title: Text(s['name'] ?? 'Session'),
-                                    subtitle: Text(s['createdAt'] ?? ''),
+                                    title: Text(
+                                      (s['title'] ?? 'New chat').toString(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      [
+                                            (s['last_message_preview'] ?? '')
+                                                .toString()
+                                                .trim(),
+                                            (s['last_update'] ?? '')
+                                                .toString()
+                                                .replaceFirst('T', ' ')
+                                                .split('.')
+                                                .first,
+                                          ]
+                                          .where((part) => part.isNotEmpty)
+                                          .join(' • '),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                     onTap: () async {
                                       Navigator.of(ctx).pop();
-                                      await chat.loadSession(s['id'] as String);
+                                      await chat.loadSession(
+                                        (s['conversation_id'] ?? '').toString(),
+                                      );
                                     },
                                   );
                                 },
@@ -600,9 +621,9 @@ class _ChatView extends StatelessWidget {
       return const _StudyActionVisual(
         icon: Icons.bolt_rounded,
         tint: Color(0xFFF59E0B),
-        badge: 'Challenge mode',
+        badge: 'Assignment mode',
         description:
-            'Turn the PDF into a quick-fire quiz to test recall and spot weak areas fast.',
+            'Turn the PDF into a focused assignment to test recall and spot weak areas fast.',
       );
     }
 

@@ -35,6 +35,7 @@ class ChatSessionService:
             conversation_id=conversation_id,
             user_id=user_id,
             started_at=started_at,
+            last_update=started_at,
             turn_count=0,
         )
 

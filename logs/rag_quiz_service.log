@@ -367,3 +367,396 @@
 2026-06-02 17:45:32 | WARNING  | app.services.redis_client:initialize:59 | REDIS_URL not configured, using in-memory fallback
 2026-06-02 17:45:32 | INFO     | app.main:lifespan:106 | Service ready — listening for requests
 2026-06-02 17:45:32 | INFO     | app.main:lifespan:107 | ============================================================
+2026-06-06 07:14:33 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-06 07:14:37 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-06 07:14:38 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-06 07:14:38 | INFO     | app.services.gamification_service:__init__:71 | GamificationService initialized
+2026-06-06 07:14:38 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:14:38 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=0.8, badges=[]
+2026-06-06 07:14:38 | INFO     | app.services.gamification_service:on_session_completed:500 | Perfect session for test_user
+2026-06-06 07:14:38 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:14:38 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['perfectionist']
+2026-06-06 07:14:41 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user perfectionist: 404: User not found
+2026-06-06 07:14:41 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=1.0, badges=['perfectionist']
+2026-06-06 07:14:41 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 55 XP to test_user for: daily_login
+2026-06-06 07:14:42 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:14:42 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user on_a_roll: 404: User not found
+2026-06-06 07:14:42 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=7, +55 XP
+2026-06-06 07:14:42 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 5 XP to test_user for: daily_login
+2026-06-06 07:14:42 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:14:42 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=3, +5 XP
+2026-06-06 07:14:42 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 100 XP to test_user for: course_completed
+2026-06-06 07:14:42 | INFO     | app.services.gamification_service:on_course_completed:649 | Course course_xyz completed by test_user: +100 XP
+2026-06-06 07:14:42 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 100 XP to test_user for: course_completed
+2026-06-06 07:14:42 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['course_crusher']
+2026-06-06 07:14:42 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user course_crusher: 404: User not found
+2026-06-06 07:14:42 | INFO     | app.services.gamification_service:on_course_completed:649 | Course course_xyz completed by test_user: +100 XP
+2026-06-06 07:14:42 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:14:42 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload']
+2026-06-06 07:14:43 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:14:43 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload']
+2026-06-06 07:14:43 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:14:43 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload', 'librarian']
+2026-06-06 07:14:43 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:14:43 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user librarian: 404: User not found
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:14:43 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: correct_answer_first_try_bonus
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['quick_learner']
+2026-06-06 07:14:43 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user quick_learner: 404: User not found
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=True, xp=25
+2026-06-06 07:14:43 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 0 XP to test_user for: 
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=False, xp=0
+2026-06-06 07:14:43 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: correct_answer_first_try_bonus
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['comeback_kid']
+2026-06-06 07:14:43 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user comeback_kid: 404: User not found
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=True, xp=25
+2026-06-06 07:14:43 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 20 XP to test_user for: speed_round_completed
+2026-06-06 07:14:43 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['speed_demon']
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user speed_demon: 404: User not found
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:on_speed_round_completed:746 | Speed round completed by test_user: +20 XP
+2026-06-06 07:14:44 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 20 XP to test_user for: speed_round_completed
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['speed_demon']
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user speed_demon: 404: User not found
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:on_speed_round_completed:746 | Speed round completed by test_user: +20 XP
+2026-06-06 07:14:44 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['curious_mind']
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user curious_mind: 404: User not found
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=0.8, badges=['curious_mind']
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['curious_mind']
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:update_study_time:760 | Study time badge unlock for test_user: ['curious_mind']
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user curious_mind: 404: User not found
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:on_course_joined:669 | Course course_new joined by test_user
+2026-06-06 07:14:44 | INFO     | app.services.gamification_service:on_course_joined:669 | Course course_new joined by test_user
+2026-06-06 07:14:44 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 5 XP to test_user for: daily_login
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user on_a_roll: 404: User not found
+2026-06-06 07:14:44 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user week_warrior: 404: User not found
+2026-06-06 07:14:45 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user unstoppable: 404: User not found
+2026-06-06 07:14:45 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=30, +5 XP
+2026-06-06 07:14:45 | ERROR    | app.main:global_exception_handler:166 | Unhandled exception on POST http://test/documents/upload: 'State' object has no attribute 'vector_store_manager'
+2026-06-06 07:14:47 | ERROR    | app.main:global_exception_handler:166 | Unhandled exception on POST http://test/documents/upload: 'State' object has no attribute 'vector_store_manager'
+2026-06-06 07:14:48 | INFO     | app.api.routes:session_start:127 | SESSION_START | user_id=user-1 | session_id=session-123 | course_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:14:48 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:14:48 | DEBUG    | app.services.question_delivery_service:initialize_queue:39 | Initialized queue for session=session-123 user=user-1
+2026-06-06 07:14:48 | ERROR    | app.main:global_exception_handler:166 | Unhandled exception on POST http://test/session/start: expected string or bytes-like object, got 'MagicMock'
+2026-06-06 07:14:48 | INFO     | app.RL.rl_state_builder:__init__:96 | RLStateBuilder initialized
+2026-06-06 07:14:48 | INFO     | app.RL.rule_based_policy:__init__:50 | RuleBasedPolicy initialized
+2026-06-06 07:14:48 | ERROR    | app.main:global_exception_handler:166 | Unhandled exception on POST http://test/affect/log/action: 'State' object has no attribute 'vector_store_manager'
+2026-06-06 07:17:53 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-06 07:17:57 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-06 07:17:57 | INFO     | app.services.gamification_service:__init__:71 | GamificationService initialized
+2026-06-06 07:17:57 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:17:58 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=0.8, badges=[]
+2026-06-06 07:17:58 | INFO     | app.services.gamification_service:on_session_completed:500 | Perfect session for test_user
+2026-06-06 07:17:58 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:17:58 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['perfectionist']
+2026-06-06 07:17:59 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user perfectionist: 404: User not found
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=1.0, badges=['perfectionist']
+2026-06-06 07:17:59 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 55 XP to test_user for: daily_login
+2026-06-06 07:17:59 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:17:59 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user on_a_roll: 404: User not found
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=7, +55 XP
+2026-06-06 07:17:59 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 5 XP to test_user for: daily_login
+2026-06-06 07:17:59 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=3, +5 XP
+2026-06-06 07:17:59 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 100 XP to test_user for: course_completed
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:on_course_completed:649 | Course course_xyz completed by test_user: +100 XP
+2026-06-06 07:17:59 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 100 XP to test_user for: course_completed
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['course_crusher']
+2026-06-06 07:17:59 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user course_crusher: 404: User not found
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:on_course_completed:649 | Course course_xyz completed by test_user: +100 XP
+2026-06-06 07:17:59 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:17:59 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload', 'librarian']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user librarian: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: correct_answer_first_try_bonus
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['quick_learner']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user quick_learner: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=True, xp=25
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 0 XP to test_user for: 
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=False, xp=0
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: correct_answer_first_try_bonus
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['comeback_kid']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user comeback_kid: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=True, xp=25
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 20 XP to test_user for: speed_round_completed
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['speed_demon']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user speed_demon: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_speed_round_completed:746 | Speed round completed by test_user: +20 XP
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 20 XP to test_user for: speed_round_completed
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['speed_demon']
+2026-06-06 07:18:00 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user speed_demon: 404: User not found
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:on_speed_round_completed:746 | Speed round completed by test_user: +20 XP
+2026-06-06 07:18:00 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:18:00 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['curious_mind']
+2026-06-06 07:18:01 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user curious_mind: 404: User not found
+2026-06-06 07:18:01 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=0.8, badges=['curious_mind']
+2026-06-06 07:18:01 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['curious_mind']
+2026-06-06 07:18:01 | INFO     | app.services.gamification_service:update_study_time:760 | Study time badge unlock for test_user: ['curious_mind']
+2026-06-06 07:18:01 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user curious_mind: 404: User not found
+2026-06-06 07:18:01 | INFO     | app.services.gamification_service:on_course_joined:669 | Course course_new joined by test_user
+2026-06-06 07:18:01 | INFO     | app.services.gamification_service:on_course_joined:669 | Course course_new joined by test_user
+2026-06-06 07:18:01 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 5 XP to test_user for: daily_login
+2026-06-06 07:18:01 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:18:01 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user on_a_roll: 404: User not found
+2026-06-06 07:18:01 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user week_warrior: 404: User not found
+2026-06-06 07:18:01 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user unstoppable: 404: User not found
+2026-06-06 07:18:01 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=30, +5 XP
+2026-06-06 07:18:01 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:18:01 | INFO     | app.api.routes:upload_document:563 | Received upload request | user_id=user-1 | filename=ml_course.pdf
+2026-06-06 07:18:01 | INFO     | app.services.document_processor:process_document:156 | Starting document processing | filename=ml_course.pdf | size=464 bytes
+2026-06-06 07:18:01 | INFO     | app.services.document_processor:_save_pdf:78 | PDF saved | document_id=b0582822-f067-4cfa-af0d-10c62a700e92 | filename=ml_course.pdf | path=./uploads\b0582822-f067-4cfa-af0d-10c62a700e92.pdf
+2026-06-06 07:18:01 | INFO     | app.services.document_processor:process_document:210 | Document processing complete | document_id=b0582822-f067-4cfa-af0d-10c62a700e92 | 2 chunks indexed | starter_questions=0
+2026-06-06 07:18:03 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:18:03 | INFO     | app.api.routes:session_start:127 | SESSION_START | user_id=user-1 | session_id=session-123 | course_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:18:03 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:18:03 | DEBUG    | app.services.question_delivery_service:initialize_queue:39 | Initialized queue for session=session-123 user=user-1
+2026-06-06 07:18:03 | INFO     | app.api.routes:session_next:638 | SESSION_NEXT_START | user_id=user-1 | session_id=session-123 | document_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:18:03 | INFO     | app.api.routes:session_next:691 | SESSION_NEXT_QUEUED_QUESTION | user_id=user-1 | session_id=session-123 | question_order=2 | question_id=q2 | type=None | options=None | is_last_question=False
+2026-06-06 07:18:03 | WARNING  | app.api.routes:session_next:700 | SESSION_NEXT_NO_OPTIONS | user_id=user-1 | session_id=session-123 | question_id=q2 | type=None | question=Q2
+2026-06-06 07:18:03 | INFO     | app.RL.rl_state_builder:__init__:96 | RLStateBuilder initialized
+2026-06-06 07:18:03 | INFO     | app.RL.rule_based_policy:__init__:50 | RuleBasedPolicy initialized
+2026-06-06 07:18:03 | INFO     | app.rag.rag_agent:__init__:54 | RAGAgent initialized (HuggingFace router mode)
+2026-06-06 07:18:03 | INFO     | app.services.quiz_generator:__init__:56 | QuizGeneratorService initialized
+2026-06-06 07:18:03 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:18:03 | INFO     | app.RL.action_executor:__init__:127 | ActionExecutor initialized
+2026-06-06 07:18:03 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:18:03 | INFO     | app.affect.affect_router:log_action:101 | LOG_ACTION_START | user_id=user-1 | question_id=q2 | correct=1.0 | hints=0.0 | attempts=1.0
+2026-06-06 07:18:03 | DEBUG    | app.affect.affect_router:log_action:129 | SESSION_BUFFER_UPDATED | user_id=user-1 | buffer_length=1 | feature_dim=204
+2026-06-06 07:18:03 | DEBUG    | app.affect.affect_router:log_action:143 | QUESTION_META_RESOLVED | question_id=q2 | quiz_id=quiz-123 | course_id=doc-123 | skill=algebra | difficulty=medium | is_last_question=False
+2026-06-06 07:18:03 | DEBUG    | app.affect.affect_router:log_action:192 | KS_UPDATED | user_id=user-1 | session_id=session-1 | questions_completed=1 | mastery_estimate=<MagicMock name='mock.mastery_estimate' id='2723122331968'> | recent_accuracy=<MagicMock name='mock.recent_accuracy' id='2723177596688'> | hint_rate_norm=<MagicMock name='mock.hint_rate_norm' id='2723125201664'>
+2026-06-06 07:18:03 | DEBUG    | app.affect.affect_router:log_action:206 | LSTM_FALLBACK_USED | user_id=user-1 | reason=insufficient_sequence | probabilities={'CONCENTRATING': 0.25, 'BORED': 0.25, 'FRUSTRATED': 0.25, 'CONFUSED': 0.25}
+2026-06-06 07:18:03 | DEBUG    | app.affect.affect_router:log_action:253 | FER_VECTOR_MISSING | user_id=user-1 | using LSTM+KS only
+2026-06-06 07:18:03 | DEBUG    | app.affect.affect_router:log_action:261 | RL_STATE_BUILT | user_id=user-1 | mastery_zone=zone_1 | state_vector=None | lstm_deltas=[0.1, 0.2]
+2026-06-06 07:18:03 | INFO     | app.affect.affect_router:log_action:272 | RL_DECISION | user_id=user-1 | difficulty=medium | question_type=radio | trigger_hint=False | end_session=None | give_encouragement=None | camera_used=None
+2026-06-06 07:18:03 | INFO     | app.affect.affect_router:log_action:300 | QUESTION_PREFETCH_TARGET | user_id=user-1 | quiz_id=quiz-123 | document_id=doc-123 | next_question_order=2 | end_session=False
+2026-06-06 07:18:03 | DEBUG    | app.affect.fer_store:clear_question:63 | FER cleared | user=user-1 | question=q2
+2026-06-06 07:18:03 | INFO     | app.affect.affect_router:log_action:328 | LOG_ACTION_END | user_id=user-1 | buffer_length=1 | question_id=q2 | next_question_ready=background_pending | session_ended=background_pending
+2026-06-06 07:18:03 | INFO     | app.RL.action_executor:execute_action:177 | EXECUTE_ACTION_START | user_id=user-1 | session_id=session-1 | difficulty=medium | question_type=radio | trigger_hint=False | end_session=None
+2026-06-06 07:18:03 | DEBUG    | app.RL.action_executor:execute_action:182 | EXECUTE_ACTION_BUNDLE | user_id=user-1 | bundle={'difficulty': 'medium', 'question_type': 'radio', 'trigger_hint': False}
+2026-06-06 07:18:03 | WARNING  | app.RL.action_executor:execute_action:205 | CURRENT_QUESTION_META_MISSING | question_id=q2
+2026-06-06 07:18:03 | INFO     | app.RL.action_executor:execute_action:223 | NEXT_QUESTION_ORDER | user_id=user-1 | current_completed=0 | next_question_order=1
+2026-06-06 07:18:03 | DEBUG    | app.RL.action_executor:execute_action:230 | ACTION_DIFFICULTY_RESOLVED | user_id=user-1 | requested=medium | current=medium | resolved=medium
+2026-06-06 07:18:03 | INFO     | app.RL.action_executor:_generate_next_question:362 | QUESTION_GENERATION_START | user_id=user-1 | difficulty=medium | question_type=radio | quiz_id=quiz-123 | question_order=1 | is_last_question=False
+2026-06-06 07:18:03 | INFO     | app.services.quiz_generator:generate_next_question:155 | Generating next question on-demand | document_id=doc-123 | difficulty=medium
+2026-06-06 07:18:03 | DEBUG    | app.services.quiz_generator:generate_next_question:171 | NEXT_QUESTION_DIFFICULTY_RESOLVED | quiz_id=quiz-123 | requested_difficulty=medium | effective_difficulty=medium | course_id=doc-123
+2026-06-06 07:18:03 | DEBUG    | app.services.generation_memory:seed_memory_from_question_registry:284 | No existing questions found for quiz=quiz-123
+2026-06-06 07:18:03 | DEBUG    | app.services.generation_memory:initialize_generation_memory:141 | Initialized generation memory for session=session-1
+2026-06-06 07:18:03 | INFO     | app.rag.rag_agent:generate_quiz:332 | Generating quiz | doc=doc-123 | diff=DifficultyLevel.MEDIUM | n=1
+2026-06-06 07:18:03 | DEBUG    | app.rag.retriever:build_retrieval_query:134 | Built retrieval query: 'educational content for quiz generation: explanations, processes, comparisons, cause and effect relationships. Topics suitable for 1 questions at medium level.'
+2026-06-06 07:18:03 | INFO     | app.rag.retriever:retrieve:36 | Retrieving chunks | document_id=doc-123 | top_k=5 | query='educational content for quiz generation: explanations, processes, comparisons, c...'
+2026-06-06 07:18:03 | INFO     | app.rag.embeddings:get_embedding_model:51 | Loading embedding model: sentence-transformers/all-MiniLM-L6-v2
+2026-06-06 07:18:08 | ERROR    | app.services.quiz_generator:generate_next_question:236 | Failed to generate next question: [WinError 1114] Une routine d’initialisation d’une bibliothèque de liens dynamiques (DLL) a échoué. Error loading "C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\.venv\Lib\site-packages\torch\lib\c10.dll" or one of its dependencies.
+2026-06-06 07:18:08 | WARNING  | app.RL.action_executor:_generate_next_question:387 | QUESTION_GENERATION_FAILED | user_id=user-1 | quiz_id=quiz-123 | question_order=1
+2026-06-06 07:18:08 | DEBUG    | app.RL.action_executor:_log_rl_decision:411 | RL_DECISION_OBSERVED | user_id=user-1 | session_id=session-1 | difficulty=medium | question_type=radio | trigger_hint=False | give_encouragement=False | end_session=False
+2026-06-06 07:18:08 | INFO     | app.RL.action_executor:execute_action:321 | EXECUTE_ACTION_END | user_id=user-1 | session_ended=False
+2026-06-06 07:18:08 | INFO     | app.affect.affect_router:_on_done:55 | QUESTION_PREFETCH_BACKGROUND_DONE | user_id=user-1 | question_id=q2 | next_question_ready=False | session_ended=False
+2026-06-06 07:18:08 | INFO     | app.api.routes:session_end:813 | SESSION_END | user_id=user-1 | session_id=session-123
+2026-06-06 07:18:08 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:19:30 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-06 07:19:34 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-06 07:19:35 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-06 07:19:35 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:19:35 | INFO     | app.api.routes:upload_document:563 | Received upload request | user_id=user-1 | filename=ml_course.pdf
+2026-06-06 07:19:35 | INFO     | app.services.document_processor:process_document:156 | Starting document processing | filename=ml_course.pdf | size=464 bytes
+2026-06-06 07:19:35 | INFO     | app.services.document_processor:_save_pdf:78 | PDF saved | document_id=39041947-5485-4e80-b062-ae24c53c4486 | filename=ml_course.pdf | path=./uploads\39041947-5485-4e80-b062-ae24c53c4486.pdf
+2026-06-06 07:19:35 | INFO     | app.services.document_processor:process_document:210 | Document processing complete | document_id=39041947-5485-4e80-b062-ae24c53c4486 | 2 chunks indexed | starter_questions=2
+2026-06-06 07:19:37 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:19:37 | INFO     | app.api.routes:session_start:127 | SESSION_START | user_id=user-1 | session_id=session-123 | course_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:19:37 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:19:37 | DEBUG    | app.services.question_delivery_service:initialize_queue:39 | Initialized queue for session=session-123 user=user-1
+2026-06-06 07:19:37 | INFO     | app.api.routes:session_next:638 | SESSION_NEXT_START | user_id=user-1 | session_id=session-123 | document_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:19:37 | INFO     | app.api.routes:session_next:691 | SESSION_NEXT_QUEUED_QUESTION | user_id=user-1 | session_id=session-123 | question_order=2 | question_id=q2 | type=None | options=None | is_last_question=False
+2026-06-06 07:19:37 | WARNING  | app.api.routes:session_next:700 | SESSION_NEXT_NO_OPTIONS | user_id=user-1 | session_id=session-123 | question_id=q2 | type=None | question=Q2
+2026-06-06 07:19:37 | INFO     | app.RL.rl_state_builder:__init__:96 | RLStateBuilder initialized
+2026-06-06 07:19:37 | INFO     | app.RL.rule_based_policy:__init__:50 | RuleBasedPolicy initialized
+2026-06-06 07:19:37 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:19:37 | INFO     | app.affect.affect_router:log_action:101 | LOG_ACTION_START | user_id=user-1 | question_id=q2 | correct=1.0 | hints=0.0 | attempts=1.0
+2026-06-06 07:19:37 | DEBUG    | app.affect.affect_router:log_action:129 | SESSION_BUFFER_UPDATED | user_id=user-1 | buffer_length=1 | feature_dim=204
+2026-06-06 07:19:37 | DEBUG    | app.affect.affect_router:log_action:143 | QUESTION_META_RESOLVED | question_id=q2 | quiz_id=quiz-123 | course_id=doc-123 | skill=algebra | difficulty=medium | is_last_question=False
+2026-06-06 07:19:37 | DEBUG    | app.affect.affect_router:log_action:192 | KS_UPDATED | user_id=user-1 | session_id=session-1 | questions_completed=1 | mastery_estimate=<MagicMock name='mock.mastery_estimate' id='1439985039984'> | recent_accuracy=<MagicMock name='mock.recent_accuracy' id='1439987412160'> | hint_rate_norm=<MagicMock name='mock.hint_rate_norm' id='1439987401024'>
+2026-06-06 07:19:37 | DEBUG    | app.affect.affect_router:log_action:206 | LSTM_FALLBACK_USED | user_id=user-1 | reason=insufficient_sequence | probabilities={'CONCENTRATING': 0.25, 'BORED': 0.25, 'FRUSTRATED': 0.25, 'CONFUSED': 0.25}
+2026-06-06 07:19:37 | DEBUG    | app.affect.affect_router:log_action:253 | FER_VECTOR_MISSING | user_id=user-1 | using LSTM+KS only
+2026-06-06 07:19:37 | DEBUG    | app.affect.affect_router:log_action:261 | RL_STATE_BUILT | user_id=user-1 | mastery_zone=zone_1 | state_vector=None | lstm_deltas=[0.1, 0.2]
+2026-06-06 07:19:37 | INFO     | app.affect.affect_router:log_action:272 | RL_DECISION | user_id=user-1 | difficulty=medium | question_type=radio | trigger_hint=False | end_session=None | give_encouragement=None | camera_used=None
+2026-06-06 07:19:37 | INFO     | app.affect.affect_router:log_action:300 | QUESTION_PREFETCH_TARGET | user_id=user-1 | quiz_id=quiz-123 | document_id=doc-123 | next_question_order=2 | end_session=False
+2026-06-06 07:19:37 | DEBUG    | app.affect.fer_store:clear_question:63 | FER cleared | user=user-1 | question=q2
+2026-06-06 07:19:37 | INFO     | app.affect.affect_router:log_action:328 | LOG_ACTION_END | user_id=user-1 | buffer_length=1 | question_id=q2 | next_question_ready=background_pending | session_ended=background_pending
+2026-06-06 07:19:37 | INFO     | app.affect.affect_router:_on_done:55 | QUESTION_PREFETCH_BACKGROUND_DONE | user_id=user-1 | question_id=q2 | next_question_ready=True | session_ended=False
+2026-06-06 07:19:37 | INFO     | app.api.routes:session_end:813 | SESSION_END | user_id=user-1 | session_id=session-123
+2026-06-06 07:19:37 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:20:35 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-06 07:20:39 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-06 07:20:40 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:20:40 | INFO     | app.api.routes:upload_document:563 | Received upload request | user_id=user-1 | filename=ml_course.pdf
+2026-06-06 07:20:40 | INFO     | app.services.document_processor:process_document:156 | Starting document processing | filename=ml_course.pdf | size=464 bytes
+2026-06-06 07:20:40 | INFO     | app.services.document_processor:_save_pdf:78 | PDF saved | document_id=84f761e8-7b07-4152-a769-058fb4a9ddb8 | filename=ml_course.pdf | path=./uploads\84f761e8-7b07-4152-a769-058fb4a9ddb8.pdf
+2026-06-06 07:20:40 | INFO     | app.services.document_processor:process_document:210 | Document processing complete | document_id=84f761e8-7b07-4152-a769-058fb4a9ddb8 | 2 chunks indexed | starter_questions=2
+2026-06-06 07:20:40 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:20:40 | INFO     | app.api.routes:session_start:127 | SESSION_START | user_id=user-1 | session_id=session-123 | course_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:20:40 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:20:40 | DEBUG    | app.services.question_delivery_service:initialize_queue:39 | Initialized queue for session=session-123 user=user-1
+2026-06-06 07:20:40 | INFO     | app.api.routes:session_next:638 | SESSION_NEXT_START | user_id=user-1 | session_id=session-123 | document_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:20:40 | INFO     | app.api.routes:session_next:691 | SESSION_NEXT_QUEUED_QUESTION | user_id=user-1 | session_id=session-123 | question_order=2 | question_id=q2 | type=None | options=None | is_last_question=False
+2026-06-06 07:20:40 | WARNING  | app.api.routes:session_next:700 | SESSION_NEXT_NO_OPTIONS | user_id=user-1 | session_id=session-123 | question_id=q2 | type=None | question=Q2
+2026-06-06 07:20:40 | INFO     | app.RL.rl_state_builder:__init__:96 | RLStateBuilder initialized
+2026-06-06 07:20:40 | INFO     | app.RL.rule_based_policy:__init__:50 | RuleBasedPolicy initialized
+2026-06-06 07:20:40 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:20:40 | INFO     | app.affect.affect_router:log_action:101 | LOG_ACTION_START | user_id=user-1 | question_id=q2 | correct=1.0 | hints=0.0 | attempts=1.0
+2026-06-06 07:20:40 | DEBUG    | app.affect.affect_router:log_action:129 | SESSION_BUFFER_UPDATED | user_id=user-1 | buffer_length=1 | feature_dim=204
+2026-06-06 07:20:40 | DEBUG    | app.affect.affect_router:log_action:143 | QUESTION_META_RESOLVED | question_id=q2 | quiz_id=quiz-123 | course_id=doc-123 | skill=algebra | difficulty=medium | is_last_question=False
+2026-06-06 07:20:40 | DEBUG    | app.affect.affect_router:log_action:192 | KS_UPDATED | user_id=user-1 | session_id=session-1 | questions_completed=1 | mastery_estimate=<MagicMock name='mock.mastery_estimate' id='1738590487952'> | recent_accuracy=<MagicMock name='mock.recent_accuracy' id='1738594876064'> | hint_rate_norm=<MagicMock name='mock.hint_rate_norm' id='1738593293168'>
+2026-06-06 07:20:40 | DEBUG    | app.affect.affect_router:log_action:206 | LSTM_FALLBACK_USED | user_id=user-1 | reason=insufficient_sequence | probabilities={'CONCENTRATING': 0.25, 'BORED': 0.25, 'FRUSTRATED': 0.25, 'CONFUSED': 0.25}
+2026-06-06 07:20:40 | DEBUG    | app.affect.affect_router:log_action:253 | FER_VECTOR_MISSING | user_id=user-1 | using LSTM+KS only
+2026-06-06 07:20:40 | DEBUG    | app.affect.affect_router:log_action:261 | RL_STATE_BUILT | user_id=user-1 | mastery_zone=zone_1 | state_vector=None | lstm_deltas=[0.1, 0.2]
+2026-06-06 07:20:40 | INFO     | app.affect.affect_router:log_action:272 | RL_DECISION | user_id=user-1 | difficulty=medium | question_type=radio | trigger_hint=False | end_session=None | give_encouragement=None | camera_used=None
+2026-06-06 07:20:40 | INFO     | app.affect.affect_router:log_action:300 | QUESTION_PREFETCH_TARGET | user_id=user-1 | quiz_id=quiz-123 | document_id=doc-123 | next_question_order=2 | end_session=False
+2026-06-06 07:20:40 | DEBUG    | app.affect.fer_store:clear_question:63 | FER cleared | user=user-1 | question=q2
+2026-06-06 07:20:40 | INFO     | app.affect.affect_router:log_action:328 | LOG_ACTION_END | user_id=user-1 | buffer_length=1 | question_id=q2 | next_question_ready=background_pending | session_ended=background_pending
+2026-06-06 07:20:40 | INFO     | app.affect.affect_router:_on_done:55 | QUESTION_PREFETCH_BACKGROUND_DONE | user_id=user-1 | question_id=q2 | next_question_ready=True | session_ended=False
+2026-06-06 07:20:40 | INFO     | app.api.routes:session_end:813 | SESSION_END | user_id=user-1 | session_id=session-123
+2026-06-06 07:20:40 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:21:00 | INFO     | app.services.affect_service:__init__:98 | AffectModelLoader: loading artefacts...
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:_load_keras_model:128 | Loading Keras model from: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_lstm_model.keras
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:_load_keras_model:130 | Keras LSTM model loaded successfully
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_ohe.pkl
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_ohe.pkl
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:_load_pickle:141 | Loading pickle artefact: C:\Users\21624\OneDrive\Bureau\Info\PFE\Mobile\backend\API\app\affect\model\affect_output_norm.pkl
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:_load_pickle:144 | Loaded: affect_output_norm.pkl
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:__init__:104 | AffectModelLoader: all artefacts loaded successfully
+2026-06-06 07:21:04 | INFO     | app.services.affect_service:__init__:105 | Temperature scaling: T=1.0
+2026-06-06 07:21:04 | INFO     | app.services.gamification_service:__init__:71 | GamificationService initialized
+2026-06-06 07:21:04 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:21:04 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=0.8, badges=[]
+2026-06-06 07:21:04 | INFO     | app.services.gamification_service:on_session_completed:500 | Perfect session for test_user
+2026-06-06 07:21:04 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:21:05 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['perfectionist']
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user perfectionist: 404: User not found
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=1.0, badges=['perfectionist']
+2026-06-06 07:21:06 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 55 XP to test_user for: daily_login
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user on_a_roll: 404: User not found
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=7, +55 XP
+2026-06-06 07:21:06 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 5 XP to test_user for: daily_login
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=3, +5 XP
+2026-06-06 07:21:06 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 100 XP to test_user for: course_completed
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_course_completed:649 | Course course_xyz completed by test_user: +100 XP
+2026-06-06 07:21:06 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 100 XP to test_user for: course_completed
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['course_crusher']
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user course_crusher: 404: User not found
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_course_completed:649 | Course course_xyz completed by test_user: +100 XP
+2026-06-06 07:21:06 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload']
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:21:06 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload']
+2026-06-06 07:21:06 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:21:06 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 15 XP to test_user for: document_upload
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['first_upload', 'librarian']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_upload: 404: User not found
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user librarian: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_document_uploaded:620 | Document uploaded by test_user: +15 XP
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: correct_answer_first_try_bonus
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['quick_learner']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user quick_learner: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=True, xp=25
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 0 XP to test_user for: 
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=False, xp=0
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: correct_answer_first_try_bonus
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['comeback_kid']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user comeback_kid: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_answer_submitted:409 | Answer submitted for test_user: correct=True, xp=25
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 20 XP to test_user for: speed_round_completed
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['speed_demon']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user speed_demon: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_speed_round_completed:746 | Speed round completed by test_user: +20 XP
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 20 XP to test_user for: speed_round_completed
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['speed_demon']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user speed_demon: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_speed_round_completed:746 | Speed round completed by test_user: +20 XP
+2026-06-06 07:21:07 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 25 XP to test_user for: session_completed
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['curious_mind']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user curious_mind: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_session_completed:536 | Session completed for test_user: +25 XP, accuracy=0.8, badges=['curious_mind']
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:_process_badges:310 | Badges unlocked for test_user: ['curious_mind']
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:update_study_time:760 | Study time badge unlock for test_user: ['curious_mind']
+2026-06-06 07:21:07 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user curious_mind: 404: User not found
+2026-06-06 07:21:07 | INFO     | app.services.gamification_service:on_course_joined:669 | Course course_new joined by test_user
+2026-06-06 07:21:08 | INFO     | app.services.gamification_service:on_course_joined:669 | Course course_new joined by test_user
+2026-06-06 07:21:08 | DEBUG    | app.services.gamification_service:_add_xp:208 | Adding 5 XP to test_user for: daily_login
+2026-06-06 07:21:08 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user first_spark: 404: User not found
+2026-06-06 07:21:08 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user on_a_roll: 404: User not found
+2026-06-06 07:21:08 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user week_warrior: 404: User not found
+2026-06-06 07:21:08 | WARNING  | app.services.gamification_service:_notify_badge_unlocks:333 | Failed to send badge notification for test_user unstoppable: 404: User not found
+2026-06-06 07:21:08 | INFO     | app.services.gamification_service:on_login:595 | Login for test_user: streak=30, +5 XP
+2026-06-06 07:21:08 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:21:08 | INFO     | app.api.routes:upload_document:563 | Received upload request | user_id=user-1 | filename=ml_course.pdf
+2026-06-06 07:21:08 | INFO     | app.services.document_processor:process_document:156 | Starting document processing | filename=ml_course.pdf | size=464 bytes
+2026-06-06 07:21:08 | INFO     | app.services.document_processor:_save_pdf:78 | PDF saved | document_id=5f576d12-7f47-4292-8e20-a16dcdbd3aa3 | filename=ml_course.pdf | path=./uploads\5f576d12-7f47-4292-8e20-a16dcdbd3aa3.pdf
+2026-06-06 07:21:08 | INFO     | app.services.document_processor:process_document:210 | Document processing complete | document_id=5f576d12-7f47-4292-8e20-a16dcdbd3aa3 | 2 chunks indexed | starter_questions=2
+2026-06-06 07:21:08 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-06 07:21:08 | INFO     | app.api.routes:session_start:127 | SESSION_START | user_id=user-1 | session_id=session-123 | course_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:21:08 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:21:08 | DEBUG    | app.services.question_delivery_service:initialize_queue:39 | Initialized queue for session=session-123 user=user-1
+2026-06-06 07:21:08 | INFO     | app.api.routes:session_next:638 | SESSION_NEXT_START | user_id=user-1 | session_id=session-123 | document_id=doc-123 | quiz_id=quiz-123
+2026-06-06 07:21:08 | INFO     | app.api.routes:session_next:691 | SESSION_NEXT_QUEUED_QUESTION | user_id=user-1 | session_id=session-123 | question_order=2 | question_id=q2 | type=None | options=None | is_last_question=False
+2026-06-06 07:21:08 | WARNING  | app.api.routes:session_next:700 | SESSION_NEXT_NO_OPTIONS | user_id=user-1 | session_id=session-123 | question_id=q2 | type=None | question=Q2
+2026-06-06 07:21:08 | INFO     | app.RL.rl_state_builder:__init__:96 | RLStateBuilder initialized
+2026-06-06 07:21:08 | INFO     | app.RL.rule_based_policy:__init__:50 | RuleBasedPolicy initialized
+2026-06-06 07:21:08 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized
+2026-06-06 07:21:08 | INFO     | app.affect.affect_router:log_action:101 | LOG_ACTION_START | user_id=user-1 | question_id=q2 | correct=1.0 | hints=0.0 | attempts=1.0
+2026-06-06 07:21:08 | DEBUG    | app.affect.affect_router:log_action:129 | SESSION_BUFFER_UPDATED | user_id=user-1 | buffer_length=1 | feature_dim=204
+2026-06-06 07:21:08 | DEBUG    | app.affect.affect_router:log_action:143 | QUESTION_META_RESOLVED | question_id=q2 | quiz_id=quiz-123 | course_id=doc-123 | skill=algebra | difficulty=medium | is_last_question=False
+2026-06-06 07:21:08 | DEBUG    | app.affect.affect_router:log_action:192 | KS_UPDATED | user_id=user-1 | session_id=session-1 | questions_completed=1 | mastery_estimate=<MagicMock name='mock.mastery_estimate' id='1633402790608'> | recent_accuracy=<MagicMock name='mock.recent_accuracy' id='1633402987840'> | hint_rate_norm=<MagicMock name='mock.hint_rate_norm' id='1633402980688'>
+2026-06-06 07:21:08 | DEBUG    | app.affect.affect_router:log_action:206 | LSTM_FALLBACK_USED | user_id=user-1 | reason=insufficient_sequence | probabilities={'CONCENTRATING': 0.25, 'BORED': 0.25, 'FRUSTRATED': 0.25, 'CONFUSED': 0.25}
+2026-06-06 07:21:08 | DEBUG    | app.affect.affect_router:log_action:253 | FER_VECTOR_MISSING | user_id=user-1 | using LSTM+KS only
+2026-06-06 07:21:08 | DEBUG    | app.affect.affect_router:log_action:261 | RL_STATE_BUILT | user_id=user-1 | mastery_zone=zone_1 | state_vector=None | lstm_deltas=[0.1, 0.2]
+2026-06-06 07:21:08 | INFO     | app.affect.affect_router:log_action:272 | RL_DECISION | user_id=user-1 | difficulty=medium | question_type=radio | trigger_hint=False | end_session=None | give_encouragement=None | camera_used=None
+2026-06-06 07:21:08 | INFO     | app.affect.affect_router:log_action:300 | QUESTION_PREFETCH_TARGET | user_id=user-1 | quiz_id=quiz-123 | document_id=doc-123 | next_question_order=2 | end_session=False
+2026-06-06 07:21:08 | DEBUG    | app.affect.fer_store:clear_question:63 | FER cleared | user=user-1 | question=q2
+2026-06-06 07:21:08 | INFO     | app.affect.affect_router:log_action:328 | LOG_ACTION_END | user_id=user-1 | buffer_length=1 | question_id=q2 | next_question_ready=background_pending | session_ended=background_pending
+2026-06-06 07:21:08 | INFO     | app.affect.affect_router:_on_done:55 | QUESTION_PREFETCH_BACKGROUND_DONE | user_id=user-1 | question_id=q2 | next_question_ready=True | session_ended=False
+2026-06-06 07:21:08 | INFO     | app.api.routes:session_end:813 | SESSION_END | user_id=user-1 | session_id=session-123
+2026-06-06 07:21:08 | INFO     | app.services.session_manager:__init__:40 | SessionManager initialized

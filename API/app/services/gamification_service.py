@@ -366,6 +366,8 @@ class GamificationService:
         if correct:
             xp_amount += 10
             reason = "correct_answer"
+            if state.last_answer_correct is False:
+                state.failed_then_aced_count += 1
             state.consecutive_correct += 1
             state.total_correct_answers += 1
 

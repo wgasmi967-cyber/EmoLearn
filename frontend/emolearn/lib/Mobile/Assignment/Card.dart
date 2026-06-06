@@ -206,13 +206,13 @@ class _CardWidgetState extends State<CardWidget> {
         'Streak mode active. Stay precise.',
       ],
       'quiz_start': [
-        'I am here. Let us make this quiz behave.',
+        'I am here. Let us make this assignment behave.',
         'First question, clean mind. Go.',
         'Let us collect correct answers like evidence.',
       ],
       'quiz_complete': [
         'Session done. Your brain has receipts.',
-        'Quiz complete. Progress has been recorded.',
+        'Assignment complete. Progress has been recorded.',
         'Nice run. Go hydrate your neurons.',
       ],
       'idle': [
@@ -291,7 +291,7 @@ class _CardWidgetState extends State<CardWidget> {
       ],
       'quiz_start': [
         'Streak sparks ready.',
-        'Let us light this quiz up.',
+        'Let us light this assignment up.',
         'First spark starts now.',
       ],
       'quiz_complete': [
@@ -353,18 +353,23 @@ class _CardWidgetState extends State<CardWidget> {
     if (!mounted) return 'classic_coach';
     try {
       return Provider.of<GamificationProvider>(
-        context,
-        listen: false,
-      ).state?.activeEncouragementPackId ?? 'classic_coach';
+            context,
+            listen: false,
+          ).state?.activeEncouragementPackId ??
+          'classic_coach';
     } catch (_) {
       return 'classic_coach';
     }
   }
 
   String _pickBubbleMessage(String action) {
-    final messages = _messagePacks[_activePackId()] ?? _messagePacks['classic_coach']!;
+    final messages =
+        _messagePacks[_activePackId()] ?? _messagePacks['classic_coach']!;
     final fallbackMessages = _messagePacks['classic_coach']!;
-    final pool = messages[action] ?? fallbackMessages[action] ?? fallbackMessages['thinking']!;
+    final pool =
+        messages[action] ??
+        fallbackMessages[action] ??
+        fallbackMessages['thinking']!;
     final previous = _lastBubbleByAction[action];
     var next = pool[_random.nextInt(pool.length)];
     if (pool.length > 1) {
@@ -588,7 +593,7 @@ class _CardWidgetState extends State<CardWidget> {
       Navigator.of(context).pop();
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Quiz completed!')));
+      ).showSnackBar(const SnackBar(content: Text('Assignment completed!')));
     }
   }
 

@@ -235,6 +235,33 @@ async def delete_notification(userId: str, notificationId: str):
 
 
 @router.patch(
+    "/notifications/{userId}/{notificationId}/read",
+    tags=["Notifications"],
+    status_code=status.HTTP_200_OK,
+)
+async def mark_notification_read(userId: str, notificationId: str):
+    """Mark a single notification as read."""
+    db = get_db()
+    doc_ref = db.collection("users").document(userId).collection("notifications").document(notificationId)
+
+    try:
+        snap = await asyncio.to_thread(doc_ref.get)
+    except Exception as e:
+        logger.error(f"Failed to fetch notification {notificationId} for user {userId}: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+    if not snap.exists:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+
+    try:
+        await asyncio.to_thread(doc_ref.update, {"isRead": True})
+        return {"success": True}
+    except Exception as e:
+        logger.error(f"Failed to mark notification {notificationId} as read for user {userId}: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.patch(
     "/notifications/{userId}/mark-all-read", tags=["Notifications"], status_code=status.HTTP_200_OK
 )
 async def mark_all_read(userId: str):

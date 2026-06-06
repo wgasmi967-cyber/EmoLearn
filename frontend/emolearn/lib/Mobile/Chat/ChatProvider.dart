@@ -167,7 +167,9 @@ class ChatMessage {
       messageType: (json['messageType'] ?? 'text').toString(),
       actions: (json['actions'] as List? ?? const [])
           .whereType<Map>()
-          .map((item) => ChatActionData.fromJson(Map<String, dynamic>.from(item)))
+          .map(
+            (item) => ChatActionData.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList(),
       studyResult: json['studyResult'] is Map
           ? ChatStudyResultData.fromJson(
@@ -186,11 +188,15 @@ class ChatMessage {
     return ChatMessage(
       text: (json['content'] ?? json['response'] ?? '').toString(),
       isMe: (json['role'] ?? 'assistant') == 'user',
-      time: DateTime.tryParse((json['timestamp'] ?? '').toString()) ?? DateTime.now(),
+      time:
+          DateTime.tryParse((json['timestamp'] ?? '').toString()) ??
+          DateTime.now(),
       messageType: (json['message_type'] ?? 'text').toString(),
       actions: (json['actions'] as List? ?? const [])
           .whereType<Map>()
-          .map((item) => ChatActionData.fromJson(Map<String, dynamic>.from(item)))
+          .map(
+            (item) => ChatActionData.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList(),
       studyResult: studyResult,
       documentId: studyResult?.documentIds.isNotEmpty == true
@@ -231,7 +237,7 @@ class DocumentAnalysisResult {
       details: List<String>.from(json['details'] ?? const []),
       assistantMessage:
           json['assistant_message'] as String? ??
-          'Your PDF is ready. I can turn it into a quiz challenge, a flashcard deck, or a quick study snapshot.',
+          'Your PDF is ready. I can turn it into an assignment, a flashcard deck, or a quick study snapshot.',
     );
   }
 }
@@ -264,11 +270,15 @@ class ChatProvider extends ChangeNotifier {
       List.unmodifiable(_pendingFileTypes);
   bool get isSending => _isSending;
   bool get isGeneratingQuiz => _isGeneratingQuiz;
-  String get _storageKey => 'chat_messages_$userId';
+  String get _activeStorageKey => 'chat_messages_$userId';
+  String get _legacyStorageKey => 'chat_messages_$userId';
   String get _sessionsIndexKey => 'chat_sessions_$userId';
   String get _conversationIdKey => 'chat_conversation_id_$userId';
 
   List<Map<String, dynamic>> get sessions => List.unmodifiable(_sessions);
+
+  String _threadStorageKey(String conversationId) =>
+      'chat_messages_${userId}_$conversationId';
 
   String get _backendBaseUrl {
     return _resolvedBackendBaseUrl ?? BackendConfig.baseUrl;
@@ -330,6 +340,89 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
+  Map<String, dynamic> _normalizeSession(Map<String, dynamic> raw) {
+    final conversationId = (raw['conversation_id'] ?? raw['id'] ?? '')
+        .toString()
+        .trim();
+    final title = (raw['title'] ?? raw['name'] ?? 'New chat').toString();
+    final startedAt = (raw['started_at'] ?? raw['createdAt'] ?? '').toString();
+    final lastUpdate = (raw['last_update'] ?? raw['updatedAt'] ?? startedAt)
+        .toString();
+    final lastMessagePreview =
+        (raw['last_message_preview'] ?? raw['preview'] ?? '').toString();
+    final ended = raw['ended'] as bool? ?? false;
+
+    return {
+      'conversation_id': conversationId,
+      'title': title.isEmpty ? 'New chat' : title,
+      'started_at': startedAt,
+      'last_update': lastUpdate,
+      'last_message_preview': lastMessagePreview,
+      'ended': ended,
+    };
+  }
+
+  void _upsertSession(Map<String, dynamic> raw) {
+    final normalized = _normalizeSession(raw);
+    final conversationId = normalized['conversation_id'] as String;
+    if (conversationId.isEmpty) {
+      return;
+    }
+
+    final existingIndex = _sessions.indexWhere(
+      (item) => item['conversation_id'] == conversationId,
+    );
+    if (existingIndex >= 0) {
+      _sessions[existingIndex] = normalized;
+    } else {
+      _sessions.add(normalized);
+    }
+
+    _sessions.sort((a, b) {
+      final right = (b['last_update'] ?? '').toString();
+      final left = (a['last_update'] ?? '').toString();
+      return right.compareTo(left);
+    });
+  }
+
+  Future<void> _saveMessageCache({
+    String? conversationId,
+    List<ChatMessage>? messages,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final payload = jsonEncode(
+      (messages ?? _messages).map((message) => message.toJson()).toList(),
+    );
+
+    await prefs.setString(_activeStorageKey, payload);
+
+    final targetId = conversationId ?? _conversationId;
+    if (targetId != null && targetId.trim().isNotEmpty) {
+      await prefs.setString(_threadStorageKey(targetId), payload);
+    }
+  }
+
+  Future<bool> _loadCachedMessagesForConversation(String conversationId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw =
+        prefs.getString(_threadStorageKey(conversationId)) ??
+        prefs.getString(_activeStorageKey) ??
+        prefs.getString(_legacyStorageKey);
+    if (raw == null) {
+      return false;
+    }
+
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    _messages
+      ..clear()
+      ..addAll(
+        decoded.map(
+          (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
+        ),
+      );
+    return true;
+  }
+
   Future<void> _ensureConversationStarted() async {
     if (_conversationId != null) return;
 
@@ -342,9 +435,13 @@ class ChatProvider extends ChangeNotifier {
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final data = jsonDecode(response.body);
-        _conversationId = data['conversation_id'];
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        _conversationId = data['conversation_id']?.toString();
         await _saveConversationId();
+        if (data['meta'] is Map) {
+          _upsertSession(Map<String, dynamic>.from(data['meta'] as Map));
+          await _saveSessionsIndex();
+        }
       } else {
         throw Exception('Failed to start conversation: ${response.statusCode}');
       }
@@ -418,7 +515,7 @@ class ChatProvider extends ChangeNotifier {
 
     if (!hasValidPdfPath) {
       _addAssistantMessage(
-        'Please attach a PDF course document so I can read it and help with a quiz, flashcards, or a summary.',
+        'Please attach a PDF course document so I can read it and help with an assignment, flashcards, or a summary.',
       );
       return;
     }
@@ -450,6 +547,7 @@ class ChatProvider extends ChangeNotifier {
       );
       notifyListeners();
       await _saveToPrefs();
+      await fetchConversations();
     } catch (error) {
       _addAssistantMessage(
         'I could not process the document right now: $error',
@@ -500,6 +598,7 @@ class ChatProvider extends ChangeNotifier {
         );
         notifyListeners();
         await _saveToPrefs();
+        await fetchConversations();
       } else {
         throw Exception('Failed to send message: ${response.statusCode}');
       }
@@ -629,7 +728,11 @@ class ChatProvider extends ChangeNotifier {
         final decoded = jsonDecode(raw) as List<dynamic>;
         _sessions
           ..clear()
-          ..addAll(decoded.map((e) => e as Map<String, dynamic>));
+          ..addAll(
+            decoded.whereType<Map>().map(
+              (e) => _normalizeSession(Map<String, dynamic>.from(e)),
+            ),
+          );
       }
     } catch (e) {
       debugPrint('Failed to load sessions index: $e');
@@ -643,79 +746,176 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> saveCurrentAsNewSession({String? name}) async {
-    final id = DateTime.now().millisecondsSinceEpoch.toString();
-    final createdAt = DateTime.now().toIso8601String();
-    final sessionKey = 'chat_session_${userId}_$id';
+    if (_conversationId == null) {
+      return;
+    }
 
-    final prefs = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(_messages.map((m) => m.toJson()).toList());
-    await prefs.setString(sessionKey, encoded);
-
-    _sessions.add({
-      'id': id,
-      'name': name ?? 'Session ${_sessions.length + 1}',
-      'createdAt': createdAt,
-      'key': sessionKey,
+    await _saveMessageCache();
+    final existingIndex = _sessions.indexWhere(
+      (item) => item['conversation_id'] == _conversationId,
+    );
+    final existingTitle = existingIndex >= 0
+        ? (_sessions[existingIndex]['title'] ?? 'New chat').toString()
+        : 'New chat';
+    _upsertSession({
+      'conversation_id': _conversationId,
+      'title': name ?? existingTitle,
+      'last_update': DateTime.now().toIso8601String(),
+      'last_message_preview': _messages.isNotEmpty ? _messages.last.text : '',
     });
-
     await _saveSessionsIndex();
     notifyListeners();
   }
 
   Future<void> loadSession(String id) async {
-    final entry = _sessions.firstWhere(
-      (s) => s['id'] == id,
-      orElse: () => <String, dynamic>{},
-    );
-    if (entry.isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(entry['key'] as String);
-    if (raw == null) return;
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    _messages
-      ..clear()
-      ..addAll(
-        decoded.map(
-          (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
-        ),
-      );
-    notifyListeners();
-    await _saveToPrefs();
+    final conversationId = id.trim();
+    if (conversationId.isEmpty || conversationId == _conversationId) {
+      return;
+    }
+
+    await _saveMessageCache();
+    await _endConversation(_conversationId);
+    await _resumeConversation(conversationId);
   }
 
   Future<void> loadLastSession() async {
     if (_sessions.isEmpty) return;
-    final last = _sessions.last;
-    await loadSession(last['id'] as String);
+    final last = _sessions.first;
+    await loadSession((last['conversation_id'] ?? '').toString());
   }
 
   Future<void> startNewSession({String? name}) async {
-    // Save existing messages as a session if any
-    if (_messages.isNotEmpty) {
-      await saveCurrentAsNewSession(name: name);
-    }
+    await saveCurrentAsNewSession(name: name);
+    await _endConversation(_conversationId);
 
-    // End backend conversation if exists
-    if (_conversationId != null) {
-      try {
-        await http.post(
-          Uri.parse('$_backendBaseUrl/chat/end'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'conversation_id': _conversationId,
-            'user_id': userId,
-          }),
-        );
-      } catch (e) {
-        debugPrint('Failed to end backend conversation: $e');
-      }
-      _conversationId = null;
-      await _saveConversationId();
-    }
-
+    _conversationId = null;
+    await _saveConversationId();
     _messages.clear();
     notifyListeners();
-    await _saveToPrefs();
+    await _saveMessageCache(messages: <ChatMessage>[]);
+    await _ensureConversationStarted();
+    await fetchConversations();
+  }
+
+  Future<void> _endConversation(String? conversationId) async {
+    final targetId = conversationId?.trim();
+    if (targetId == null || targetId.isEmpty) {
+      return;
+    }
+
+    try {
+      await http.post(
+        Uri.parse('$_backendBaseUrl/chat/end'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'conversation_id': targetId, 'user_id': userId}),
+      );
+    } catch (e) {
+      debugPrint('Failed to end backend conversation: $e');
+    }
+  }
+
+  Future<void> fetchConversations({bool restoreCurrent = false}) async {
+    try {
+      await _resolveBackendBaseUrl();
+      final response = await http.get(
+        Uri.parse('$_backendBaseUrl/chat/conversations?user_id=$userId'),
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception('Failed to list conversations: ${response.statusCode}');
+      }
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final items = (data['conversations'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => _normalizeSession(Map<String, dynamic>.from(item)))
+          .toList();
+
+      _sessions
+        ..clear()
+        ..addAll(items);
+      await _saveSessionsIndex();
+
+      if (restoreCurrent) {
+        final preferredId = _conversationId;
+        final availableIds = _sessions
+            .map((item) => (item['conversation_id'] ?? '').toString())
+            .where((item) => item.isNotEmpty)
+            .toSet();
+
+        final targetId =
+            preferredId != null && availableIds.contains(preferredId)
+            ? preferredId
+            : _sessions.isNotEmpty
+            ? (_sessions.first['conversation_id'] ?? '').toString()
+            : '';
+
+        if (targetId.isNotEmpty) {
+          await _resumeConversation(targetId);
+        }
+      }
+
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Failed to fetch conversations: $e');
+    }
+  }
+
+  Future<void> _resumeConversation(String conversationId) async {
+    if (conversationId.trim().isEmpty) {
+      return;
+    }
+
+    try {
+      await _resolveBackendBaseUrl();
+
+      final cachedLoaded = await _loadCachedMessagesForConversation(
+        conversationId,
+      );
+      if (cachedLoaded) {
+        notifyListeners();
+      }
+
+      final response = await http.post(
+        Uri.parse('$_backendBaseUrl/chat/resume'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'conversation_id': conversationId,
+          'user_id': userId,
+        }),
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception(
+          'Failed to resume conversation: ${response.statusCode}',
+        );
+      }
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      _conversationId = conversationId;
+      await _saveConversationId();
+
+      if (data['meta'] is Map) {
+        _upsertSession(Map<String, dynamic>.from(data['meta'] as Map));
+        await _saveSessionsIndex();
+      }
+
+      final history = (data['messages'] as List? ?? const []);
+      _messages
+        ..clear()
+        ..addAll(
+          history.whereType<Map>().map(
+            (item) =>
+                ChatMessage.fromBackendJson(Map<String, dynamic>.from(item)),
+          ),
+        );
+
+      await _saveMessageCache();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Failed to resume conversation: $e');
+      _addAssistantMessage('I could not reopen that chat session right now.');
+    }
   }
 
   Future<String> _saveToPersistent(
@@ -871,48 +1071,54 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> _saveToPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(
-      _messages.map((message) => message.toJson()).toList(),
-    );
-    await prefs.setString(_storageKey, encoded);
+    await _saveMessageCache();
   }
 
   Future<void> loadMessages() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
-    if (raw != null) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      _messages
-        ..clear()
-        ..addAll(
-          decoded.map(
-            (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
-          ),
-        );
+    if (_conversationId != null) {
+      final loaded = await _loadCachedMessagesForConversation(_conversationId!);
+      if (!loaded) {
+        _messages.clear();
+      }
+    } else {
+      final raw =
+          prefs.getString(_activeStorageKey) ??
+          prefs.getString(_legacyStorageKey);
+      if (raw != null) {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        _messages
+          ..clear()
+          ..addAll(
+            decoded.map(
+              (item) => ChatMessage.fromJson(item as Map<String, dynamic>),
+            ),
+          );
+      }
     }
 
-    // Sync with backend history
-    await fetchHistory();
-
-    // Always sync with Firestore to catch any updates that happened while away
-    await syncWithFirestore();
+    await fetchConversations(restoreCurrent: true);
     notifyListeners();
   }
 
-  Future<void> fetchHistory() async {
-    if (_conversationId == null) return;
+  Future<void> fetchHistory({String? conversationId}) async {
+    final targetId = (conversationId ?? _conversationId)?.trim();
+    if (targetId == null || targetId.isEmpty) return;
 
     try {
       final response = await http.get(
         Uri.parse(
-          '$_backendBaseUrl/chat/history?conversation_id=$_conversationId&user_id=$userId',
+          '$_backendBaseUrl/chat/history?conversation_id=$targetId&user_id=$userId',
         ),
       );
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
         final history = data['messages'] as List<dynamic>;
+        if (data['meta'] is Map) {
+          _upsertSession(Map<String, dynamic>.from(data['meta'] as Map));
+          await _saveSessionsIndex();
+        }
 
         if (history.isNotEmpty) {
           _messages.clear();
@@ -961,7 +1167,7 @@ class ChatProvider extends ChangeNotifier {
               text:
                   data['course_description'] ??
                   data['description'] ??
-                  'Your PDF is ready. I can turn it into a quiz challenge, a flashcard deck, or a quick study snapshot.',
+                  'Your PDF is ready. I can turn it into an assignment, a flashcard deck, or a quick study snapshot.',
               isMe: false,
               time: (data['savedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
               documentId: docId,
@@ -987,13 +1193,9 @@ class ChatProvider extends ChangeNotifier {
   }
 
   List<ChatActionData> _defaultStudyActions(String documentId) {
-    return const [
-      'quiz',
-      'flashcards',
-      'summary',
-    ].map((mode) {
+    return const ['quiz', 'flashcards', 'summary'].map((mode) {
       final label = mode == 'quiz'
-          ? 'Spark a Quiz'
+          ? 'Build Assignment'
           : mode == 'flashcards'
           ? 'Flip Flashcards'
           : 'Quick Summary';

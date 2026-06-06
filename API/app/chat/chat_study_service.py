@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from app.chat.chat_session_service import ChatSessionService
+from app.chat.chat_history_service import ChatHistoryService
 from app.chat.schemas import (
     ChatAction,
     ChatConversationState,
@@ -31,6 +32,7 @@ class ResolvedStudyTarget:
 class ChatStudyService:
     def __init__(self) -> None:
         self._session = ChatSessionService()
+        self._history = ChatHistoryService()
 
     async def register_uploaded_document(
         self,
@@ -60,6 +62,11 @@ class ChatStudyService:
             )
         )
         await self._session.update(state)
+        await self._history.update_conversation_state(
+            state.user_id,
+            state,
+            mark_ended=False,
+        )
 
     def has_uploaded_documents(self, state: ChatConversationState) -> bool:
         return bool(state.uploaded_documents)
@@ -94,7 +101,7 @@ class ChatStudyService:
     def build_choice_actions(self, document_ids: Iterable[str]) -> list[ChatAction]:
         ids = list(document_ids)
         return [
-            ChatAction(label="Spark a Quiz", action_type="study_mode", target_kind="documents", target_ids=ids, payload={"mode": "quiz"}),
+            ChatAction(label="Build Assignment", action_type="study_mode", target_kind="documents", target_ids=ids, payload={"mode": "quiz"}),
             ChatAction(label="Flip Flashcards", action_type="study_mode", target_kind="documents", target_ids=ids, payload={"mode": "flashcards"}),
             ChatAction(label="Quick Summary", action_type="study_mode", target_kind="documents", target_ids=ids, payload={"mode": "summary"}),
         ]
@@ -103,9 +110,9 @@ class ChatStudyService:
         docs = sorted(state.uploaded_documents, key=lambda item: item.uploaded_at)
         latest = docs[-1] if docs else None
         response = (
-            f"Your PDF is ready: {latest.course_title}. Want me to turn it into a quiz challenge, a flashcard deck, or a quick study snapshot?"
+            f"Your PDF is ready: {latest.course_title}. Want me to turn it into an assignment, a flashcard deck, or a quick study snapshot?"
             if latest
-            else "Your PDF is ready. I can turn it into a quiz challenge, a flashcard deck, or a quick study snapshot."
+            else "Your PDF is ready. I can turn it into an assignment, a flashcard deck, or a quick study snapshot."
         )
         return {
             "response": response,

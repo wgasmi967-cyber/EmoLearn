@@ -84,7 +84,10 @@ class ChatOrchestratorService:
         # STEP 1: Load conversation state
         state = await self._session.get(conversation_id)
         if state is None:
-            raise ValueError(f"Conversation not found: {conversation_id}")
+            state = await self._history.rebuild_state(user_id, conversation_id)
+            if state is None:
+                raise ValueError(f"Conversation not found: {conversation_id}")
+            await self._session.update(state)
 
         logger.info(
             f"process_message called | conversation_id={conversation_id} | user_id={user_id} | "
@@ -121,7 +124,7 @@ class ChatOrchestratorService:
                         actions = [
                             {
                                 "label": (
-                                    "Open Quiz"
+                                    "Open Assignment"
                                     if study_intent == "quiz"
                                     else "Open Flashcards"
                                     if study_intent == "flashcards"
@@ -270,7 +273,20 @@ class ChatOrchestratorService:
             if updated_state:
                 # update current_mode and persist
                 updated_state.current_mode = mode
+                updated_state.title = state.title
+                updated_state.last_document_context = state.last_document_context
+                updated_state.last_retrieved_chunks = state.last_retrieved_chunks
+                updated_state.uploaded_documents = state.uploaded_documents
+                updated_state.ended = False
+                updated_state.ended_at = None
                 await self._session.update(updated_state)
+                await self._history.update_conversation_state(
+                    user_id,
+                    updated_state,
+                    last_message=assistant_msg,
+                    title_source=message_text,
+                    mark_ended=False,
+                )
                 logger.debug(
                     f"Memory updated | conversation_id={conversation_id} | turn_count={updated_state.turn_count} | "
                     f"summary_len={len(updated_state.conversation_summary or '')}"

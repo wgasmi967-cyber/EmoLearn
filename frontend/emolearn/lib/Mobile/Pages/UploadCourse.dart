@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:io';
 import 'dart:convert';
 import 'package:emolearn/Mobile/Assignment/Card.dart';
 import 'package:flutter/material.dart';
@@ -252,7 +251,9 @@ class _UploadCourseState extends State<UploadCourse> {
         }
       } else {
         debugPrint('❌ Session start failed: ${response.body}');
-        throw Exception('Failed to start quiz session: ${response.statusCode}');
+        throw Exception(
+          'Failed to start assignment session: ${response.statusCode}',
+        );
       }
     } catch (e) {
       debugPrint('💥 Error generating quiz: $e');

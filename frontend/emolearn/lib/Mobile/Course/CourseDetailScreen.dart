@@ -8,10 +8,8 @@ import 'package:emolearn/services/course_summary_service.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
-import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:emolearn/services/emotion_service.dart';
 import 'package:emolearn/services/backend_config.dart';
 import 'package:emolearn/services/classroom_pdf_action_service.dart';
@@ -190,13 +188,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           },
         );
 
-        final response = await http.get(
-          uri,
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Accept': 'application/json',
-          },
-        ).timeout(_httpTimeout);
+        final response = await http
+            .get(
+              uri,
+              headers: {
+                'Authorization': 'Bearer $accessToken',
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(_httpTimeout);
 
         if (response.statusCode == 401) {
           throw Exception('Classroom token expired.');
@@ -454,10 +454,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => GenerationLoadingScreen<_QuizStartResult>(
-          title: 'Creating your quiz... 🧠',
+          title: 'Creating your assignment... 🧠',
           messages: const [
             'Reading your PDF...',
-            'Crafting questions...',
+            'Building your assignment...',
             'Almost ready!',
           ],
           task: () async {
@@ -606,7 +606,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     final pdfId = _resolvePdfId(data);
 
     if (fileUrl.isEmpty && pdfId.isEmpty) {
-      throw Exception('Could not identify document for quiz generation.');
+      throw Exception('Could not identify document for assignment generation.');
     }
 
     final cachedDocumentId = _documentIdCache[pdfId];
@@ -619,7 +619,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         );
 
     if (documentId.isEmpty) {
-      throw Exception('Quiz generation failed, please try again.');
+      throw Exception('Assignment generation failed, please try again.');
     }
 
     _documentIdCache[pdfId] = documentId;
@@ -671,7 +671,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         );
 
     if (_hasBlankQuestionFields(questionData)) {
-      throw Exception('Quiz generation failed, please try again');
+      throw Exception('Assignment generation failed, please try again');
     }
 
     return _QuizStartResult(
@@ -704,7 +704,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
     final uploadResult = await _uploadDocumentForQuiz(
       filePath: sourceInfo.localPath!,
-      userMessage: 'Classroom quiz generation for $title',
+      userMessage: 'Classroom assignment generation for $title',
       userId: widget.uid,
     );
 
@@ -1113,21 +1113,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         }
         if (message.isNotEmpty) return message;
       }
-      } catch (_) {
-        try {
-          final userDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(widget.uid)
-              .get(const GetOptions(source: Source.cache))
-              .timeout(_cacheTimeout);
+    } catch (_) {
+      try {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(widget.uid)
+            .get(const GetOptions(source: Source.cache))
+            .timeout(_cacheTimeout);
 
-          final classroom = userDoc.data()?['classroom'] as Map<String, dynamic>?;
-          final token = classroom?['accessToken'] as String?;
-          if (token != null && token.isNotEmpty) {
-            return token;
-          }
-        } catch (_) {}
-      }
+        final classroom = userDoc.data()?['classroom'] as Map<String, dynamic>?;
+        final token = classroom?['accessToken'] as String?;
+        if (token != null && token.isNotEmpty) {
+          return token;
+        }
+      } catch (_) {}
+    }
     return 'n/a';
   }
 
@@ -1369,7 +1369,7 @@ class _PdfActionSheet extends StatelessWidget {
             const SizedBox(height: 10),
             _PdfActionRow(
               icon: Icons.quiz_outlined,
-              label: 'Generate Quiz',
+              label: 'Generate Assignment',
               color: const Color(0xFF6C63FF),
               onTap: onQuiz,
             ),

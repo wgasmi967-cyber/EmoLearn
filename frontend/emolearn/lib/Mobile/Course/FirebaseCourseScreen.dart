@@ -370,7 +370,7 @@ class _FirebaseCourseDetailScreenState
 
   Future<_QuizStartResult> _startCourseQuiz() async {
     if (_startingSession) {
-      throw Exception('Quiz session is already starting.');
+      throw Exception('Assignment session is already starting.');
     }
 
     final currentUser = FirebaseAuth.instance.currentUser;
@@ -453,10 +453,10 @@ class _FirebaseCourseDetailScreenState
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => GenerationLoadingScreen<_QuizStartResult>(
-          title: 'Creating your quiz... 🧠',
+          title: 'Creating your assignment... 🧠',
           messages: const [
             'Preparing your course...',
-            'Crafting questions...',
+            'Building your assignment...',
             'Almost ready!',
           ],
           task: _startCourseQuiz,
@@ -1057,7 +1057,7 @@ class _ExploreActionSheet extends StatelessWidget {
             const SizedBox(height: 16),
             _ExploreActionRow(
               icon: Icons.play_circle_fill_rounded,
-              label: 'Quiz',
+              label: 'Assignment',
               color: Color(0xFF6C63FF),
               onTap: onQuiz,
             ),

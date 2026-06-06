@@ -1,9 +1,14 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:timeago/timeago.dart' as timeago;
-import 'package:shimmer/shimmer.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:lottie/lottie.dart';
+import 'package:shimmer/shimmer.dart';
+import 'package:timeago/timeago.dart' as timeago;
+
+import '../../services/backend_config.dart';
 
 class NotificationModel {
   final String id;
@@ -13,7 +18,7 @@ class NotificationModel {
   final bool isRead;
   final Timestamp createdAt;
 
-  NotificationModel({
+  const NotificationModel({
     required this.id,
     required this.title,
     required this.body,
@@ -47,9 +52,9 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final _auth = FirebaseAuth.instance;
   final _firestore = FirebaseFirestore.instance;
+  final Set<String> _busyIds = <String>{};
 
   late Stream<List<NotificationModel>> _notificationsStream;
-  bool _hasMarkedAsRead = false;
 
   @override
   void initState() {
@@ -67,51 +72,115 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         .collection('notifications')
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) {
-          final notifs = snapshot.docs
+        .map(
+          (snapshot) => snapshot.docs
               .map((doc) => NotificationModel.fromFirestore(doc))
-              .toList();
-
-          // Mark all as read on first load
-          if (!_hasMarkedAsRead && notifs.isNotEmpty) {
-            _markAllAsRead(notifs.where((n) => !n.isRead).toList());
-            _hasMarkedAsRead = true;
-          }
-
-          return notifs;
-        });
+              .toList(),
+        );
   }
 
-  Future<void> _markAllAsRead(List<NotificationModel> unreadNotifs) async {
-    if (unreadNotifs.isEmpty) return;
+  Future<void> _markAsRead(NotificationModel notif) async {
+    if (notif.isRead || _busyIds.contains(notif.id)) return;
 
     final userId = _auth.currentUser?.uid;
     if (userId == null) return;
 
-    final batch = _firestore.batch();
+    setState(() => _busyIds.add(notif.id));
 
-    for (var notif in unreadNotifs) {
-      final ref = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection('notifications')
-          .doc(notif.id);
-      batch.update(ref, {'isRead': true});
+    try {
+      final response = await http
+          .patch(
+            Uri.parse(
+              '${BackendConfig.baseUrl}/notifications/$userId/${notif.id}/read',
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception(_extractErrorMessage(response));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not mark notification as read: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busyIds.remove(notif.id));
+      }
     }
-
-    await batch.commit();
   }
 
-  Future<void> _deleteNotification(String notifId) async {
+  Future<void> _deleteNotification(NotificationModel notif) async {
+    if (_busyIds.contains(notif.id)) return;
+
     final userId = _auth.currentUser?.uid;
     if (userId == null) return;
 
-    await _firestore
-        .collection('users')
-        .doc(userId)
-        .collection('notifications')
-        .doc(notifId)
-        .delete();
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete notification?'),
+        content: const Text(
+          'This will permanently remove the notification from your Firebase inbox.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete != true) return;
+
+    setState(() => _busyIds.add(notif.id));
+
+    try {
+      final response = await http
+          .delete(
+            Uri.parse(
+              '${BackendConfig.baseUrl}/notifications/$userId/${notif.id}',
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception(_extractErrorMessage(response));
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Notification deleted')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete notification: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busyIds.remove(notif.id));
+      }
+    }
+  }
+
+  String _extractErrorMessage(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final detail = decoded['detail'];
+        if (detail is String && detail.trim().isNotEmpty) {
+          return detail;
+        }
+      }
+    } catch (_) {}
+    return 'HTTP ${response.statusCode}';
   }
 
   Map<String, List<NotificationModel>> _groupByDate(
@@ -123,7 +192,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     final groups = <String, List<NotificationModel>>{};
 
-    for (var notif in notifs) {
+    for (final notif in notifs) {
       final notifDate = notif.createdAt.toDate();
       final notifDay = DateTime(notifDate.year, notifDate.month, notifDate.day);
 
@@ -217,19 +286,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: StreamBuilder<List<NotificationModel>>(
         stream: _notificationsStream,
         builder: (context, snapshot) {
-          // Loading state
           if (snapshot.connectionState == ConnectionState.waiting) {
             return _buildShimmerLoading();
           }
 
-          // Error state
           if (snapshot.hasError) {
             return Center(child: Text('Error: ${snapshot.error}'));
           }
 
           final notifs = snapshot.data ?? [];
-
-          // Empty state
           if (notifs.isEmpty) {
             return _buildEmptyState();
           }
@@ -285,7 +350,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             notif: notif,
             icon: _getNotificationIcon(notif.type),
             isDarkMode: isDarkMode,
-            onDismissed: () => _deleteNotification(notif.id),
+            isBusy: _busyIds.contains(notif.id),
+            onTap: () => _markAsRead(notif),
+            onLongPress: () => _deleteNotification(notif),
           );
         }, childCount: notifs.length),
       ),
@@ -349,135 +416,162 @@ class _NotificationCard extends StatelessWidget {
   final NotificationModel notif;
   final String icon;
   final bool isDarkMode;
-  final VoidCallback onDismissed;
+  final bool isBusy;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   const _NotificationCard({
     required this.notif,
     required this.icon,
     required this.isDarkMode,
-    required this.onDismissed,
+    required this.isBusy,
+    required this.onTap,
+    required this.onLongPress,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Dismissible(
-      key: ValueKey(notif.id),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) => onDismissed(),
-      background: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.red.shade400,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete, color: Colors.white),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: GestureDetector(
+        onTap: isBusy ? null : onTap,
+        onLongPress: isBusy ? null : onLongPress,
         child: AnimatedOpacity(
           duration: const Duration(milliseconds: 300),
           opacity: notif.isRead ? 0.6 : 1.0,
-          child: Container(
-            decoration: BoxDecoration(
-              color: isDarkMode ? const Color(0xFF2C2C2C) : Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
-                  blurRadius: 8,
-                  spreadRadius: 0,
-                  offset: const Offset(0, 2),
+          child: Stack(
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: isDarkMode ? const Color(0xFF2C2C2C) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 8,
+                      spreadRadius: 0,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: Stack(
-              children: [
-                // Unread indicator border
-                if (!notif.isRead)
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border(
-                          left: BorderSide(
-                            color: Colors.blue.shade500,
-                            width: 4,
+                child: Stack(
+                  children: [
+                    if (!notif.isRead)
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border(
+                              left: BorderSide(
+                                color: Colors.blue.shade500,
+                                width: 4,
+                              ),
+                            ),
                           ),
                         ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                              child: Text(
+                                icon,
+                                style: const TextStyle(fontSize: 24),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        notif.title,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              fontWeight: notif.isRead
+                                                  ? FontWeight.w500
+                                                  : FontWeight.bold,
+                                            ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (!notif.isRead)
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        margin: const EdgeInsets.only(left: 8),
+                                        decoration: const BoxDecoration(
+                                          color: Colors.blue,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  notif.body,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: isDarkMode
+                                            ? Colors.grey.shade400
+                                            : Colors.grey.shade700,
+                                      ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  timeago.format(notif.createdAt.toDate()),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: isDarkMode
+                                            ? Colors.grey.shade500
+                                            : Colors.grey.shade500,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isBusy)
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.4),
                       ),
                     ),
                   ),
-                // Card content
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Icon
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Center(
-                          child: Text(
-                            icon,
-                            style: const TextStyle(fontSize: 24),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      // Text content
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              notif.title,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(
-                                    fontWeight: notif.isRead
-                                        ? FontWeight.w500
-                                        : FontWeight.bold,
-                                  ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              notif.body,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: isDarkMode
-                                        ? Colors.grey.shade400
-                                        : Colors.grey.shade700,
-                                  ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              timeago.format(notif.createdAt.toDate()),
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: isDarkMode
-                                        ? Colors.grey.shade500
-                                        : Colors.grey.shade500,
-                                  ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

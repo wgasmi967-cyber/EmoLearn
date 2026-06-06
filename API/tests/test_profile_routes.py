@@ -38,17 +38,21 @@ class FakeCollection:
 
 
 class FakeDb:
-    def __init__(self, doc_ref):
-        self.doc_ref = doc_ref
+    def __init__(self, user_doc_ref, player_doc_ref):
+        self.user_doc_ref = user_doc_ref
+        self.player_doc_ref = player_doc_ref
 
     def collection(self, name):
-        assert name == "users"
-        return FakeCollection(self.doc_ref)
+        if name == "users":
+            return FakeCollection(self.user_doc_ref)
+        if name == "player_states":
+            return FakeCollection(self.player_doc_ref)
+        raise AssertionError(name)
 
 
 @pytest.fixture
 def firebase_mocks(monkeypatch):
-    doc_ref = FakeDocRef(
+    user_doc_ref = FakeDocRef(
         {
             "fullName": "Ada Lovelace",
             "name": "Ada",
@@ -57,8 +61,17 @@ def firebase_mocks(monkeypatch):
             "avatarValue": "girl1",
         }
     )
+    player_doc_ref = FakeDocRef(
+        {
+            "owned_avatar_preset_ids": ["boy1", "boy2", "girl1", "girl2"],
+        }
+    )
     monkeypatch.setattr(profile_routes, "ensure_firebase_app", lambda: None)
-    monkeypatch.setattr(profile_routes, "get_db", lambda: FakeDb(doc_ref))
+    monkeypatch.setattr(
+        profile_routes,
+        "get_db",
+        lambda: FakeDb(user_doc_ref, player_doc_ref),
+    )
     monkeypatch.setattr(
         profile_routes.auth,
         "verify_id_token",
@@ -70,7 +83,7 @@ def firebase_mocks(monkeypatch):
         lambda uid: SimpleNamespace(email="ada@example.com"),
     )
     monkeypatch.setattr(profile_routes.auth, "update_user", lambda uid, password: None)
-    return doc_ref
+    return SimpleNamespace(user_doc_ref=user_doc_ref, player_doc_ref=player_doc_ref)
 
 
 @pytest.mark.asyncio
@@ -94,7 +107,7 @@ async def test_update_profile_writes_expected_fields(firebase_mocks):
         authorization="Bearer valid-token",
     )
 
-    payload, merge = firebase_mocks.writes[-1]
+    payload, merge = firebase_mocks.user_doc_ref.writes[-1]
     assert merge is True
     assert payload["fullName"] == "Grace Hopper"
     assert payload["name"] == "Grace Hopper"
@@ -121,8 +134,8 @@ async def test_update_avatar_writes_preset_and_custom(firebase_mocks):
         authorization="Bearer valid-token",
     )
 
-    preset_payload, _ = firebase_mocks.writes[-2]
-    custom_payload, _ = firebase_mocks.writes[-1]
+    preset_payload, _ = firebase_mocks.user_doc_ref.writes[-2]
+    custom_payload, _ = firebase_mocks.user_doc_ref.writes[-1]
     assert preset_payload["avatarType"] == "preset"
     assert preset_payload["avatarValue"] == "boy1"
     assert custom_payload["avatarType"] == "custom"

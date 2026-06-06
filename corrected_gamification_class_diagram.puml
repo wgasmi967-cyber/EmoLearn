@@ -1,0 +1,235 @@
+@startuml EmoLearn_Gamification_Corrected
+skinparam classAttributeIconSize 0
+skinparam classFontSize 11
+skinparam classBorderColor #2C5F8A
+skinparam packageBackgroundColor #FAFAFA
+skinparam packageBorderColor #2C5F8A
+skinparam linetype ortho
+hide empty methods
+hide empty fields
+
+package "Frontend (Flutter)" #EAF4FB {
+  class HomeScreen <<view>>
+  class NotificationsScreen <<view>> {
+    +_markAsRead(notif)
+    +_deleteNotification(notif)
+  }
+  class NotifCard <<view>>
+  class NotifModel <<model>> {
+    +id
+    +title
+    +body
+    +type
+    +isRead: bool
+    +createdAt
+  }
+  class BadgesScreen <<view>>
+  class LeaderboardScreen <<view>>
+  class Dashboard <<container>>
+
+  class DashboardProvider <<viewmodel>> {
+    +initialize()
+    +load()
+    +refresh()
+  }
+
+  class GamificationProvider <<viewmodel>> {
+    +refreshFromBackend()
+    +startQuizSession(sessionId)
+    +onAnswerSubmitted(isCorrect, questionId)
+    +stopQuizSession()
+  }
+
+  class DashboardApiService <<service>> {
+    +fetchPlayerState(userId)
+    +fetchXpProgress(userId)
+    +fetchPlayerBadges(userId)
+    +fetchStreakInfo(userId)
+    +fetchGlobalLeaderboard(limit)
+    +fetchMonthlyLeaderboard(limit)
+    +fetchAffectHealth()
+    +fetchDashboardSnapshot(userId)
+  }
+
+  class DashboardSnapshot <<model>> {
+    +player: PlayerStateModel
+    +xpProgress: XpProgressModel
+    +badges: BadgeCollectionModel
+    +streak: StreakInfoModel
+    +globalLeaderboard: LeaderboardModel
+    +monthlyLeaderboard: LeaderboardModel
+    +affectHealth: AffectHealthModel
+  }
+
+  class PlayerStateModel <<model>> {
+    +userId
+    +xpTotal
+    +level
+    +xpCurrentLevel
+    +xpNeededNext
+    +currentStreak
+    +longestStreak
+    +lastLoginDate
+    +unlockedBadges
+    +monthlyXp
+  }
+
+  class XpProgressModel <<model>>
+  class BadgeDefinitionModel <<model>>
+  class BadgeCollectionModel <<model>>
+  class StreakInfoModel <<model>>
+  class LeaderboardModel <<model>>
+  class LeaderboardEntryModel <<model>>
+  class AffectHealthModel <<model>>
+  class "player_state_model.dart::PlayerStateModel" as LegacyPlayerStateModel <<model>>
+}
+
+package "Backend (FastAPI)" #FFF3E0 {
+  class "gamification_routes.router" as GamificationRouter <<router module>> {
+    +get_player_state(user_id)
+    +get_xp_progress(user_id)
+    +get_player_badges(user_id)
+    +get_streak_info(user_id)
+    +get_global_leaderboard(limit)
+    +get_monthly_leaderboard(limit)
+    +get_course_leaderboard(course_id, limit)
+    +record_login(user_id)
+    +get_all_badges()
+    +get_store_items()
+  }
+
+  class "notifications.router" as NotificationsRouter <<router module>> {
+    +send_notification(request)
+    +send_bulk(request)
+    +send_topic(request)
+    +mark_notification_read(userId, notificationId)
+    +delete_notification(userId, notificationId)
+    +mark_all_read(userId)
+    +list_notifications(userId, limit, offset)
+  }
+
+  class "affect_router.router" as AffectRouter <<router module>> {
+    +affect_health()
+  }
+
+  class GamificationService <<service>> {
+    +get_player_state(user_id)
+    +award_coins(user_id, amount, reason, event_id)
+    +get_store_items()
+    +purchase_item(user_id, item_id)
+    +equip_item(user_id, item_id)
+    +check_all_badges(state)
+    +on_answer_submitted(user_id, correct, used_hint, question_id, skill)
+    +on_session_completed(user_id, session_ks, duration_minutes, course_id)
+    +on_login(user_id)
+    +on_document_uploaded(user_id)
+    +on_course_completed(user_id, course_id, count_completion)
+    +on_course_joined(user_id, course_id, count_join)
+    +on_flashcard_session_completed(user_id, course_id, known_cards, learning_cards, total_cards_reviewed)
+    +on_speed_round_completed(user_id)
+    +update_study_time(user_id, minutes)
+    +evaluate_emotion_performance(user_id, vector, frames_with_face, dominant_emotion)
+    +get_global_leaderboard(limit)
+    +get_monthly_leaderboard(limit)
+    +get_course_leaderboard(course_id, limit)
+  }
+
+  class PlayerState <<model>> {
+    +user_id
+    +xp_total
+    +level
+    +xp_current_level
+    +xp_needed_next
+    +current_streak
+    +longest_streak
+    +last_login_date
+    +total_study_minutes
+    +unlocked_badges
+    +uploaded_documents_count
+    +completed_courses_count
+    +joined_courses_count
+    +perfect_sessions
+    +speed_rounds_completed
+    +monthly_xp
+    +to_firestore_dict()
+    +from_firestore_dict(data)
+  }
+
+  class BadgeDefinition <<model>>
+  class XPChange <<model>>
+  class LeaderboardEntry <<model>>
+  class LeaderboardResponse <<model>>
+  class SendNotificationRequest <<model>>
+  class BulkNotificationRequest <<model>>
+  class TopicNotificationRequest <<model>>
+  class StoreItem <<model>>
+  class FirebaseFirestore <<external>>
+  class FirebaseMessaging <<external>>
+}
+
+HomeScreen ..> GamificationProvider : uses
+NotificationsScreen ..> NotifModel : streams list
+NotificationsScreen ..> NotifCard : renders cards
+NotificationsScreen ..> NotifModel : click marks read
+NotificationsScreen ..> NotificationsRouter : PATCH/DELETE via backend
+NotifCard ..> NotifModel : shows unread/read state
+NotifCard ..> NotificationsScreen : long press deletes
+BadgesScreen ..> DashboardProvider : uses
+LeaderboardScreen ..> DashboardProvider : uses
+Dashboard ..> DashboardProvider : provides
+DashboardProvider ..> DashboardApiService : uses
+DashboardProvider ..> DashboardSnapshot : exposes
+GamificationProvider ..> DashboardApiService : refreshes state
+GamificationProvider ..> LegacyPlayerStateModel : uses
+
+DashboardSnapshot *-- PlayerStateModel
+DashboardSnapshot *-- XpProgressModel
+DashboardSnapshot *-- BadgeCollectionModel
+DashboardSnapshot *-- StreakInfoModel
+DashboardSnapshot *-- LeaderboardModel : global
+DashboardSnapshot *-- LeaderboardModel : monthly
+DashboardSnapshot *-- AffectHealthModel
+BadgeCollectionModel *-- BadgeDefinitionModel
+LeaderboardModel *-- LeaderboardEntryModel
+
+DashboardApiService ..> GamificationRouter : HTTP
+DashboardApiService ..> AffectRouter : HTTP
+
+GamificationRouter ..> GamificationService : uses
+GamificationRouter ..> PlayerState : response
+GamificationRouter ..> XPChange : response
+GamificationRouter ..> LeaderboardResponse : response
+GamificationRouter ..> StoreItem : response
+
+NotificationsRouter ..> SendNotificationRequest : request
+NotificationsRouter ..> BulkNotificationRequest : request
+NotificationsRouter ..> TopicNotificationRequest : request
+NotificationsRouter ..> FirebaseFirestore : uses directly
+NotificationsRouter ..> FirebaseMessaging : uses directly
+
+GamificationService ..> PlayerState : uses
+GamificationService ..> XPChange : returns
+GamificationService ..> BadgeDefinition : uses
+GamificationService ..> LeaderboardResponse : returns
+LeaderboardResponse *-- LeaderboardEntry
+
+note right of NotificationsRouter
+No dependency on GamificationService.
+Uses Firestore and Firebase Admin Messaging directly.
+end note
+
+note right of NotificationsScreen
+Implemented notification behavior:
+- notifications stay unread until clicked
+- click marks one notification as read
+- read cards fade to grey/low-opacity state
+- long press triggers backend delete request
+- backend deletes the Firestore document completely
+end note
+
+note bottom of LegacyPlayerStateModel
+Separate Flutter model used by GamificationProvider.
+It is different from dashboard_models.dart::PlayerStateModel.
+end note
+
+@enduml

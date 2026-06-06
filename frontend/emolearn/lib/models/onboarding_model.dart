@@ -129,7 +129,7 @@ class OnboardingConstants {
   static const List<String> learningStyleDescriptions = [
     'Short lessons under 5 min',
     'Detailed long-form content',
-    'Quizzes and games only',
+    'Assignments and games only',
     'Surprise me!',
   ];
 

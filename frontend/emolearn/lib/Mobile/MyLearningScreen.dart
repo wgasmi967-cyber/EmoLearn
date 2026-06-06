@@ -228,7 +228,7 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Start a quiz, flashcard session, or read a summary to track your progress',
+              'Start an assignment, a flashcard session, or read a summary to track your progress',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 13,
@@ -302,7 +302,7 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Answer 10 quiz questions in a course to mark it completed.',
+              'Answer 10 assignment questions in a course to mark it completed.',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 13,
@@ -414,8 +414,8 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.start,
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
@@ -456,7 +456,6 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -482,7 +481,10 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Expanded(
                       child: ClipRRect(
@@ -527,16 +529,22 @@ class _MyLearningScreenState extends State<MyLearningScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _pill(const Color(0xFF6C63FF), '🧩 Quiz'),
-                    const SizedBox(width: 8),
+                    _pill(const Color(0xFF6C63FF), '🧩 Assignment'),
                     _pill(const Color(0xFF43E6C5), '🃏 Cards'),
-                    const SizedBox(width: 8),
                     _pill(const Color(0xFFF59E0B), '📋 Summary'),
-                    const Spacer(),
                     IconButton(
                       tooltip: 'Remove from My Learning',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 40,
+                        height: 40,
+                      ),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => _deleteCourse(
                         userId,
                         (data['courseId'] ?? '').toString(),

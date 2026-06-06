@@ -105,7 +105,7 @@ class TestLoginStreakIntegration:
         service = GamificationService()
 
         state = PlayerState(user_id="test_user")
-        state.last_login_date = (date.today() - timedelta(days=6)).isoformat()
+        state.last_login_date = (date.today() - timedelta(days=1)).isoformat()
         state.current_streak = 6
         state.longest_streak = 6
 
@@ -125,7 +125,7 @@ class TestLoginStreakIntegration:
         service = GamificationService()
 
         state = PlayerState(user_id="test_user")
-        state.last_login_date = (date.today() - timedelta(days=2)).isoformat()
+        state.last_login_date = (date.today() - timedelta(days=1)).isoformat()
         state.current_streak = 2
 
         service._get_player_ref = MagicMock(return_value=create_mock_player_ref(state))
@@ -409,6 +409,7 @@ class TestMultipleBadgeUnlocks:
         service = GamificationService()
 
         state = PlayerState(user_id="test_user")
+        state.last_login_date = (date.today() - timedelta(days=1)).isoformat()
         state.current_streak = 29
         state.total_study_minutes = 599
         state.perfect_sessions = 4
