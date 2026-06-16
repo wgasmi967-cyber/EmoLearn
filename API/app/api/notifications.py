@@ -105,7 +105,12 @@ async def _create_and_send(
                     ),
                 )
 
-                send_fn = getattr(messaging, "send_multicast", None) or messaging.send_each_for_multicast
+                # Prefer send_each_for_multicast: send_multicast uses the legacy
+                # FCM /batch endpoint which Google removed (returns 404).
+                send_fn = (
+                    getattr(messaging, "send_each_for_multicast", None)
+                    or messaging.send_multicast
+                )
                 return send_fn(message)
 
             try:

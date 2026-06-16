@@ -116,6 +116,23 @@ def _load_favorite_keys(user_id: str) -> list[str]:
     return [doc.id for doc in favorites]
 
 
+def _load_favorite_courses(user_id: str) -> list[dict[str, Any]]:
+    favorites = (
+        get_db()
+        .collection("users")
+        .document(user_id)
+        .collection("Favorite_Courses")
+        .order_by("saved_at", direction=firestore.Query.DESCENDING)
+        .stream()
+    )
+    courses: list[dict[str, Any]] = []
+    for doc in favorites:
+        data = _doc_data(doc)
+        if data:
+            courses.append({**data, "docId": doc.id})
+    return courses
+
+
 @router.get("/{user_id}", status_code=status.HTTP_200_OK)
 async def get_home_snapshot(
     user_id: str,
@@ -140,6 +157,67 @@ async def get_favorites(
 ) -> dict[str, Any]:
     _require_user(user_id, authorization)
     return {"favoriteCourseKeys": _load_favorite_keys(user_id)}
+
+
+@router.get("/{user_id}/favorites/details", status_code=status.HTTP_200_OK)
+async def get_favorite_courses(
+    user_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_user(user_id, authorization)
+    courses = _load_favorite_courses(user_id)
+    return {
+        "favoriteCourses": courses,
+        "favoriteCourseKeys": [doc["docId"] for doc in courses],
+    }
+
+
+class RecentCourseRequest(BaseModel):
+    course_id: str = Field(default="", alias="courseId")
+    source_doc_id: str = Field(default="", alias="sourceDocId")
+    course_title: str = Field(default="Untitled course", alias="courseTitle")
+    course_instructor: str = Field(
+        default="Unknown instructor",
+        alias="courseInstructor",
+    )
+    course_description: str = Field(default="", alias="courseDescription")
+    course_details: list[Any] = Field(default_factory=list, alias="courseDetails")
+    starter_questions: list[Any] = Field(
+        default_factory=list,
+        alias="starterQuestions",
+    )
+    category: str = Field(default="", alias="category")
+    extracted_at: str = Field(default="", alias="extractedAt")
+
+    class Config:
+        populate_by_name = True
+
+
+@router.put("/{user_id}/recent", status_code=status.HTTP_200_OK)
+async def set_recent_course(
+    user_id: str,
+    request: RecentCourseRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_user(user_id, authorization)
+    source_doc_id = request.source_doc_id or request.course_id
+    recent = {
+        "course_id": request.course_id or source_doc_id,
+        "source_doc_id": source_doc_id,
+        "course_title": request.course_title or "Untitled course",
+        "course_instructor": request.course_instructor or "Unknown instructor",
+        "course_description": request.course_description,
+        "course_details": request.course_details,
+        "starter_questions": request.starter_questions,
+        "category": request.category,
+        "extracted_at": request.extracted_at,
+        "saved_at": firestore.SERVER_TIMESTAMP,
+    }
+    get_db().collection("users").document(user_id).set(
+        {"Recent_Course": recent},
+        merge=True,
+    )
+    return {"status": "ok"}
 
 
 @router.put("/{user_id}/favorites/{course_key}", status_code=status.HTTP_200_OK)

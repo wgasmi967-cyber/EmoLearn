@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -75,13 +77,25 @@ class _OnboardingGateState extends State<OnboardingGate> {
 
             return OnboardingScreen(
               onOnboardingComplete: () async {
+                final scaffoldMessenger = ScaffoldMessenger.of(context);
                 try {
-                  await onboardingProvider.saveToFirebase();
+                  await onboardingProvider.completeLocally();
                   if (!mounted) return;
                   setState(() {});
+                  unawaited(
+                    onboardingProvider.saveToFirebase().catchError((_) {
+                      scaffoldMessenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Onboarding was completed locally. Cloud sync will retry when your connection is available.',
+                          ),
+                        ),
+                      );
+                    }),
+                  );
                 } catch (_) {
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  scaffoldMessenger.showSnackBar(
                     const SnackBar(
                       content: Text(
                         'Could not finish onboarding. Please check your connection and try again.',

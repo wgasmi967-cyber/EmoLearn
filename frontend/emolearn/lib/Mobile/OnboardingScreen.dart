@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/onboarding_provider.dart';
-import '../../models/onboarding_model.dart';
 import 'Component/AppThemeProvider.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step1_welcome.dart';
 import 'package:emolearn/Mobile/Onboarding/onboarding_step4_categories.dart';
@@ -93,7 +92,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   Widget build(BuildContext context) {
     final themeProvider = Provider.of<AppThemeProvider>(context);
-    final screenHeight = MediaQuery.of(context).size.height;
     final screenWidth = MediaQuery.of(context).size.width;
 
     return Theme(
@@ -117,8 +115,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       height: 4,
                       decoration: BoxDecoration(
                         color: themeProvider.isDarkMode
-                            ? Colors.white.withOpacity(0.1)
-                            : Colors.grey.withOpacity(0.2),
+                            ? Colors.white.withValues(alpha: 0.1)
+                            : Colors.grey.withValues(alpha: 0.2),
                       ),
                       child: FractionallySizedBox(
                         widthFactor: (provider.currentStep == 1)
@@ -157,7 +155,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             child: Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.1),
+                                color: Colors.white.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Icon(

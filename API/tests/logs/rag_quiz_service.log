@@ -1,0 +1,66 @@
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | WARNING  | app.rag.chunker:chunk_text:80 | Empty text received for document doc_001
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | WARNING  | app.rag.chunker:chunk_text:80 | Empty text received for document doc_001
+2026-06-08 04:50:44 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 04:50:44 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 1 chunks created from 12 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | WARNING  | app.rag.chunker:chunk_text:80 | Empty text received for document doc_001
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | WARNING  | app.rag.chunker:chunk_text:80 | Empty text received for document doc_001
+2026-06-08 05:09:48 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:09:48 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 1 chunks created from 12 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 4 chunks created from 7920 characters
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | WARNING  | app.rag.chunker:chunk_text:80 | Empty text received for document doc_001
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | WARNING  | app.rag.chunker:chunk_text:80 | Empty text received for document doc_001
+2026-06-08 05:10:21 | DEBUG    | app.rag.chunker:__init__:56 | DocumentChunker initialized | chunk_size=600 tokens | overlap=100 tokens
+2026-06-08 05:10:21 | INFO     | app.rag.chunker:chunk_text:100 | Chunking complete | document_id=doc_001 | 1 chunks created from 12 characters

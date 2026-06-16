@@ -7,12 +7,15 @@ import 'emotion_detection_service.dart';
 class EmotionService {
   static final EmotionDetectionService _detector =
       EmotionDetectionService.instance;
-  static void startSession({
+  /// Opens the camera for a 5-second emotion capture, posts the aggregated
+  /// result to the backend, and returns it. Returns `null` when the capture
+  /// cannot run (missing user/session/question id).
+  static Future<EmotionSessionResult?> startSession({
     required String sessionId,
     required String questionId,
     required String trigger,
     String? userId,
-  }) {
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
     final resolvedUserId = (userId ?? user?.uid ?? '').trim();
     final resolvedSessionId = sessionId.trim();
@@ -20,10 +23,10 @@ class EmotionService {
     if (resolvedUserId.isEmpty ||
         resolvedSessionId.isEmpty ||
         resolvedQuestionId.isEmpty) {
-      return;
+      return null;
     }
 
-    _detector.startSession(
+    return _detector.runSessionAndGetResult(
       userId: resolvedUserId,
       sessionId: resolvedSessionId,
       questionId: resolvedQuestionId,

@@ -205,6 +205,24 @@ class OnboardingProvider extends ChangeNotifier {
     await prefs.setString(_dataKey(uid), jsonEncode(_data.toJson()));
   }
 
+  Future<void> completeLocally() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw 'User not authenticated';
+    }
+
+    final completedData = _data.copyWith(
+      onboardingCompleted: true,
+      completedAt: DateTime.now(),
+    );
+
+    _data = completedData;
+    await _saveLocalForUser(user.uid);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_completeKey(user.uid), true);
+    notifyListeners();
+  }
+
   // Save to Firebase
   Future<void> saveToFirebase() async {
     try {
@@ -215,7 +233,7 @@ class OnboardingProvider extends ChangeNotifier {
 
       final completedData = _data.copyWith(
         onboardingCompleted: true,
-        completedAt: DateTime.now(),
+        completedAt: _data.completedAt ?? DateTime.now(),
       );
 
       await FirebaseFirestore.instance

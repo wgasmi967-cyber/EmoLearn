@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -20,6 +19,8 @@ import 'package:emolearn/services/backend_config.dart';
 import 'package:emolearn/services/my_learning_service.dart';
 import 'package:emolearn/services/course_summary_service.dart';
 import 'package:emolearn/services/course_flashcard_service.dart';
+import 'package:emolearn/services/course_catalog_service.dart';
+import 'package:emolearn/services/home_service.dart';
 
 enum _SummaryButtonState { idle, loading, loaded, error }
 
@@ -50,6 +51,7 @@ class _FirebaseCourseDetailScreenState
 
   bool _startingSession = false;
   bool _favoriteBusy = false;
+  bool _isFavorite = false;
   _SummaryButtonState _summaryButtonState = _SummaryButtonState.idle;
   _FlashcardButtonState _flashcardButtonState = _FlashcardButtonState.idle;
   Map<String, dynamic>? _sessionData;
@@ -91,6 +93,7 @@ class _FirebaseCourseDetailScreenState
   void initState() {
     super.initState();
     _topicsFuture = _loadCourseTopics();
+    unawaited(_loadFavoriteState());
     unawaited(
       _incrementCourseVisitors().catchError((e) {
         debugPrint('Error incrementing visitors: $e');
@@ -115,12 +118,7 @@ class _FirebaseCourseDetailScreenState
     if (sourceDocId.isEmpty) return const [];
 
     try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection('courses')
-          .doc(sourceDocId)
-          .get()
-          .timeout(_firestoreBestEffortTimeout);
-      final data = snapshot.data();
+      final data = await CourseCatalogService.instance.fetchCourse(sourceDocId);
       if (data == null) return const [];
 
       final topics = data['course_details'];
@@ -144,12 +142,15 @@ class _FirebaseCourseDetailScreenState
     super.dispose();
   }
 
-  DocumentReference<Map<String, dynamic>> _favoriteDocRef(String uid) {
-    return FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('Favorite_Courses')
-        .doc(_courseKey);
+  Future<void> _loadFavoriteState() async {
+    if (FirebaseAuth.instance.currentUser == null) return;
+    try {
+      final keys = await HomeService.instance.fetchFavoriteKeys();
+      if (!mounted) return;
+      setState(() => _isFavorite = keys.contains(_courseKey));
+    } catch (e) {
+      debugPrint('Error loading favorite state: $e');
+    }
   }
 
   Future<void> _toggleFavorite(bool isFavoriteNow) async {
@@ -164,31 +165,17 @@ class _FirebaseCourseDetailScreenState
     }
 
     setState(() => _favoriteBusy = true);
-    final docRef = _favoriteDocRef(currentUser.uid);
 
     try {
-      if (isFavoriteNow) {
-        await docRef.delete();
-      } else {
-        await docRef.set({
-          'course_id': _value('course_id', fallback: widget.docId),
-          'source_doc_id': widget.docId,
-          'course_title': _value(
-            'course_title',
-            fallback: _value('title', fallback: 'Untitled course'),
-          ),
-          'course_instructor': _value(
-            'course_instructor',
-            fallback: 'Unknown instructor',
-          ),
-          'course_description': _value('course_description', fallback: ''),
-          'course_details': _courseDetails,
-          'starter_questions': _list('starter_questions'),
-          'category': courseCategoryKey(widget.courseData),
-          'extracted_at': _value('extracted_at'),
-          'saved_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
+      final nextKeys = isFavoriteNow
+          ? await HomeService.instance.deleteFavorite(_courseKey)
+          : await HomeService.instance.addFavorite(
+              courseKey: _courseKey,
+              courseData: widget.courseData,
+              sourceDocId: widget.docId,
+            );
+      if (!mounted) return;
+      setState(() => _isFavorite = nextKeys.contains(_courseKey));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -245,62 +232,23 @@ class _FirebaseCourseDetailScreenState
     required String uid,
     required String courseId,
   }) async {
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .set({
-          'Recent_Course': {
-            'course_id': courseId,
-            'source_doc_id': widget.docId,
-            'course_title': _value(
-              'course_title',
-              fallback: _value('title', fallback: 'Untitled course'),
-            ),
-            'course_instructor': _value(
-              'course_instructor',
-              fallback: 'Unknown instructor',
-            ),
-            'course_description': _value('course_description', fallback: ''),
-            'course_details': _courseDetails,
-            'starter_questions': _list('starter_questions'),
-            'category': courseCategoryKey(widget.courseData),
-            'extracted_at': _value('extracted_at'),
-            'saved_at': FieldValue.serverTimestamp(),
-          },
-        }, SetOptions(merge: true))
+    await HomeService.instance
+        .saveRecentCourse(
+          courseData: widget.courseData,
+          sourceDocId: widget.docId,
+        )
         .timeout(_firestoreBestEffortTimeout);
   }
 
   Future<void> _incrementCourseVisitors() async {
-    await FirebaseFirestore.instance
-        .collection('courses')
-        .doc(widget.docId)
-        .set({
-          'visitors_count': FieldValue.increment(1),
-        }, SetOptions(merge: true))
+    await CourseCatalogService.instance
+        .incrementVisitors(widget.docId)
         .timeout(_firestoreBestEffortTimeout);
   }
 
   Future<void> _incrementCourseLearnersOnce({required String userId}) async {
-    final learnerRef = FirebaseFirestore.instance
-        .collection('courses')
-        .doc(widget.docId)
-        .collection('learners')
-        .doc(userId);
-
-    await FirebaseFirestore.instance
-        .runTransaction((transaction) async {
-          final snapshot = await transaction.get(learnerRef);
-          if (snapshot.exists) return;
-          transaction.set(learnerRef, {
-            'started_at': FieldValue.serverTimestamp(),
-          });
-          transaction.set(
-            FirebaseFirestore.instance.collection('courses').doc(widget.docId),
-            {'learners_count': FieldValue.increment(1)},
-            SetOptions(merge: true),
-          );
-        })
+    await CourseCatalogService.instance
+        .incrementLearners(courseId: widget.docId, userId: userId)
         .timeout(_firestoreBestEffortTimeout);
   }
 
@@ -786,29 +734,23 @@ class _FirebaseCourseDetailScreenState
                 );
               }
 
-              return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                stream: _favoriteDocRef(currentUser.uid).snapshots(),
-                builder: (context, snapshot) {
-                  final isFavorite = snapshot.data?.exists == true;
-                  return IconButton(
-                    tooltip: 'Favorite',
-                    onPressed: _favoriteBusy
-                        ? null
-                        : () => _toggleFavorite(isFavorite),
-                    icon: _favoriteBusy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            isFavorite ? Icons.favorite : Icons.favorite_border,
-                            color: isFavorite
-                                ? Colors.redAccent
-                                : Colors.black87,
-                          ),
-                  );
-                },
+              return IconButton(
+                tooltip: 'Favorite',
+                onPressed: _favoriteBusy
+                    ? null
+                    : () => _toggleFavorite(_isFavorite),
+                icon: _favoriteBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        _isFavorite ? Icons.favorite : Icons.favorite_border,
+                        color: _isFavorite
+                            ? Colors.redAccent
+                            : Colors.black87,
+                      ),
               );
             },
           ),

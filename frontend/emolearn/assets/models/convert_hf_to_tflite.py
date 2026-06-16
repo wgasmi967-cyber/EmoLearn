@@ -1,47 +1,101 @@
-import argparse
+"""Convert dima806/facial_emotions_image_detection (PyTorch ViT, Hugging Face)
+into a TensorFlow Lite model the Flutter app can run.
+
+Pipeline (Windows-friendly, no ai-edge-torch / no WSL needed):
+    PyTorch  --torch.onnx-->  ONNX  --onnx2tf-->  TFLite (float32, NHWC)
+
+Output: emotion_vit_int8.tflite  (the Dart code auto-detects float32 vs int8,
+so a float32 model works and is far more reliable for a ViT.)
+
+The exported TFLite takes NHWC input [1, 224, 224, 3] with pixels normalized to
+[-1, 1] (mean=0.5, std=0.5) -- exactly what the Flutter app feeds. onnx2tf
+auto-converts the ONNX NCHW layout to NHWC.
+
+Label order (must match emotion_labels.txt):
+    0 sad, 1 disgust, 2 angry, 3 neutral, 4 fear, 5 surprise, 6 happy
+
+USAGE
+-----
+    pip install -U onnx2tf tensorflow onnx onnxruntime onnxsim onnx_graphsurgeon sng4onnx
+    python convert_hf_to_tflite.py
+"""
+
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+
+import torch
+from transformers import AutoModelForImageClassification
+
+MODEL_ID = "dima806/facial_emotions_image_detection"
+HERE = Path(__file__).resolve().parent
+ONNX_PATH = HERE / "emotion_vit.onnx"
+TF_OUT_DIR = HERE / "_onnx2tf_out"
+FINAL_TFLITE = HERE / "emotion_vit_int8.tflite"
+INPUT_SIZE = 224
+
+
+class LogitsOnly(torch.nn.Module):
+    """HF returns an object; ONNX export needs a plain tensor -> return logits."""
+
+    def __init__(self, model: torch.nn.Module) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
+        return self.model(pixel_values=pixel_values).logits
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Convert trpakov/vit-face-expression -> ONNX -> int8 TFLite"
-    )
-    parser.add_argument(
-        "--model-id",
-        default="trpakov/vit-face-expression",
-        help="Hugging Face model id",
-    )
-    parser.add_argument(
-        "--out-dir",
-        default=".",
-        help="Output directory for ONNX and TFLite files",
-    )
-    args = parser.parse_args()
+    print(f"Loading {MODEL_ID} ...")
+    hf_model = AutoModelForImageClassification.from_pretrained(MODEL_ID).eval()
+    print("Model label order (index -> label):")
+    for idx in sorted(hf_model.config.id2label):
+        print(f"  {idx}: {hf_model.config.id2label[idx]}")
 
-    out_dir = Path(args.out_dir).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
+    wrapped = LogitsOnly(hf_model).eval()
 
-    print("1) Install conversion dependencies:")
-    print(
-        "   pip install torch transformers optimum onnx onnxruntime tf2onnx tensorflow"
+    # NCHW dummy input; onnx2tf converts the layout to NHWC for TFLite.
+    dummy = torch.zeros(1, 3, INPUT_SIZE, INPUT_SIZE)
+
+    print(f"Exporting ONNX -> {ONNX_PATH.name} ...")
+    torch.onnx.export(
+        wrapped,
+        (dummy,),
+        str(ONNX_PATH),
+        input_names=["pixel_values"],
+        output_names=["logits"],
+        opset_version=17,
+        dynamic_axes=None,  # fixed batch=1 for a static, delegate-friendly graph
     )
-    print("2) Export to ONNX (example):")
-    print(
-        f"   python -m optimum.exporters.onnx --model {args.model_id} --task image-classification {out_dir / 'onnx_export'}"
+
+    print("Converting ONNX -> TFLite via onnx2tf ...")
+    if TF_OUT_DIR.exists():
+        shutil.rmtree(TF_OUT_DIR)
+    subprocess.run(
+        [
+            sys.executable, "-m", "onnx2tf",
+            "-i", str(ONNX_PATH),
+            "-o", str(TF_OUT_DIR),
+            "-osd",            # output signaturedefs
+            "-cotof",          # check accuracy vs onnx (float)
+        ],
+        check=True,
     )
-    print("3) Convert ONNX to TensorFlow SavedModel (example):")
-    print(
-        f"   python -m tf2onnx.convert --opset 13 --onnx {out_dir / 'onnx_export' / 'model.onnx'} --output {out_dir / 'model_tf.pb'}"
+
+    # onnx2tf writes several variants; prefer the plain float32 one.
+    candidates = sorted(TF_OUT_DIR.glob("*_float32.tflite")) or sorted(
+        TF_OUT_DIR.glob("*.tflite")
     )
-    print("4) Convert to int8 TFLite using representative dataset in TensorFlow:")
-    print("   - Use tf.lite.TFLiteConverter")
-    print("   - Set converter.optimizations = [tf.lite.Optimize.DEFAULT]")
-    print("   - Provide representative_dataset for int8 calibration")
-    print("   - Save final model as emotion_vit_int8.tflite")
-    print()
-    print(
-        f"Expected destination: {out_dir / 'emotion_vit_int8.tflite'}"
-    )
+    if not candidates:
+        raise SystemExit("onnx2tf produced no .tflite file; check its output above.")
+    chosen = candidates[0]
+    shutil.copyfile(chosen, FINAL_TFLITE)
+
+    print(f"\nDone -> {FINAL_TFLITE}  (from {chosen.name})")
+    print("Verify emotion_labels.txt order matches the list printed above, then:")
+    print("  cd ../../ && flutter clean && flutter pub get && flutter run")
 
 
 if __name__ == "__main__":

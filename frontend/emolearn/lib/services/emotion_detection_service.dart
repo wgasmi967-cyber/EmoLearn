@@ -60,8 +60,15 @@ class EmotionDetectionService {
 
   static const int _sessionDurationSeconds = 5;
   static const int _modelInputSize = 224;
-  static const double _confidenceThreshold = 0.4;
+  // 7-class on-device FER rarely exceeds ~0.4 on phone selfies; 0.25 keeps
+  // real predictions while still dropping near-random frames.
+  static const double _confidenceThreshold = 0.25;
   static const double _minimumFaceSizePx = 80.0;
+  // Capture crops cheaply during the 5s window, then classify after the camera
+  // closes. _maxStoredCrops bounds memory; _maxInferenceCrops bounds the
+  // post-capture wait (each inference is ~2s on the float32 model).
+  static const int _maxStoredCrops = 40;
+  static const int _maxInferenceCrops = 10;
   static const String _modelAssetPath = 'assets/models/emotion_vit_int8.tflite';
   static const String _labelsAssetPath = 'assets/models/emotion_labels.txt';
   static const String triggerQuestionShown = 'question_shown';
@@ -75,17 +82,21 @@ class EmotionDetectionService {
   Stream<String> get logs => _logController.stream;
 
   Interpreter? _interpreter;
+  IsolateInterpreter? _isolateInterpreter; // runs inference off the UI isolate
   List<String> _labels = const [];
   CameraController? _cameraController;
   FaceDetector? _faceDetector;
   bool _modelLoaded = false;
   Completer<void>? _completer;
-  int _consecutiveNoFaceCount = 0;
 
   bool _sessionRunning = false;
   bool _processingFrame = false;
   bool _isStopping = false;
   EmotionSessionResult? _lastResult;
+  // Incremented for every capture so a stale capture's cleanup cannot stop a
+  // newer one (happens when the user answers before the question-shown capture
+  // finishes its 5 seconds).
+  int _sessionGeneration = 0;
 
   bool get isSessionRunning => _sessionRunning;
   EmotionSessionResult? get lastResult => _lastResult;
@@ -112,11 +123,8 @@ class EmotionDetectionService {
     required String questionId,
     required String trigger,
   }) async {
-    // Stop any existing session first
-    await stopCurrentSession();
-
     unawaited(
-      captureAndSendResult(
+      runSessionAndGetResult(
         userId: userId,
         sessionId: sessionId,
         questionId: questionId,
@@ -125,19 +133,50 @@ class EmotionDetectionService {
     );
   }
 
+  /// Runs a full 5-second capture and returns the aggregated result once the
+  /// camera closes. Stops any in-flight capture first so the latest trigger
+  /// (e.g. result-shown right after question-shown) always wins.
+  Future<EmotionSessionResult> runSessionAndGetResult({
+    required String userId,
+    required String sessionId,
+    required String questionId,
+    required String trigger,
+  }) async {
+    await stopCurrentSession();
+    return captureAndSendResult(
+      userId: userId,
+      sessionId: sessionId,
+      questionId: questionId,
+      trigger: trigger,
+    );
+  }
+
   Future<void> _ensureInitialized() async {
+    // Fast mode + no landmarks/classification: we only use the bounding box,
+    // so this maximizes frames-per-second (more emotion samples in 5s).
     _faceDetector ??= FaceDetector(
       options: FaceDetectorOptions(
-        performanceMode: FaceDetectorMode.accurate,
-        enableLandmarks: true,
-        enableClassification: true,
+        performanceMode: FaceDetectorMode.fast,
+        enableLandmarks: false,
+        enableClassification: false,
         minFaceSize: 0.1,
       ),
     );
 
     if (_interpreter == null && !_modelLoaded) {
       try {
-        _interpreter = await Interpreter.fromAsset(_modelAssetPath);
+        // Multi-threaded inference so the (heavy float32 ViT) runs faster and
+        // more frames complete within the 5s window.
+        final options = InterpreterOptions()..threads = 4;
+        _interpreter = await Interpreter.fromAsset(
+          _modelAssetPath,
+          options: options,
+        );
+        // Run the heavy ViT on a background isolate so batch inference after a
+        // capture doesn't freeze the UI.
+        _isolateInterpreter = await IsolateInterpreter.create(
+          address: _interpreter!.address,
+        );
         _modelLoaded = true;
         _log('TFLite model loaded from $_modelAssetPath');
       } catch (e) {
@@ -146,6 +185,7 @@ class EmotionDetectionService {
         );
         _modelLoaded = false;
         _interpreter = null;
+        _isolateInterpreter = null;
       }
     }
 
@@ -177,20 +217,29 @@ class EmotionDetectionService {
     required String trigger,
     Duration duration = const Duration(seconds: _sessionDurationSeconds),
   }) async {
+    final int myGeneration = ++_sessionGeneration;
     _lastResult = null; // Reset last result for new session
     _sessionRunning = true;
     _processingFrame = false;
     _isStopping = false;
-    _consecutiveNoFaceCount = 0;
 
     final counts = <String, int>{'happy': 0, 'neutral': 0, 'frustrated': 0};
     int framesWithFace = 0;
     int totalFramesProcessed = 0;
 
     try {
-      final permission = await Permission.camera.status;
+      // Request the permission if it has not been granted yet, instead of only
+      // checking status. This self-heals the case where the OS dialog was never
+      // actually shown (e.g. CAMERA missing from the manifest on a prior build).
+      var permission = await Permission.camera.status;
       if (!permission.isGranted) {
-        _log('Camera permission not granted; sending noFaceDetected result.');
+        permission = await Permission.camera.request();
+      }
+      if (!permission.isGranted) {
+        _log(
+          'Camera permission not granted (status=$permission); '
+          'sending noFaceDetected result.',
+        );
         final result = EmotionSessionResult(
           vector: const {'happy': 0.0, 'neutral': 0.0, 'frustrated': 0.0},
           dominantEmotion: 'neutral',
@@ -252,6 +301,11 @@ class EmotionDetectionService {
       _completer = Completer<void>();
       final endAt = DateTime.now().add(duration);
 
+      // During the 5s window we only do the CHEAP work (face detect + crop
+      // extraction) and stash the crops. Inference runs afterwards so no frame
+      // is dropped while the (slow) model is busy.
+      final List<Float32List> crops = <Float32List>[];
+
       await _cameraController!.startImageStream((CameraImage image) async {
         if (!_sessionRunning || _isStopping) return;
 
@@ -264,7 +318,7 @@ class EmotionDetectionService {
           return;
         }
 
-        if (_processingFrame) return;
+        if (_processingFrame || crops.length >= _maxStoredCrops) return;
 
         _processingFrame = true;
         try {
@@ -276,16 +330,9 @@ class EmotionDetectionService {
           if (!_sessionRunning || _isStopping) return;
 
           if (faces.isEmpty) {
-            _consecutiveNoFaceCount++;
-            if (_consecutiveNoFaceCount % 10 == 0) {
-              _log(
-                'DEBUG_FACE: No face detected for $_consecutiveNoFaceCount frames',
-              );
-            }
             return;
           }
 
-          _consecutiveNoFaceCount = 0;
           final Face? targetFace = _pickLargestFace(faces);
           if (targetFace == null) return;
 
@@ -295,19 +342,30 @@ class EmotionDetectionService {
             return;
           }
 
-          final emotion = _runEmotionInference(image, faceBox);
-          if (emotion == null) return;
-
-          counts[emotion] = (counts[emotion] ?? 0) + 1;
-          framesWithFace += 1;
+          final tensor = _extractNormalizedFaceTensor(image, faceBox);
+          if (tensor != null) crops.add(tensor);
         } catch (e) {
-          _log('Frame processing error: $e');
+          _log('Frame capture error: $e');
         } finally {
           _processingFrame = false;
         }
       });
 
       await _completer!.future;
+
+      // Camera done: close it, then classify all collected crops at leisure.
+      await stopCurrentSession();
+      final selected = _subsampleCrops(crops, _maxInferenceCrops);
+      _log(
+        'CAPTURE done: ${crops.length} face crops collected, '
+        'classifying ${selected.length} (post-capture)...',
+      );
+      for (final tensor in selected) {
+        final emotion = await _classifyTensor(tensor);
+        if (emotion == null) continue;
+        counts[emotion] = (counts[emotion] ?? 0) + 1;
+        framesWithFace += 1;
+      }
 
       final result = _buildResult(
         counts: counts,
@@ -341,7 +399,11 @@ class EmotionDetectionService {
       );
       return result;
     } finally {
-      await stopCurrentSession();
+      // Only clean up if a newer capture hasn't taken over in the meantime,
+      // otherwise this stale capture would tear down the active camera session.
+      if (myGeneration == _sessionGeneration) {
+        await stopCurrentSession();
+      }
     }
   }
 
@@ -414,12 +476,9 @@ class EmotionDetectionService {
     try {
       final inputImage = _toInputImage(image, sensorOrientation);
       if (inputImage == null) {
-        _log('DEBUG_FACE: InputImage conversion failed');
         return const [];
       }
-      final faces = await _faceDetector!.processImage(inputImage);
-      _log('DEBUG_FACE: Detected ${faces.length} faces');
-      return faces;
+      return await _faceDetector!.processImage(inputImage);
     } catch (e) {
       _log('DEBUG_FACE: processImage error: $e');
       return const [];
@@ -484,10 +543,6 @@ class EmotionDetectionService {
     final numPixels = width * height;
     final nv21 = Uint8List(numPixels + (numPixels ~/ 2));
 
-    _log(
-      'DEBUG_CONVERT: Width=$width, Height=$height, YStride=${yPlane.bytesPerRow}, UVStride=${uPlane.bytesPerRow}',
-    );
-
     // Y plane
     int pos = 0;
     if (yPlane.bytesPerRow == width) {
@@ -547,14 +602,39 @@ class EmotionDetectionService {
     return best;
   }
 
-  String? _runEmotionInference(CameraImage image, Rect faceBox) {
-    if (_interpreter == null || !_modelLoaded) {
-      return 'neutral';
-    }
+  // Evenly pick at most [max] crops spread across the captured window so the
+  // sample represents the whole 5s, not just the first frames.
+  List<Float32List> _subsampleCrops(List<Float32List> crops, int max) {
+    if (crops.length <= max) return crops;
+    final step = crops.length / max;
+    return List<Float32List>.generate(
+      max,
+      (i) => crops[(i * step).floor().clamp(0, crops.length - 1)],
+    );
+  }
 
-    final tensorValues = _extractNormalizedFaceTensor(image, faceBox);
-    if (tensorValues == null) {
-      return null;
+  List<double> _softmax(List<double> logits) {
+    if (logits.isEmpty) return logits;
+    double maxLogit = logits.first;
+    for (final v in logits) {
+      if (v > maxLogit) maxLogit = v;
+    }
+    final exps = logits.map((e) => exp(e - maxLogit)).toList();
+    double sum = 0;
+    for (final v in exps) {
+      sum += v;
+    }
+    if (sum == 0) return logits;
+    return exps.map((e) => e / sum).toList(growable: false);
+  }
+
+  // Runs the model on an already-extracted, normalized face crop. Kept separate
+  // from frame capture so crops can be collected cheaply during the 5s window
+  // and classified afterwards (batch inference) without dropping frames.
+  Future<String?> _classifyTensor(Float32List tensorValues) async {
+    if (_interpreter == null || !_modelLoaded || _isolateInterpreter == null) {
+      _log('INFER: model NOT loaded -> fallback neutral');
+      return 'neutral';
     }
 
     final inputTensor = _interpreter!.getInputTensor(0);
@@ -582,7 +662,7 @@ class EmotionDetectionService {
       );
 
       final output = List.generate(1, (_) => List.filled(outputLength, 0.0));
-      _interpreter!.run(input, output);
+      await _isolateInterpreter!.run(input, output);
       outputScores = output.first
           .map((e) => (e as num).toDouble())
           .toList(growable: false);
@@ -607,7 +687,7 @@ class EmotionDetectionService {
         3,
       );
       final output = _reshapeInt8To2D(Int8List(outputLength), 1, outputLength);
-      _interpreter!.run(input, output);
+      await _isolateInterpreter!.run(input, output);
 
       final outQuant = outputTensor.params;
       final outScale = outQuant.scale == 0 ? 1.0 : outQuant.scale;
@@ -618,14 +698,24 @@ class EmotionDetectionService {
           .toList(growable: false);
     }
 
-    final top = _topPrediction(outputScores);
-    if (top.$2 < _confidenceThreshold) {
-      return 'neutral';
-    }
+    // Model outputs raw logits -> convert to probabilities before thresholding.
+    final probs = _softmax(outputScores);
+    final top = _topPrediction(probs);
 
     final rawLabel = _labels.isNotEmpty && top.$1 < _labels.length
         ? _labels[top.$1]
         : 'neutral';
+    _log(
+      'INFER: label=$rawLabel conf=${top.$2.toStringAsFixed(2)} '
+      '-> bucket=${_mapEmotion(rawLabel)} '
+      'probs=[${probs.map((p) => p.toStringAsFixed(2)).join(",")}]',
+    );
+
+    // Skip (don't count) low-confidence frames so they don't bias to neutral.
+    if (top.$2 < _confidenceThreshold) {
+      return null;
+    }
+
     return _mapEmotion(rawLabel);
   }
 
@@ -650,9 +740,11 @@ class EmotionDetectionService {
 
         final rgb = _readRgbPixel(image, srcX, srcY);
         final base = (y * _modelInputSize + x) * 3;
-        values[base] = rgb.$1 / 255.0;
-        values[base + 1] = rgb.$2 / 255.0;
-        values[base + 2] = rgb.$3 / 255.0;
+        // ViT (trpakov/vit-face-expression) expects pixels normalized to
+        // [-1, 1] with mean=0.5, std=0.5 -> (pixel/255 - 0.5) / 0.5.
+        values[base] = (rgb.$1 / 255.0 - 0.5) / 0.5;
+        values[base + 1] = (rgb.$2 / 255.0 - 0.5) / 0.5;
+        values[base + 2] = (rgb.$3 / 255.0 - 0.5) / 0.5;
       }
     }
 
@@ -772,9 +864,18 @@ class EmotionDetectionService {
       'frustrated': counts['frustrated']! / framesWithFace,
     };
 
-    final dominant = vector.entries
-        .reduce((a, b) => a.value >= b.value ? a : b)
-        .key;
+    // Bias against neutral: if there's any meaningful engaged (happy) or
+    // frustrated signal, let it win even if neutral has more frames. Neutral
+    // only wins when both active emotions are below this small share.
+    const activeOverride = 0.15;
+    final happyShare = vector['happy']!;
+    final frustratedShare = vector['frustrated']!;
+    final String dominant;
+    if (happyShare >= activeOverride || frustratedShare >= activeOverride) {
+      dominant = happyShare >= frustratedShare ? 'happy' : 'frustrated';
+    } else {
+      dominant = vector.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+    }
 
     return EmotionSessionResult(
       vector: {
@@ -797,6 +898,21 @@ class EmotionDetectionService {
     required String questionId,
     required String trigger,
   }) async {
+    // Final 5-second capture summary printed to the terminal.
+    _log('──────────────────────────────────────────────');
+    _log('FER RESULT | trigger=$trigger | question=$questionId');
+    _log('  dominant   : ${result.dominantEmotion}');
+    _log(
+      '  vector     : happy=${result.vector['happy']} '
+      'neutral=${result.vector['neutral']} '
+      'frustrated=${result.vector['frustrated']}',
+    );
+    _log(
+      '  faces      : ${result.framesWithFace}/${result.totalFramesProcessed} frames '
+      '| noFace=${result.noFaceDetected} | ${result.durationSeconds}s',
+    );
+    _log('──────────────────────────────────────────────');
+
     try {
       final uri = Uri.parse('${BackendConfig.baseUrl}/emotion/result');
       final captureId =

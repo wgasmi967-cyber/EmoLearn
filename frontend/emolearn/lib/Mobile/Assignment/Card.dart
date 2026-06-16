@@ -405,13 +405,39 @@ class _CardWidgetState extends State<CardWidget> {
       debugPrint('LIVE_EMOTION[$questionId]: $line');
     });
 
-    EmotionService.startSession(
+    debugPrint(
+      'EMOTION[$questionId]: trigger=$trigger fired — opening camera for 5s...',
+    );
+
+    final result = await EmotionService.startSession(
       sessionId: _resolveEmotionSessionId(),
       questionId: questionId,
       trigger: trigger,
       userId: _resolveEmotionUserId(),
     );
-    debugPrint('EMOTION[$questionId]: trigger=$trigger fired');
+
+    if (result == null) {
+      debugPrint(
+        'EMOTION[$questionId]: capture skipped (missing user/session/question id).',
+      );
+      return;
+    }
+
+    final happy = result.vector['happy'];
+    final neutral = result.vector['neutral'];
+    final frustrated = result.vector['frustrated'];
+    debugPrint('═' * 80);
+    debugPrint('🎭 FER RESULT [trigger=$trigger | question=$questionId]');
+    debugPrint('   Dominant emotion : ${result.dominantEmotion}');
+    debugPrint(
+      '   Vector           : happy=$happy neutral=$neutral frustrated=$frustrated',
+    );
+    debugPrint(
+      '   Faces detected   : ${result.framesWithFace}/${result.totalFramesProcessed} frames'
+      ' | noFace=${result.noFaceDetected}',
+    );
+    debugPrint('   → Sent to backend to adapt next question difficulty.');
+    debugPrint('═' * 80);
   }
 
   String _resolveEmotionUserId() {

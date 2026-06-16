@@ -91,6 +91,35 @@ async def health_check():
     }
 
 
+@router.get("/courses")
+async def list_courses():
+    """Return all course documents (with their Firestore docId) for the course catalog."""
+    from app.services.firebase_client import get_db
+
+    courses: list[dict] = []
+    for doc in get_db().collection("courses").stream():
+        data = doc.to_dict()
+        if isinstance(data, dict):
+            courses.append({**data, "docId": doc.id})
+    return {"courses": courses}
+
+
+@router.get("/courses/{course_id}")
+async def get_course(course_id: str):
+    """Return a single course document (with its docId), or 404 if not found."""
+    from app.services.firebase_client import get_db
+
+    doc = get_db().collection("courses").document(course_id).get()
+    if not getattr(doc, "exists", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Course not found.",
+        )
+    data = doc.to_dict()
+    data = data if isinstance(data, dict) else {}
+    return {"course": {**data, "docId": doc.id}}
+
+
 @router.post("/courses/{course_id}/visitors/increment")
 async def increment_course_visitors(
     course_id: str,

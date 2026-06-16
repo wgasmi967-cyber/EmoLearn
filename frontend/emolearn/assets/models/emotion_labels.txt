@@ -1,7 +1,7 @@
-angry
-disgust
-fear
-happy
-neutral
 sad
+disgust
+angry
+neutral
+fear
 surprise
+happy

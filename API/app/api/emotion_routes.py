@@ -48,7 +48,16 @@ async def post_emotion_result(payload: EmotionResultRequest) -> EmotionResultRes
     )
     vector = payload.vector.to_dict()
 
-    server_dominant = max(vector, key=vector.get)
+    # Bias against neutral: any meaningful engaged (happy) or frustrated signal
+    # wins over neutral, which only dominates when both are below this share.
+    # Keep in sync with _buildResult in emotion_detection_service.dart.
+    _ACTIVE_OVERRIDE = 0.15
+    _happy = vector.get("happy", 0.0)
+    _frustrated = vector.get("frustrated", 0.0)
+    if _happy >= _ACTIVE_OVERRIDE or _frustrated >= _ACTIVE_OVERRIDE:
+        server_dominant = "happy" if _happy >= _frustrated else "frustrated"
+    else:
+        server_dominant = max(vector, key=vector.get)
     client_dominant = payload.dominantEmotion
 
     if payload.framesWithFace > 0:

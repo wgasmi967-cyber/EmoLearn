@@ -127,6 +127,38 @@ class HomeService {
         : const <String>{};
   }
 
+  Future<void> saveRecentCourse({
+    required Map<String, dynamic> courseData,
+    required String sourceDocId,
+  }) async {
+    final user = await _currentUser();
+    await http
+        .put(
+          _uri('/home/${user.uid}/recent'),
+          headers: await _headers(),
+          body: jsonEncode(_favoritePayload(courseData, sourceDocId)),
+        )
+        .timeout(_timeout);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchFavoriteCourses() async {
+    final user = await _currentUser();
+    final response = await http
+        .get(
+          _uri('/home/${user.uid}/favorites/details'),
+          headers: await _headers(json: false),
+        )
+        .timeout(_timeout);
+    final json = await _decodeObject(response);
+    final courses = json['favoriteCourses'];
+    return courses is List
+        ? courses
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList()
+        : const <Map<String, dynamic>>[];
+  }
+
   Future<Set<String>> addFavorite({
     required String courseKey,
     required Map<String, dynamic> courseData,
